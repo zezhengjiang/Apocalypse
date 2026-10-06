@@ -18,11 +18,14 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <sstream>
 #include <string>
 
 // ── APOC_* self-test harnesses (exit 0 = pass, run before the loop) ─────────
-// saveSelfTest / slotsSelfTest / audioSelfTest / collisionSelfTest — each one
-// is wired to a CTest entry in CMakeLists.txt and skips without a display
+// saveSelfTest / slotsSelfTest / audioSelfTest / collisionSelfTest /
+// nightSelfTest — each one is wired to a CTest entry in CMakeLists.txt and
+// skips without a display (main.cpp probes first, exits 77).
 
 // ── APOC_SAVE_TEST=1: round-trip the whole run state through a slot ───
 // Same env-var pattern as APOC_SELFTEST (sprite_selftest.cpp): run BEFORE
@@ -62,6 +65,8 @@ int Game::saveSelfTest() {
     enemies_[0].hp = 11.5f;
     days_ = 42;          // day/night clock (save format v2)
     timeOfDay_ = 0.723f;
+    nightWarned_ = true; // dusk-hint latch (save format v3 — the bit a
+                         // load MUST restore, or a 21:05 load re-toasts)
     const float wantX = player_.x;
     const float wantY = player_.y;
 
@@ -93,6 +98,7 @@ int Game::saveSelfTest() {
     toast_ = "scrambled";
     days_ = 7;
     timeOfDay_ = 0.111f;
+    nightWarned_ = false; // scrambled opposite of the saved true
 
     // 5. Load — loadRun() picks the NEWEST slot (the step-3 save).
     if (!loadRun()) {
@@ -124,6 +130,8 @@ int Game::saveSelfTest() {
             fail("days did not round-trip");
         if (timeOfDay_ != 0.723f)
             fail("timeOfDay did not round-trip");
+        if (nightWarned_ != true)
+            fail("nightWarned (v3 latch) did not round-trip");
     }
 
     // 7. Always clear the whole store when the harness is done.
@@ -132,7 +140,8 @@ int Game::saveSelfTest() {
     if (fails == 0)
         std::printf("[savetest] PASS (x/y, health, hunger, inv, toast, "
                     "enemy hp, ground items, days/timeOfDay round-tripped "
-                    "through a slot; header current version)\n");
+                    "through a slot; nightWarned v3 latch round-tripped; "
+                    "header current version)\n");
     else
         std::printf("[savetest] FAIL (%d check(s) failed)\n", fails);
     window_.close();
@@ -150,7 +159,11 @@ int Game::saveSelfTest() {
 //      bit-exactly AND leaves the slot itself untouched (load = read);
 //   4. corrupt slot — a garbage .apoc (+ junk .png) is skipped AND both
 //      files deleted, the 8 good slots stay in place;
-//   5. clearAllSaves — store empty, anySaves() false, dir restored.
+//   5. upgrades — hand-stripped v2/v1 versions of the round-trip slot parse
+//      under SAVE_VERSION 3, fields their version predates take SaveState
+//      defaults (days/tod/warn), and the next write emits the current
+//      header; a version from the future is still rejected;
+//   6. clearAllSaves — store empty, anySaves() false, dir restored.
 // Every artifact it creates is removed before returning.
 int Game::slotsSelfTest() {
     int fails = 0;
@@ -267,6 +280,7 @@ int Game::slotsSelfTest() {
     enemies_[0].hp = 11.5f;
     days_ = 42;
     timeOfDay_ = 0.723f;
+    nightWarned_ = true;  // v3 latch (the byte a load must restore)
     const float wantX = player_.x;
     const float wantY = player_.y;
     check(writeNewSlot(), "round-trip slot written");
@@ -280,6 +294,7 @@ int Game::slotsSelfTest() {
     toast_ = "scrambled";
     days_ = 7;
     timeOfDay_ = 0.111f;
+    nightWarned_ = false; // scrambled opposite of the saved true
 
     const bool loaded = !rtPath.empty() && loadSlot(rtPath);
     check(loaded, "loadSlot() parsed the round-trip slot");
@@ -300,6 +315,7 @@ int Game::slotsSelfTest() {
         check(groundItems_.size() == groundN, "ground items round-trip");
         check(days_ == 42 && timeOfDay_ == 0.723f,
               "days/timeOfDay round-trip");
+        check(nightWarned_ == true, "nightWarned (v3 latch) round-trip");
         // Load is READ-ONLY: same slot still there, still newest.
         const std::vector<SaveMeta> after = listSaves();
         check(!after.empty() && after.front().slotPath == rtPath,
@@ -330,7 +346,87 @@ int Game::slotsSelfTest() {
               "newest good slot unchanged after corrupt skip");
     }
 
-    // ── 5. clearAllSaves empties the store ──
+    // ── 5. Format upgrades: a hand-stripped v2/v1 file parses, the fields
+    //       its version never had take SaveState defaults, and the NEXT write
+    //       emits the current header (the free-upgrade half of save.hpp's
+    //       format history). Built by peeling lines off the real v3 slot
+    //       above — same bytes, older version — so the parser sees exactly
+    //       what a real v2/v1 file looks like. Files live OUTSIDE the store
+    //       (no listSaves() between write and read: a parse-read is what
+    //       these check) and are removed before step 6. ──
+    if (!rtPath.empty()) {
+        std::ifstream in(rtPath, std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>{});
+        const auto strip = [&](int toVersion) {
+            std::string out;
+            std::istringstream src(text);
+            std::string l;
+            while (std::getline(src, l)) {
+                if (l.rfind("apoc-save ", 0) == 0) {
+                    out += "apoc-save " + std::to_string(toVersion) + '\n';
+                    continue;
+                }
+                const bool dropWarn = toVersion < 3 && l.rfind("warn ", 0) == 0;
+                const bool dropClock = toVersion < 2 &&
+                    (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);
+                if (dropWarn || dropClock)
+                    continue; // the lines this version predates
+                out += l + '\n';
+            }
+            return out;
+        };
+        const std::filesystem::path upgDir = dir / ".." / "apoc_upgrade_tmp";
+        std::filesystem::create_directories(upgDir, ec);
+
+        // v2 → v3: clock kept, `warn` defaulted to false ("never warned"),
+        // then re-written at SAVE_VERSION.
+        const std::filesystem::path v2Path = upgDir / "old_v2.apoc";
+        {
+            std::ofstream o(v2Path, std::ios::binary | std::ios::trunc);
+            o << strip(2);
+        }
+        SaveState v2s;
+        check(saveRead(v2Path, v2s), "v2 file parses under SAVE_VERSION 3");
+        check(v2s.days == 42 && v2s.timeOfDay == 0.723f &&
+                  v2s.playerX == wantX && v2s.nightWarned == false,
+              "v2→v3: clock+player kept, nightWarned defaults false");
+        const std::filesystem::path v2Upgraded = upgDir / "old_v2_rewritten.apoc";
+        check(saveWrite(v2Upgraded, v2s), "v2 state re-writes");
+        {
+            std::ifstream r(v2Upgraded, std::ios::binary);
+            std::string header;
+            std::getline(r, header);
+            check(header == "apoc-save " + std::to_string(SAVE_VERSION),
+                  "v2 load upgrades to the current header on next write");
+        }
+
+        // v1 → v3: no clock lines at all → days/timeOfDay/nightWarned all
+        // default, everything v1 did carry stays bit-exact.
+        const std::filesystem::path v1Path = upgDir / "old_v1.apoc";
+        {
+            std::ofstream o(v1Path, std::ios::binary | std::ios::trunc);
+            o << strip(1);
+        }
+        SaveState v1s;
+        check(saveRead(v1Path, v1s), "v1 file parses under SAVE_VERSION 3");
+        check(v1s.days == 1 && v1s.timeOfDay == 0.f &&
+                  v1s.nightWarned == false && v1s.playerX == wantX &&
+                  v1s.toast == "测试 slot round-trip",
+              "v1→v3: defaults for days/tod/warn, v1 payload intact");
+
+        // Version above the build still fails gracefully (corrupt-contract).
+        const std::filesystem::path v9Path = upgDir / "from_future.apoc";
+        {
+            std::ofstream o(v9Path, std::ios::binary | std::ios::trunc);
+            o << strip(SAVE_VERSION + 1);
+        }
+        SaveState v9s;
+        check(!saveRead(v9Path, v9s), "version > SAVE_VERSION rejected");
+        std::filesystem::remove_all(upgDir, ec);
+    }
+
+    // ── 6. clearAllSaves empties the store ──
     clearAllSaves();
     check(!anySaves(), "anySaves() false after clearAllSaves()");
     check(countExt(".apoc") == 0 && countExt(".png") == 0,
@@ -340,7 +436,8 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "clearAll emptied the store)\n", SAVE_MAX_SLOTS);
+                    "v2→v3 + v1→v3 upgrade, clearAll emptied the store)\n",
+                    SAVE_MAX_SLOTS);
     else
         std::printf("[slotstest] FAIL (%d check(s) failed)\n", fails);
     window_.close();

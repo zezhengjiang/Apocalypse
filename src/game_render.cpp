@@ -462,6 +462,14 @@ void Game::renderGameAndPause(float dt) {
         f.light     = {psx / static_cast<float>(WIN_W),
                        (psy + sprites_.drawHeight() * 0.5f) /
                            static_cast<float>(WIN_H)}; // player centre, uv
+        // Lantern pool radius: LANTERN_RADIUS_DAY → LANTERN_RADIUS_NIGHT on
+        // the same darkness() the night overlay uses, so the light island
+        // tightens smoothly as the night deepens (no 21:00 step). Shader
+        // path ONLY — the APOC_NO_SHADER VertexArray overlay below never
+        // reads lightR, so the plain path keeps its original full-window
+        // gradient exactly as shipped.
+        f.lightR    = LANTERN_RADIUS_DAY +
+                      dark * (LANTERN_RADIUS_NIGHT - LANTERN_RADIUS_DAY);
         f.hurt      = std::clamp(hurtFlash_ / PLAYER_HURT_FLASH, 0.f, 1.f);
         f.camera    = {camera_.cx, camera_.cy};
         f.ambient   = POST_AMBIENT;

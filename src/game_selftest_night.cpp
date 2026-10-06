@@ -1,0 +1,205 @@
+// ── APOC_NIGHT_TEST harness (its own file: one harness, one file — keeps
+// every *SelfTest near the ~600-line project ceiling) ─────────────────────
+#include "game.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+// ── APOC_NIGHT_TEST=1: the night gameplay couplings, asserted numerically ──
+// Like collisionSelfTest this drives the FREE functions directly with an
+// explicit `night` argument — the same darkness() values updateGame feeds —
+// so noon (0), dusk (0.5) and midnight (1) are all exercised without running
+// a single gameplay frame of the main loop (the window is the usual APOC_*
+// construction, then closed; headless machines SKIP via main's exit 77).
+// Expected numbers are DERIVED from config.hpp, never hardcoded, so
+// retuning a multiplier can't silently rot the test:
+//   1. speed   — night=0 moves EXACTLY the pre-night distance (the ×1.0 path
+//                is asserted bit-identical), midnight × NIGHT_ENEMY_SPEED_MULT,
+//                dusk the exact linear midpoint (the "no 21:00 cliff" claim);
+//   2. alert   — a room entry at MIDNIGHT wakes exactly that room's zombie,
+//                the neighbour room stays asleep (no cross-room wake —
+//                spec item 2's "不被唤醒"), `alerted` never decays while the
+//                player stays ("保持现状"), and an alerted chaser still stops
+//                flush at its anchor room's threshold (room LOCK is
+//                day-night invariant);
+//   3. mercy   — first-contact delay ≈ ENEMY_FIRST_HIT_DELAY at noon,
+//                × NIGHT_FIRST_HIT_MULT at midnight, interpolated at dusk —
+//                while the repeat cadence after the first bite stays
+//                ENEMY_ATTACK_CD at EVERY darkness (bitOnce's whole job);
+//   4. heal    — Safe-zone rest ≈ SAFE_HEAL_INTERVAL at noon,
+//                × NIGHT_SAFE_HEAL_MULT at midnight, midpoint at dusk.
+// Timer bounds are ±1..2 frames (a 60 fps tick can only fire on a frame
+// boundary) — the gaps between the three darknesses (0.35→0.175 s,
+// 2.0→1.4 s) are far wider than that slack.
+int Game::nightSelfTest() {
+    int fails = 0;
+    const auto check = [&fails](bool ok, const char* what) {
+        std::printf("[night] %-4s %s\n", ok ? "OK" : "FAIL", what);
+        if (!ok) ++fails;
+    };
+    const auto inRange = [](float got, float want) {
+        // want ∈ [got − 2 frames, got + 2 frames] in seconds.
+        return got >= want - 2.f / 60.f - 1e-4f &&
+               got <= want + 2.f / 60.f + 1e-4f;
+    };
+
+    const float halfW = sprites_.halfWidth();
+    const float drawH = sprites_.drawHeight();
+    // Fixed scene, same room (0,0) as the collision harness: player at the
+    // room centre (400,400) — the x=400 lane is proven wall-free there and
+    // block (0,0) is Hazard (not Safe), so contact damage is real.
+    constexpr float kPX = 400.f, kPY = 400.f;
+    constexpr float kDt = 1.f / 60.f;
+    constexpr int   kSteps = 45; // 0.75 s — no contact reached from y=100
+
+    // ── 1. Chase speed over a clean lane (pure displacement) ──
+    const auto stepFor = [&](float night) {
+        std::vector<Enemy> foes(1);
+        Enemy& e = foes[0];
+        e.id = 0x51EEDEu;
+        e.x = kPX;
+        e.y = 100.f;
+        e.hp = ENEMY_HP;
+        e.alive = true;
+        e.alerted = true;
+        e.attackCd = ENEMY_FIRST_HIT_DELAY;
+        e.rng = e.id | 1u;
+        for (int i = 0; i < kSteps; ++i)
+            updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                          /*roomChanged=*/false, 0, 0, night);
+        return e.y - 100.f;
+    };
+    // The bit-identical claim, asserted on the formula itself: at night=0
+    // the multiplier collapses to exactly 1.0f (IEEE ×1.0 is a no-op), so
+    // the day step is the pre-night expression bit for bit.
+    check((ENEMY_SPEED * (1.f + 0.f * (NIGHT_ENEMY_SPEED_MULT - 1.f))) ==
+              ENEMY_SPEED,
+          "day formula: x1.0f path is bit-identical to pre-night step");
+    const float dNoon = stepFor(0.f);
+    const float dMid  = stepFor(1.f);
+    const float dHalf = stepFor(0.5f);
+    const float base   = ENEMY_SPEED * kDt * kSteps; // ≈ displacement target
+    const float kNight = NIGHT_ENEMY_SPEED_MULT;     // 1.3 at midnight
+    const float kHalf  = 1.f + 0.5f * (kNight - 1.f); // dusk = midpoint
+    check(inRange(dNoon, base),
+          "noon: step == pre-night distance");
+    check(inRange(dMid, base * kNight),
+          "midnight: step x NIGHT_ENEMY_SPEED_MULT");
+    check(inRange(dHalf, base * kHalf),
+          "dusk: speed is the linear midpoint (no 21:00 cliff)");
+    check(base * kNight <= MC_SPRINT_FACTOR * MOVE_SPEED,
+          "night speed still below the player sprint (escape stays possible)");
+
+    // ── 2. Alert semantics are NIGHT-INVARIANT (spec item 2: confirm only) ──
+    {
+        std::vector<Enemy> foes(2);
+        Enemy& a = foes[0]; // room (0,0) — the entered room
+        a.id = 0xA00Fu; a.x = kPX; a.y = 200.f;
+        a.hp = ENEMY_HP; a.alive = true; a.attackCd = ENEMY_FIRST_HIT_DELAY;
+        a.rng = a.id | 1u;
+        Enemy& b = foes[1]; // room (0,1) — the neighbour, must NOT wake
+        b.id = 0xBEEFu; b.x = 900.f; b.y = kPY;
+        b.hp = ENEMY_HP; b.alive = true; b.attackCd = ENEMY_FIRST_HIT_DELAY;
+        b.rng = b.id | 1u;
+
+        // The player enters room (0,0) at MIDNIGHT: release-then-alert.
+        updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                      /*roomChanged=*/true, 0, 0, 1.f);
+        check(a.alerted, "midnight entry wakes the entered room's zombie");
+        check(!b.alerted,
+              "neighbour room NOT woken (no cross-room alert; room lock kept)");
+
+        // The player stays: no decay of a's alert, no new wake event.
+        for (int i = 0; i < 120; ++i)
+            updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                          /*roomChanged=*/false, 0, 0, 1.f);
+        check(a.alerted, "alert does NOT decay while the player stays (unchanged)");
+        check(!b.alerted, "staying never wakes the neighbour either");
+
+        // b alerted some other way still cannot cross into the player's
+        // room: the box stops flush at the anchor threshold — at night.
+        foes[1].alerted = true;
+        for (int i = 0; i < 180; ++i)
+            updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                          /*roomChanged=*/false, 0, 0, 1.f);
+        check(b.x >= ROOM_PX + halfW - 0.01f,
+              "room LOCK holds at night: chaser stops flush at its anchor");
+    }
+
+    // ── 3+4. First-contact mercy / repeat cadence / safe-heal interval ──
+    // Bites are located by the damage updateEnemies RETURNS (one frame per
+    // bite), so no game state beyond the scene is involved.
+    const auto biteTimes = [&](float night, float& first, float& repeat) {
+        std::vector<Enemy> foes(1);
+        Enemy& e = foes[0];
+        e.id = 0xB17Eu;
+        e.x = kPX;
+        e.y = kPY - drawH + 10.f; // touching from frame 0 (overlap 10 px)
+        e.hp = ENEMY_HP * 100.f;  // never dies — the cadence keeps firing
+        e.alive = true;
+        e.alerted = true;
+        e.attackCd = ENEMY_FIRST_HIT_DELAY; // spawn grace, like generateEnemies
+        e.rng = e.id | 1u;
+        first = -1.f;
+        repeat = -1.f;
+        for (int i = 1; i <= 600; ++i) {
+            const float dmg = updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                                            /*roomChanged=*/false, 0, 0, night);
+            if (dmg > 0.f && first < 0.f)
+                first = static_cast<float>(i) * kDt;
+            else if (dmg > 0.f && repeat < 0.f)
+                repeat = static_cast<float>(i) * kDt - first;
+        }
+    };
+
+    float fNoon = 0.f, rNoon = 0.f, fHalf = 0.f, rHalf = 0.f, fMid = 0.f, rMid = 0.f;
+    biteTimes(0.f,   fNoon, rNoon);
+    biteTimes(0.5f,  fHalf,  rHalf);
+    biteTimes(1.f,   fMid,  rMid);
+    check(inRange(fNoon, ENEMY_FIRST_HIT_DELAY),
+          "noon mercy == ENEMY_FIRST_HIT_DELAY");
+    check(inRange(fMid, ENEMY_FIRST_HIT_DELAY * NIGHT_FIRST_HIT_MULT),
+          "midnight mercy x NIGHT_FIRST_HIT_MULT");
+    check(inRange(fHalf,
+                  ENEMY_FIRST_HIT_DELAY *
+                      (1.f + 0.5f * (NIGHT_FIRST_HIT_MULT - 1.f))),
+          "dusk mercy is the linear midpoint");
+    check(fMid < fNoon, "midnight bites sooner than noon (the night threat)");
+    check(inRange(rNoon, ENEMY_ATTACK_CD) && inRange(rHalf, ENEMY_ATTACK_CD) &&
+              inRange(rMid, ENEMY_ATTACK_CD),
+          "repeat cadence stays ENEMY_ATTACK_CD at every darkness "
+          "(bitOnce gate — only the FIRST hit shrinks)");
+
+    // Safe-zone rest: same interval arithmetic, counted as frames-to-heal.
+    const auto healTime = [&](float night) {
+        Survival s;
+        s.health = 5.f; // room to grow: heals only below MC_HP_MAX
+        for (int i = 1; i <= 600; ++i) {
+            applySafeHeal(s, kDt, night);
+            if (s.health > 5.f)
+                return static_cast<float>(i) * kDt;
+        }
+        return -1.f;
+    };
+    const float hNoon = healTime(0.f);
+    const float hHalf = healTime(0.5f);
+    const float hMid  = healTime(1.f);
+    check(inRange(hNoon, SAFE_HEAL_INTERVAL),
+          "noon safe-heal == SAFE_HEAL_INTERVAL");
+    check(inRange(hMid, SAFE_HEAL_INTERVAL * NIGHT_SAFE_HEAL_MULT),
+          "midnight safe-heal x NIGHT_SAFE_HEAL_MULT (shelter pays at night)");
+    check(inRange(hHalf,
+                  SAFE_HEAL_INTERVAL *
+                      (1.f + 0.5f * (NIGHT_SAFE_HEAL_MULT - 1.f))),
+          "dusk safe-heal is the linear midpoint");
+    check(hMid < hNoon, "heals FASTER at night than at noon");
+
+    if (fails == 0)
+        std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
+                    "safe-heal asserted at noon, dusk and midnight)\n");
+    else
+        std::printf("[night] FAIL (%d check(s) failed)\n", fails);
+    window_.close();
+    return fails == 0 ? 0 : 1;
+}

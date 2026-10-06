@@ -24,6 +24,11 @@ uniform vec3  uNightBot;     // night sky colour, horizon  (0..1)
 uniform float uNightATop;    // night opacity, zenith
 uniform float uNightABot;    // night opacity, horizon
 uniform vec2  uLight;        // player-lantern centre, uv (y down)
+uniform float uLightR;      // lantern pool radius, view fraction (the old
+                            // 0.36 is now a CPU-side constant — config.hpp's
+                            // LANTERN_RADIUS_DAY/NIGHT, lerped on darkness()
+                            // so the island tightens into midnight); inner
+                            // edge stays radius/18 = the old 0.02/0.36 pair
 uniform float uHurt;         // hurt vignette pulse, 0..1
 uniform vec2  uCam;          // camera centre in world px (room-edge ambient)
 uniform float uAmbient;      // room-edge ambient strength, 0..1
@@ -62,10 +67,15 @@ void main() {
     // Same palette and same darkness() the VertexArray overlay uses in the
     // no-shader fallback, but evaluated PER PIXEL: smooth falloff, and a
     // ±1/255 dither (step 6) so the low-opacity ramp can never band.
-    // uLight is the lantern: it pushes the night back in a warm pool
-    // around the player so midnight still has somewhere to stand.
+    // uLight/uLightR is the lantern: a warm pool around the player whose
+    // RADIUS is fed per-frame (dusk-generous → tightest at midnight, so the
+    // island visibly closes in as the night deepens). The pool's EFFECT is
+    // still gated by uDark below — at full daylight uDark = 0 and this
+    // block cannot touch a pixel, which is what keeps the day path identical
+    // to the pre-lantern build. Inner edge = radius/18 keeps the exact
+    // falloff shape of the old hardcoded smoothstep(0.36, 0.02, …).
     float top  = 1.0 - uv.y; // 1 at the zenith, 0 at the horizon
-    float pool = smoothstep(0.36, 0.02,
+    float pool = smoothstep(uLightR, uLightR / 18.0,
                             length((uv - uLight) * vec2(uView.x / uView.y, 1.0)));
     float nA = mix(uNightABot, uNightATop, top) * (1.0 - 0.60 * pool * uDark);
     vec3  nC = mix(uNightBot, uNightTop, top);

@@ -50,6 +50,7 @@ void PostFx::apply(const Frame& f) {
     shader.setUniform("uNightATop", f.nightATop);
     shader.setUniform("uNightABot", f.nightABot);
     shader.setUniform("uLight", f.light);
+    shader.setUniform("uLightR", f.lightR); // lantern pool radius (view frac)
     shader.setUniform("uHurt", f.hurt);
     shader.setUniform("uCam", f.camera);
     shader.setUniform("uAmbient", f.ambient);

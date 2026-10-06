@@ -82,7 +82,8 @@ void generateEnemies(std::vector<Enemy>& out) {
 float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,
-                    bool roomChanged, int roomR, int roomC) {
+                    bool roomChanged, int roomR, int roomC,
+                    float night) {
     // ── Room-entry alerting — runs FIRST, before the per-enemy SIM_RANGE
     //    skip below, so the release reaches EVERY zombie (an alerted zombie
     //    is always in the player's room ≈ ≤1131 px away and never hits that
@@ -92,7 +93,10 @@ float updateEnemies(std::vector<Enemy>& enemies,
     //    branch also implements the "leave the room" and "enter Safe
     //    district" releases — a Safe district spawns no zombies, so the
     //    re-alert set there is empty. Frames without a room change touch
-    //    nothing: standing or moving inside one room attracts nobody new. ──
+    //    nothing: standing or moving inside one room attracts nobody new.
+    //    NIGHT-INVARIANT: `night` never touches this block — the room-entry
+    //    wake set and the never-decays-while-staying rule are identical at
+    //    noon and at midnight. ──
     if (roomChanged) {
         for (Enemy& e : enemies)
             e.alerted = false; // release first — leaving the room lets go
@@ -119,7 +123,12 @@ float updateEnemies(std::vector<Enemy>& enemies,
     // two can never drift apart.
     const float pl = playerX - halfW, pr = playerX + halfW;
     const float pt = playerY, pb = playerY + drawH;
-    const float step = ENEMY_SPEED * dt;
+    // Night buff (darkness()-lerped): step × NIGHT_ENEMY_SPEED_MULT at
+    // midnight — 150 → 195 px/s, still below the player's 312 sprint so a
+    // chase can always be broken off. night = 0 multiplies by exactly 1.0,
+    // so daylight steps ENEMY_SPEED * dt bit-identically to before.
+    const float speedMul = 1.f + night * (NIGHT_ENEMY_SPEED_MULT - 1.f);
+    const float step = (ENEMY_SPEED * speedMul) * dt;
 
     float damage = 0.f;
     for (Enemy& e : enemies) {
@@ -247,10 +256,25 @@ float updateEnemies(std::vector<Enemy>& enemies,
         // actually in contact, so the approach can't drain ENEMY_FIRST_HIT_DELAY.
         if (touching)
             e.attackCd -= dt;
+        // ── NIGHT: shorten the FIRST-contact mercy window only (×
+        //    NIGHT_FIRST_HIT_MULT at midnight → 0.35 s → 0.175 s), and only
+        //    until this zombie has drawn first blood. attackCd doubles as
+        //    the 0.6 s repeat cadence after a bite (bitOnce), and that
+        //    cadence must NOT scale — the clamp would otherwise shave the
+        //    refilled 0.6 down to 0.175 every cycle. Clamping (instead of
+        //    pre-subtracting) keeps non-contact frames and daylight
+        //    untouched; a load re-arms the window (bitOnce is not
+        //    serialized), same grace a freshly spawned zombie gets. ──
+        if (night > 0.f && !e.bitOnce) {
+            const float mercy = ENEMY_FIRST_HIT_DELAY *
+                (1.f + night * (NIGHT_FIRST_HIT_MULT - 1.f));
+            e.attackCd = std::min(e.attackCd, mercy);
+        }
         if (!playerSafe && e.attackCd <= 0.f && touching &&
             !isWallAt((pcx + ecx) * 0.5f, (pcy + ecy) * 0.5f)) {
             damage += ENEMY_DAMAGE;
             e.attackCd = ENEMY_ATTACK_CD;
+            e.bitOnce = true; // mercy window is spent — cadence from here
         }
     }
     return damage;

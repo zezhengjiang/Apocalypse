@@ -78,6 +78,7 @@ SaveState Game::makeSaveState() const {
     s.lang = lang_;
     s.days = days_;               // day/night clock (save format v2)
     s.timeOfDay = timeOfDay_;
+    s.nightWarned = nightWarned_; // dusk-hint latch (save format v3)
     return s;
 }
 
@@ -185,8 +186,9 @@ void Game::applySaveState(SaveState&& s) {
     groundItems_ = std::move(s.groundItems);
     enemies_ = std::move(s.enemies);
     lang_ = s.lang;
-    days_ = s.days;           // v1 saves keep SaveState's defaults (1 / 0)
+    days_ = s.days;           // v1 saves keep SaveState's defaults (1 / 0 /
     timeOfDay_ = s.timeOfDay; // — see the version branch in saveRead
+    nightWarned_ = s.nightWarned; // v3 latch; v1/v2 keep false = "never warned"
 
     // Not saved → back to their startup values:
     pickupIdx_ = -1;      // recomputed on the first frame

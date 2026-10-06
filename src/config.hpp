@@ -52,7 +52,7 @@ constexpr float MC_BOOST_INTERVAL = 0.5f;   // Java saturation boost (full food)
 // Minecraft exactly (sprint = 240 × 1.3 = 312 px/s ↔ 5.612 m/s).
 constexpr float METERS_PER_PX = MC_WALK_MPS / MOVE_SPEED;
 
-// ── Day / night cycle (VISUAL ONLY — no gameplay effects yet) ──────────
+// ── Day / night cycle ────────────────────────────────────────────────────
 // Real→game time: 1 real second = 1 game minute, so one full 24-game-hour
 // cycle takes MC_DAY_CYCLE_SEC = 1440 real seconds (24 real minutes).
 // timeOfDay t = 0.0 is MIDNIGHT (00:00) and wraps at 1.0 (= the next
@@ -66,8 +66,11 @@ constexpr float METERS_PER_PX = MC_WALK_MPS / MOVE_SPEED;
 // MIDNIGHT (wrap-aware cosine, see midnightSwell() in game_render.cpp), and
 // MC_NIGHT_ALPHA is the overlay's peak opacity there. Tuning surface for
 // look only.
-// Gameplay (spawns, difficulty, cold, light) is deliberately NOT wired to
-// these yet — see the "out of scope" note in the day/night batch spec.
+// Gameplay IS wired to darkness() now — see the "Night gameplay" block
+// below: enemy speed, first-hit mercy, safe-zone rest and the lantern pool
+// all lerp on the SAME darkness() value the overlay uses, so there is no
+// 21:00 discontinuity anywhere. (Spawns remain time-independent: world
+// generation never reads the clock — determinism rule 1.)
 constexpr float MC_DAY_CYCLE_SEC    = 1440.f; // real seconds per full cycle
 constexpr float MC_DAY_START_HOUR   = 6.f;    // daylight starts   (06:00)
 constexpr float MC_NIGHT_START_HOUR = 21.f;   // night starts      (21:00)
@@ -90,6 +93,44 @@ constexpr float POST_AMBIENT = 0.16f;
 constexpr float MC_DAY_START_T   = MC_DAY_START_HOUR   / 24.f; // 0.25000 → 06:00
 constexpr float MC_NIGHT_START_T = MC_NIGHT_START_HOUR / 24.f; // 0.87500 → 21:00
 constexpr float MC_RAMP_T        = MC_TRANSITION_HOURS / 24.f; // 0.02083 → 30 min
+// 20:30 = the dusk ramp's leading edge — one HUD toast "night is coming",
+// at most once per night (latch in Game::nightWarned_, serialized so a
+// load can never re-pop it). Derived from the same two numbers as the
+// ramp, so moving the ramp moves the warning with it.
+constexpr float MC_DUSK_WARN_T   = MC_NIGHT_START_T - MC_RAMP_T; // 0.85417 → 20:30
+constexpr float DUSK_TOAST_SEC   = 2.5f;  // seconds the dusk hint stays on screen
+
+// ── Night gameplay (all lerp on Game::darkness() ∈ [0,1]) ─────────────────
+// The pacing rules behind "scavenge by day, hide by night". Every multiplier
+// applies as `1 + dark × (mult − 1)`: EXACTLY the daytime value at dark=0
+// (the ×1.0 path is bit-identical — these are IEEE multiplies by 1.0), full
+// effect at midnight, smooth in between because darkness() itself is the
+// eased ramp (no 21:00 cliff). Callers pass darkness(), never a raw clock.
+//
+// Speed: 150 → 195 px/s at midnight — still under the sprint's 312 px/s, so
+// breaking off a chase always works; a plain walk (240) still outpaces it,
+// but the tailgating gap halves (90 → 45 px/s), so a night escape needs real
+// distance instead of a lazy stroll.
+constexpr float NIGHT_ENEMY_SPEED_MULT = 1.3f; // zombie step ×  (150→195 px/s)
+// First-contact mercy window (the ONLY thing it scales — the 0.6 s repeat
+// bite cadence is deliberately untouched): 0.35 s → 0.175 s at midnight.
+constexpr float NIGHT_FIRST_HIT_MULT   = 0.5f; // ENEMY_FIRST_HIT_DELAY × …
+// Safe-zone rest: the reward for sleeping in the shelter overnight —
+// 1 HP per 2.0 s by day → per 1.4 s at midnight.
+constexpr float NIGHT_SAFE_HEAL_MULT   = 0.7f; // SAFE_HEAL_INTERVAL × …
+
+// ── Lantern (the player's always-on basic light pool) ────────────────────
+// NOT an item (per the batch spec): a pool around the player that the
+// postfx night pass keeps clear. Radius in VIEW-FRACTION units (0..1 of the
+// 800×800 view — the same units as uLight/uv), lerped DAY→NIGHT on
+// darkness(): generous at dusk so the transition reads as the world closing
+// in, tightest at midnight so night travel is a lit island. Daylight draws
+// nothing extra (the night overlay itself is off at dark=0), so the DAY value
+// only shapes the dusk ramp's first half. Shader: pool radius in
+// postfx.frag's smoothstep(uLightR, uLightR/18, …). APOC_NO_SHADER keeps the
+// original full-window VertexArray overlay untouched — no radius there.
+constexpr float LANTERN_RADIUS_DAY  = 0.45f; // pool radius at dusk (view frac)
+constexpr float LANTERN_RADIUS_NIGHT = 0.22f; // …at midnight (≈176 px)
 
 // ── HUD display scale ───────────────────────────────────────────────
 // The three bars read 0..100 on screen while the MC model above keeps its
@@ -100,7 +141,10 @@ constexpr float STAT_DISPLAY_SCALE = 5.f;   // 100 / MC_HP_MAX
 constexpr float STAT_DISPLAY_MAX   = MC_HP_MAX * STAT_DISPLAY_SCALE;
 
 // ── District effects ────────────────────────────────────────────────
-// Safe zone: 1 internal HP (= 5 display) every 2 s while you stand there.
+// Safe zone: 1 internal HP (= 5 display) every 2 s while you stand there,
+// × NIGHT_SAFE_HEAL_MULT while it is dark (applied in applySafeHeal via the
+// night parameter — see the Night gameplay block above): the shelter is the
+// nighttime answer to "hide", so rest pays back with interest after dusk.
 constexpr float SAFE_HEAL_INTERVAL  = 2.f;
 // Hazard zone: sprint exhaustion ×2 (walking stays free — MC has no
 // walking cost to multiply, so a hazard only punishes the impatient).
@@ -112,6 +156,10 @@ constexpr float ENEMY_SPEED          = 150.f; // px/s (walk 240, sprint 312)
 constexpr float ENEMY_DAMAGE         = 2.f;   // internal HP per hit (HUD: 10 = 1 heart)
 constexpr float ENEMY_ATTACK_CD      = 0.6f;  // seconds between hits
 constexpr float ENEMY_FIRST_HIT_DELAY = 0.35f; // mercy window on first contact
+                                                // (× NIGHT_FIRST_HIT_MULT when dark,
+                                                //  and ONLY until the first bite —
+                                                //  the 0.6 s repeat cadence never scales:
+                                                //  see the Night gameplay block)
 constexpr float PLAYER_ATTACK_CD     = 0.6f;  // MC-ish melee cooldown
 constexpr float PLAYER_ATTACK_DMG    = 7.f;   // 3 swings drop a zombie
 constexpr float ATTACK_RANGE         = 110.f; // px, facing half-plane only

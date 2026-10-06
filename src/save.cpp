@@ -71,6 +71,12 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
     out << "days " << s.days << '\n';
     out << "tod " << s.timeOfDay << '\n';
 
+    // v3: per-night dusk-hint latch — the ONLY bit a load must restore, so
+    // continuing at 21:05 can't re-pop the 20:30 toast. Always written
+    // (0|1), right after `tod`; readers of v1/v2 never see this line and
+    // keep SaveState's default (false = not yet warned).
+    out << "warn " << (s.nightWarned ? 1 : 0) << '\n';
+
     out << "player " << s.playerX << ' ' << s.playerY << ' '
         << s.lastDirC << ' ' << s.lastDirR << ' '
         << s.dir << ' ' << s.frame << ' '
@@ -144,11 +150,14 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
     std::string line;
     auto next = [&] { return static_cast<bool>(std::getline(in, line)); };
 
-    // apoc-save <version> — 1 = legacy (no day/night lines), 2 = current.
+    // apoc-save <version> — 1 = legacy (no day/night lines), 2 = +day/night
+    // clock, 3 = +per-night `warn` latch. Every version 1..SAVE_VERSION
+    // parses; lines added after a file's version take SaveState defaults
+    // below (the free-upgrade path).
     int version = 0;
     if (!next() || !parseLine(line, MAGIC, version))
         return false;
-    if (version != 1 && version != SAVE_VERSION)
+    if (version < 1 || version > SAVE_VERSION)
         return false;
 
     // lang <0|1>
@@ -159,13 +168,21 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
 
     // v2 adds the day/night clock right after `lang`. A v1 file has no such
     // lines — SaveState's defaults (days=1, timeOfDay=0) stand in, so the
-    // legacy load succeeds and the next save upgrades it to v2.
+    // legacy load succeeds and the next save upgrades it to the current
+    // version. v3 repeats the pattern for `warn`: only a v3 file carries
+    // it, v1/v2 keep nightWarned=false (never warned yet — see save.hpp).
     if (version >= 2) {
         if (!next() || !parseLine(line, "days", s.days) || s.days < 1)
             return false;
         if (!next() || !parseLine(line, "tod", s.timeOfDay) ||
             !allFinite(s.timeOfDay) || s.timeOfDay < 0.f || s.timeOfDay > 1.f)
             return false;
+    }
+    if (version >= 3) {
+        int warn = 0;
+        if (!next() || !parseLine(line, "warn", warn) || !inRange(warn, 0, 1))
+            return false;
+        s.nightWarned = warn != 0;
     }
 
     // player <x> <y> <lastDirC> <lastDirR> <dir> <frame> <animTimer> <stepToggle>

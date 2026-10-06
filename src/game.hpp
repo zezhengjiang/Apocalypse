@@ -137,6 +137,7 @@ private:
     int  slotsSelfTest();   // APOC_SLOTS_TEST rolling-store harness; 0 = pass
     int  audioSelfTest();   // APOC_AUDIO_TEST harness; 0 = pass
     int  collisionSelfTest(); // APOC_COLLISION_TEST harness; 0 = pass
+    int  nightSelfTest();     // APOC_NIGHT_TEST harness; 0 = pass
 
     // ── Save-system UI (browser + return-to-title confirm) ─────────────
     // Both are MODALS layered over an existing state (menu or pause)
@@ -330,10 +331,16 @@ private:
 
     float hudAlpha_ = 255.f;
 
-    // ── Day / night cycle (VISUAL ONLY; advanced in updateGame alone, so
-    //    pause/menus/dead freeze it naturally) ──
+    // ── Day / night cycle (advanced in updateGame alone, so pause/menu/
+    //    dead frames freeze it naturally) ──
     float timeOfDay_ = 0.f; // wraps [0,1); 0 = midnight (1.0 = next midnight)
     int   days_      = 1;   // survival-days counter, ticks at midnight (the wrap)
+    // Tonight's dusk hint (from MC_DUSK_WARN_T = 20:30) already shown?
+    // The one day/night latch that IS serialized (save format v3 `warn`,
+    // see SaveState::nightWarned): armed false, set by updateClock when the
+    // clock reaches dusk, re-armed at the midnight wrap — without the save
+    // a load at 21:05 would re-pop the toast the player read at 20:30.
+    bool  nightWarned_ = false;
     // Eased night factor in [0,1] — smoothstep ramps at 06:00/21:00, night
     // floor with a midnight swell, wrap-around at midnight. Pure, no side
     // effects; the ramp and the overlay palette live together next to the

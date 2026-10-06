@@ -40,6 +40,14 @@ struct PostFx {
         float        nightATop = 0.f;   // night opacity, zenith   (0..1)
         float        nightABot = 0.f;   // night opacity, horizon  (0..1)
         sf::Vector2f light{0.f, 0.f};   // lantern centre, uv (y down)
+        // Lantern pool radius in view-fraction units (uLightR): outer edge
+        // of the light island, inner edge = radius/18 — the exact shape the
+        // shader's hardcoded 0.36/0.02 pair had, so a caller that leaves the
+        // default draws the old pool. renderGameAndPause() lerps it on
+        // darkness() between LANTERN_RADIUS_DAY/NIGHT (config.hpp); the pool
+        // term itself is scaled by uDark, so at full daylight this value
+        // cannot change a single pixel.
+        float        lightR  = 0.36f;   // == the pre-lantern hardcoded radius
         float        hurt    = 0.f;     // hurt pulse 0..1
         sf::Vector2f camera{0.f, 0.f};  // camera centre, world px
         float        ambient = 0.f;     // room-edge ambient 0..1

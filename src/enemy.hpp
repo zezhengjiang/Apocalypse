@@ -46,6 +46,14 @@
 // decay, no random rolls — so the bit-identical-simulation promise holds.
 // It is NOT serialized: save slots stay byte-for-byte identical.
 //
+// NIGHT (darkness() > 0, passed as `night` to updateEnemies): the chased
+// step is × NIGHT_ENEMY_SPEED_MULT and the FIRST-contact mercy window is ×
+// NIGHT_FIRST_HIT_MULT (bitOnce tracks whether this zombie has bitten once,
+// so the 0.6 s repeat cadence never scales). Both lerp on darkness() — the
+// alert/room-lock rules above are day-night INVARIANT: entering a room still
+// wakes exactly that room's zombies and nothing else, alert never decays
+// while the player stays, and every box stays locked to its anchor room.
+//
 // Animation reuses the player's 4-dir × 3-frame walk set — see
 // drawEntities() (game_render.cpp) for the green tint that makes them read as infected.
 struct Enemy {
@@ -57,6 +65,13 @@ struct Enemy {
     // Room-entry alert (runtime-only, never written to disk): set exclusively
     // by the release-then-alert block at the top of updateEnemies().
     bool     alerted = false;
+
+    // Has this zombie landed its first bite? (runtime-only, NOT serialized
+    // — same policy as `alerted`, the erec line is untouched). Gates the
+    // NIGHT first-contact mercy shrink: a load hands every zombie a fresh
+    // "unbitten" flag, i.e. the next approach gets the mercy window exactly
+    // like a freshly spawned one — never affects the 0.6 s repeat cadence.
+    bool     bitOnce = false;
 
     Dir      dir   = Dir::Down;   // same animation state model as Player
     Frame    frame = Frame::Idle;
@@ -83,10 +98,16 @@ void generateEnemies(std::vector<Enemy>& out);
 // every zombie. Returns the TOTAL damage the player took this frame; the
 // caller subtracts it from Survival and drives the hurt flash.
 // Safe-district players always yield 0.
+// `night` = Game::darkness() ∈ [0,1]: scales the step by
+// NIGHT_ENEMY_SPEED_MULT and the unbitten first-contact mercy by
+// NIGHT_FIRST_HIT_MULT (1 + dark × (mult − 1) — day path bit-identical).
+// Defaults to 0 (pure daylight), which keeps older call sites and the
+// collision harness on the exact pre-night behaviour.
 float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,
-                    bool roomChanged, int roomR, int roomC);
+                    bool roomChanged, int roomR, int roomC,
+                    float night = 0.f);
 
 // Player melee (Space, cooldown owned by Game): enemies within
 // ATTACK_RANGE in the facing half-plane take PLAYER_ATTACK_DMG — except at

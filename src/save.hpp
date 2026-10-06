@@ -17,8 +17,12 @@
 // Format history:
 //   v1 — original fields only (no day/night clock).
 //   v2 — adds the `days` / `tod` lines after `lang` (visual day/night).
-// Readers accept v1 and v2; a v1 file loads with the new fields at their
-// SaveState defaults (days=1, timeOfDay=0) — legacy saves upgrade for free.
+//   v3 — adds the `warn` line after `tod` (the per-night HUD "night is
+//        coming" latch — Game::nightWarned_, so a load can't re-pop it).
+// Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
+// loads with the fields added after its version at their SaveState
+// defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
+// saves upgrade for free on the next write.
 // Any other version fails gracefully with the caller left untouched.
 // The SLOT layout below carries no version of its own: it is filenames +
 // optional PNGs around the unchanged payload, so SAVE_VERSION stays put.
@@ -91,12 +95,20 @@ struct SaveState {
     // ── Day / night clock (added in save format v2) ──
     int   days      = 1;   // survival-days counter (day 1 = fresh run)
     float timeOfDay = 0.f; // [0,1), 0 = midnight; visual only for now
+
+    // Has tonight's "night is coming" HUD toast already fired? (format v3)
+    // Serialized ON PURPOSE: the latch is per-night state — without it a
+    // load at 21:00 would re-pop the toast the player already saw at
+    // 20:30. Cleared at the midnight wrap (next night, next warning).
+    // v1/v2 files default to false (never warned yet — at worst one extra
+    // toast on the very next dusk, and only if their clock sits past it).
+    bool  nightWarned = false;
 };
 
-// Format version written by this build. Readers accept exactly this
-// version PLUS version 1 (legacy upgrade, see the format history above);
-// every other version fails gracefully.
-inline constexpr int SAVE_VERSION = 2;
+// Format version written by this build. Readers accept every version from
+// 1 up to this one (per-version upgrade path, see the format history
+// above); any other version fails gracefully.
+inline constexpr int SAVE_VERSION = 3;
 
 // Rolling store bound: every successful write prunes the oldest slot pair
 // until at most this many remain. Pure rolling — no slot class is exempt.

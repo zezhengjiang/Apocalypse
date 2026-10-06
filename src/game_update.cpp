@@ -56,13 +56,31 @@ void Game::updateAutosave(float dt) {
 }
 
 void Game::updateClock(float dt) {
-    // ── Day / night clock (VISUAL ONLY): the ONE place time advances —
-    //    only run() calls updateGame, and only while state_ == Game, so
-    //    pause/menu/death frames freeze both the clock and the counter. ──
+    // ── Day / night clock: the ONE place time advances — only run() calls
+    //    updateGame, and only while state_ == Game, so pause/menu/death
+    //    frames freeze the clock, the day counter and the dusk-hint latch
+    //    below alike (a load restores all three from the save). ──
     timeOfDay_ += dt / MC_DAY_CYCLE_SEC;
     while (timeOfDay_ >= 1.f) {
         timeOfDay_ -= 1.f;
         ++days_;
+        nightWarned_ = false; // midnight opens a NEW night → hint re-arms
+    }
+
+    // ── Dusk hint (from MC_DUSK_WARN_T = 20:30): a light bilingual toast in
+    //    the existing toast lane beside the HUD clock, ONCE per night.
+    //    State, not edge — "while tod ≥ dusk and not yet shown" — which is
+    //    exactly why the latch is serialized (save v3 `warn`): a load at
+    //    21:05 with nightWarned_ still false would re-pop the toast the
+    //    player read before saving, the repeat the spec forbids. The midnight
+    //    wrap above re-arms it, so each night (20:30 → next midnight) warns
+    //    exactly once, and a v1/v2 upgrade whose clock already sits past dusk
+    //    shows it a single time on its first evening — never per load. ──
+    if (!nightWarned_ && timeOfDay_ >= MC_DUSK_WARN_T) {
+        nightWarned_ = true;
+        toast_ = lang_ == Lang::ZH ? "夜幕将至,建议撤回避难中心"
+                                   : "Nightfall soon — head for shelter";
+        toastTimer_ = DUSK_TOAST_SEC;
     }
 }
 

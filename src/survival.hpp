@@ -31,7 +31,7 @@ struct Survival {
                              // counter carries across the switch, like
                              // Minecraft's FoodData.tick
     float starveTimer = 0.f; // starvation damage (4 s, food = 0)
-    float safeTimer   = 0.f; // safe-zone rest heal (2 s)
+    float safeTimer   = 0.f; // safe-zone rest heal (2 s, ×NIGHT_SAFE_HEAL_MULT when dark)
 
     bool dead() const { return health <= 0.f; }
 
@@ -57,4 +57,8 @@ void addExhaustion(McMeter& m, float amount);
 // rest back up even while starving — that is what makes a shelter a shelter).
 // Caller gates it on actually standing in a Safe district and must zero
 // safeTimer on exit so no half-charged heal banks across the border.
-void applySafeHeal(Survival& s, float dt);
+// `night` = Game::darkness() ∈ [0,1] shortens the interval by
+// NIGHT_SAFE_HEAL_MULT at midnight (1 + dark × (mult − 1): the night=0 path
+// is bit-identical, and the default parameter keeps daylight-only callers
+// unchanged) — the shelter is worth reaching before dark.
+void applySafeHeal(Survival& s, float dt, float night = 0.f);

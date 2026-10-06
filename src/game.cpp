@@ -159,6 +159,7 @@ void Game::startRun() {
     lastBlockC_ = -1;
     timeOfDay_ = MC_DAY_START_T; // fresh run opens at 06:00, in daylight
     days_      = 1;
+    nightWarned_ = false; // no dusk seen yet — tonight's hint is still owed
     updateCameraTarget(camera_, player_);
     camera_.cx = camera_.tx;
     camera_.cy = camera_.ty;
@@ -230,6 +231,13 @@ int Game::run() {
     // centred in the player's body must be hittable from any facing.
     if (const char* ct = std::getenv("APOC_COLLISION_TEST"); ct && *ct && *ct != '0')
         return collisionSelfTest();
+
+    // Night gameplay couplings (APOC_NIGHT_TEST=1): chase speed, first-contact
+    // mercy (and its non-scaling repeat cadence) and the Safe-zone rest
+    // interval, each asserted at noon / dusk / midnight by driving the free
+    // functions with an explicit darkness() — no gameplay frame runs.
+    if (const char* nt = std::getenv("APOC_NIGHT_TEST"); nt && *nt && *nt != '0')
+        return nightSelfTest();
 
     // Rolling slot store (APOC_SLOTS_TEST=1): legacy migration, the
     // 8-slot prune, full round-trip, corrupt-slot removal and clearAll —

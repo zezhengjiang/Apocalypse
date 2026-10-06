@@ -2,12 +2,19 @@
 
 #include <algorithm>
 
-void applySafeHeal(Survival& s, float dt) {
+void applySafeHeal(Survival& s, float dt, float night) {
     if (s.dead() || s.health >= MC_HP_MAX)
         return;
+    // Night shortens the rest interval (× NIGHT_SAFE_HEAL_MULT at midnight,
+    // smooth on darkness() like every other night gameplay knob). night = 0
+    // evaluates to SAFE_HEAL_INTERVAL exactly (×1.0), so the daylight tick is
+    // the same float as before; safeTimer keeps accumulating across dusk, so
+    // the speed-up slides in instead of popping at 21:00.
+    const float interval =
+        SAFE_HEAL_INTERVAL * (1.f + night * (NIGHT_SAFE_HEAL_MULT - 1.f));
     s.safeTimer += dt;
-    while (s.safeTimer >= SAFE_HEAL_INTERVAL) {
-        s.safeTimer -= SAFE_HEAL_INTERVAL;
+    while (s.safeTimer >= interval) {
+        s.safeTimer -= interval;
         if (s.health < MC_HP_MAX)
             s.health = std::min(MC_HP_MAX, s.health + 1.f); // 5 display units
     }
