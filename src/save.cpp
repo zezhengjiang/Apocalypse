@@ -44,6 +44,18 @@ bool parseLine(const std::string& line, const char* kw, Ts&... out) {
 // value into Dir/Frame/ItemType.
 bool inRange(int v, int lo, int hi) { return v >= lo && v <= hi; }
 
+// Highest ItemType value (inclusive) a `slot`/`gitem` line may carry for the
+// format version being read — the value gate, versioned because ItemType is
+// append-only but its GROWTH is versioned: v1–3 predate materials (0..3),
+// v4 adds Cloth..Alcohol (…7), v5 will add weapons (…10). Frozen enum names,
+// not Count-1, so when Count grows again the OLD branch still returns the
+// number that version's readers could actually handle.
+int maxTypeFor(int version) {
+    if (version <= 3) return static_cast<int>(ItemType::Medkit); // legacy consumables
+    if (version <= 4) return static_cast<int>(ItemType::Alcohol); // step B materials
+    return static_cast<int>(ItemType::Count) - 1; // steps C/D append here
+}
+
 template <class... Fs>
 bool allFinite(const Fs&... v) {
     return (std::isfinite(v) && ...);
@@ -234,7 +246,8 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         int idx = -1, type = 0, count = 0;
         if (!next() || !parseLine(line, "slot", idx, type, count))
             return false;
-        if (idx != i || !inRange(type, 0, 3) || !inRange(count, 0, STACK_MAX))
+        if (idx != i || !inRange(type, 0, maxTypeFor(version)) ||
+            !inRange(count, 0, STACK_MAX))
             return false;
         s.inv.slots[i] = {static_cast<ItemType>(type), count};
     }
@@ -273,7 +286,7 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         float x = 0.f, y = 0.f;
         if (!next() || !parseLine(line, "gitem", type, x, y))
             return false;
-        if (!inRange(type, 0, 3) || !allFinite(x, y))
+        if (!inRange(type, 0, maxTypeFor(version)) || !allFinite(x, y))
             return false;
         s.groundItems.push_back({static_cast<ItemType>(type), x, y});
     }

@@ -35,6 +35,7 @@ add_executable(Apocalypse
     src/game_selftest.cpp  # APOC_* self-test harnesses (see tests below)
     src/game_selftest_night.cpp # APOC_NIGHT_TEST harness
     src/game_selftest_slots.cpp # APOC_SLOTS_TEST harness
+    src/game_selftest_items.cpp # APOC_ITEMS_TEST harness (step B)
     src/audio.cpp
     src/player.cpp
     src/player_sprites.cpp
@@ -84,7 +85,7 @@ add_dependencies(copy_assets Apocalypse)
 # (SKIP_REGULAR_EXPRESSION stays as a belt-and-braces for the message).
 enable_testing()
 set(_APOC_SKIP_NO_DISPLAY "Cannot open a window")   # display_check.cpp wording
-foreach(_t SAVE SLOTS AUDIO COLLISION NIGHT)
+foreach(_t SAVE SLOTS AUDIO COLLISION NIGHT ITEMS)
     string(TOLOWER "${_t}" _tlow)
     add_test(NAME ${_tlow}
              COMMAND Apocalypse

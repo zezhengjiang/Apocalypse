@@ -239,6 +239,12 @@ int Game::run() {
     if (const char* nt = std::getenv("APOC_NIGHT_TEST"); nt && *nt && *nt != '0')
         return nightSelfTest();
 
+    // Item/loot contracts (APOC_ITEMS_TEST=1): material drop placement by
+    // district flavour (determinism + legacy Safe/General rules), the
+    // non-consumable E gate, and a save-format-v4 round-trip.
+    if (const char* it = std::getenv("APOC_ITEMS_TEST"); it && *it && *it != '0')
+        return itemsSelfTest();
+
     // Rolling slot store (APOC_SLOTS_TEST=1): legacy migration, the
     // 8-slot prune, full round-trip, corrupt-slot removal and clearAll —
     // then exit without entering the main loop.

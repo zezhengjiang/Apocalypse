@@ -10,6 +10,7 @@
 | `generate_effects.py` | 生成攻击特效贴图:4 方向刀光、命中爆裂、火花(固定种子,纯数学,重复运行字节一致) | `models/effects/*.png` | Pillow |
 | `generate_placeholders.py` | 生成 12 张玩家移动占位动画帧;**默认跳过已存在的帧**,`--force` 才覆盖 | `models/player_movement/player/*.png` | 无 |
 | `generate_sfx.py` | 生成 11 个音效 wav(固定种子,字节一致) | `sounds/*.wav` | 无(标准库 `wave`) |
+| `generate_item_placeholders.py` | 生成尚无正式美术的物品图标占位图(材料/武器/成品共 9 个);**默认跳过已存在的文件**,`--force` 才覆盖 | `models/things/<TypeName>.png` | 无(纯标准库) |
 | `gen_steps.py` | 由 `models/player/face_{forward,backward,left,right}.png` 派生走路帧(step_left / step_right) | `models/player_movement/player/*.png` | 无(标准库 zlib) |
 | `check_font_coverage.py` | 审计 `src/*.cpp|hpp` 里所有字符串字面量在 UI 字体中是否有字形;缺字形退出码 1(已注册为 CTest `font`) | 无(只读;打印报告) | fontTools |
 | `shoot.sh` | 确定性截一帧游戏截图(APOC_* 环境变量驱动),并留档出生存档 | `<outdir>/frame_*.png` + `<outdir>.slot.apoc` | 可用显示器 |
@@ -23,6 +24,7 @@ python3 tools/generate_effects.py
 python3 tools/generate_sfx.py
 python3 tools/generate_placeholders.py      # 已存在帧 → Skipped
 python3 tools/generate_placeholders.py --force   # 显式覆盖(先备份!)
+python3 tools/generate_item_placeholders.py     # 物品图标占位(缺的才写)
 python3 tools/gen_steps.py
 python3 tools/check_font_coverage.py        # 缺字形 → exit 1
 

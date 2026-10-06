@@ -18,12 +18,15 @@
 // int value): APPEND ONLY — new items go before Count, existing values are
 // never reordered or removed (save.hpp rule 2), and save readers gate the
 // accepted range per format version.
-enum class ItemType { Bread = 0, CannedFood, Water, Medkit, Count };
+enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
+                     // ── step B: crafting materials (append-only) ──
+                     Cloth, Plank, MetalParts, Alcohol,
+                     Count };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables
-// can be consumed by E), by the weapon stats lookup (only Weapons), and by
-// the hotbar/craft UI for presentation. Static data, never serialized: the
-// save file stores only ItemType's value, so this enum may evolve freely.
+// can be consumed with E), and by the hotbar/pickup UI for presentation
+// (step C adds the weapon stats lookup here). Static data, never serialized:
+// the save file stores only ItemType's value, so this enum may evolve freely.
 enum class ItemCategory { Consumable, Material, Weapon };
 
 struct ItemDef {
@@ -58,7 +61,13 @@ constexpr float  ITEM_PICKUP_TOL = 6.f; // pickup slightly reaches out
 
 struct ItemStack {
     ItemType type = ItemType::Bread;
-    int      count = 0; // 0 ⇒ empty slot
+    int      count = 0;        // 0 ⇒ empty slot
+    // Weapon durability — hits left until the item breaks (step C). Lives
+    // on the STACK because a weapon IS a one-count stack (never merges;
+    // add() caps weapons at count 1). Consumables/materials keep their
+    // ItemDef default of 0 (meaningless there). Serialized from save format
+    // v5; older files read the type default.
+    int      durability = 0;
 };
 
 struct Inventory {
@@ -85,7 +94,11 @@ void generateGroundItems(std::vector<GroundItem>& out);
 // Consume one from the selected stack and apply its effect. MC rule: an
 // item whose meter is already FULL cannot be used (nothing changes, no
 // count is spent — same as "can't eat at full hunger" in vanilla).
-// Returns false if nothing was consumed (empty slot, or already full).
+// Step B: NON-Consumables return false with NOTHING spent — the E handler's
+// existing else-branch plays the generic Fail toast ("无法使用 / Can't use
+// that"), so a material can never be eaten (crafting is its only use) and
+// no upstream code changed. Returns false if nothing was consumed (empty
+// slot, non-consumable, or already full).
 bool useSelected(Inventory& inv, Survival& s);
 
 // Axis-aligned overlap of the player box and a ground item's box.

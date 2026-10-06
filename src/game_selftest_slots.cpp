@@ -21,10 +21,11 @@
 //      bit-exactly AND leaves the slot itself untouched (load = read);
 //   4. corrupt slot — a garbage .apoc (+ junk .png) is skipped AND both
 //      files deleted, the 8 good slots stay in place;
-//   5. upgrades — hand-stripped v2/v1 versions of the round-trip slot parse
-//      under SAVE_VERSION 3, fields their version predates take SaveState
-//      defaults (days/tod/warn), and the next write emits the current
-//      header; a version from the future is still rejected;
+//   5. upgrades — hand-stripped v3/v2/v1 versions of the round-trip slot
+//      parse under the CURRENT SAVE_VERSION, fields their version predates
+//      take SaveState defaults (days/tod/warn), a v3 file that names a
+//      v4-only item type is REJECTED by the value gate, and the next write
+//      emits the current header; a version from the future is rejected;
 //   6. clearAllSaves — store empty, anySaves() false, dir restored.
 // Every artifact it creates is removed before returning.
 int Game::slotsSelfTest() {
@@ -232,8 +233,16 @@ int Game::slotsSelfTest() {
                 const bool dropWarn = toVersion < 3 && l.rfind("warn ", 0) == 0;
                 const bool dropClock = toVersion < 2 &&
                     (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);
+                const bool dropGround = toVersion < 4; // no materials before v4
                 if (dropWarn || dropClock)
                     continue; // the lines this version predates
+                if (dropGround) {
+                    // A real v1–3 file's ground list holds ONLY legacy types —
+                    // material drops didn't exist yet, and the v≤3 value gate
+                    // would reject them anyway. Zero the count, drop the rows.
+                    if (l.rfind("ground ", 0) == 0) { out += "ground 0\n"; continue; }
+                    if (l.rfind("gitem ", 0) == 0) continue;
+                }
                 out += l + '\n';
             }
             return out;
@@ -249,10 +258,10 @@ int Game::slotsSelfTest() {
             o << strip(2);
         }
         SaveState v2s;
-        check(saveRead(v2Path, v2s), "v2 file parses under SAVE_VERSION 3");
+        check(saveRead(v2Path, v2s), "v2 file parses under the current SAVE_VERSION");
         check(v2s.days == 42 && v2s.timeOfDay == 0.723f &&
                   v2s.playerX == wantX && v2s.nightWarned == false,
-              "v2→v3: clock+player kept, nightWarned defaults false");
+              "v2→current: clock+player kept, nightWarned defaults false");
         const std::filesystem::path v2Upgraded = upgDir / "old_v2_rewritten.apoc";
         check(saveWrite(v2Upgraded, v2s), "v2 state re-writes");
         {
@@ -271,11 +280,42 @@ int Game::slotsSelfTest() {
             o << strip(1);
         }
         SaveState v1s;
-        check(saveRead(v1Path, v1s), "v1 file parses under SAVE_VERSION 3");
+        check(saveRead(v1Path, v1s), "v1 file parses under the current SAVE_VERSION");
         check(v1s.days == 1 && v1s.timeOfDay == 0.f &&
                   v1s.nightWarned == false && v1s.playerX == wantX &&
                   v1s.toast == "测试 slot round-trip",
-              "v1→v3: defaults for days/tod/warn, v1 payload intact");
+              "v1→current: defaults for days/tod/warn, v1 payload intact");
+
+        // v3 → current: parses, the warn latch SURVIVES (v3 has the line),
+        // ground rows stay (their types ≤3 pass the v≤3 value gate).
+        const std::filesystem::path v3Path = upgDir / "old_v3.apoc";
+        {
+            std::ofstream o(v3Path, std::ios::binary | std::ios::trunc);
+            o << strip(3);
+        }
+        SaveState v3s;
+        check(saveRead(v3Path, v3s), "v3 file parses under the current SAVE_VERSION");
+        check(v3s.nightWarned && v3s.days == 42 && v3s.playerX == wantX,
+              "v3→current: warn latch + clock + payload all intact");
+
+        // …BUT the same v3 payload naming a step-B material (Alcohol = 7)
+        // must be REFUSED: v3 predates materials, and silently mapping type
+        // 7 onto Bread would corrupt the run — the value gate's job.
+        std::string bad = strip(3);
+        const auto gl = bad.find("ground 0\n");
+        check(gl != std::string::npos, "stripped v3 fixture zeroes its ground list");
+        if (gl != std::string::npos) {
+            bad.replace(gl + 7, 1, "1");                     // ground 0 → 1
+            bad.insert(gl + 9, "gitem 7 500.5 500.5\n");     // Alcohol row
+            const std::filesystem::path badPath = upgDir / "v3_with_material.apoc";
+            {
+                std::ofstream o(badPath, std::ios::binary | std::ios::trunc);
+                o << bad;
+            }
+            SaveState bads;
+            check(!saveRead(badPath, bads),
+                  "v3 slot naming a v4-only item type (Alcohol=7) rejected");
+        }
 
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
@@ -298,7 +338,8 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v2→v3 + v1→v3 upgrade, clearAll emptied the store)\n",
+                    "v3/v2/v1 upgrades + item-type value gate, "
+                    "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else
         std::printf("[slotstest] FAIL (%d check(s) failed)\n", fails);

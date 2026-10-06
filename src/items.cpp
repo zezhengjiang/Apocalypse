@@ -35,6 +35,11 @@ constexpr ItemDef kItemDefs[] = {
     {"罐头",  "Canned Food", ItemCategory::Consumable, sf::Color(150, 152, 158), 8.f,  12.8f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
     {"净水",  "Water",       ItemCategory::Consumable, sf::Color( 66, 132, 230), 0.f,   0.f,   6.f, 9.6f, 0.f,  0.f,  0.f,  0.f,   0},
     {"医疗包","Medkit",      ItemCategory::Consumable, sf::Color(224,  64,  56), 0.f,   0.f,   0.f, 0.f, 10.f,  0.f,  0.f,  0.f,   0},
+    // ── step B materials: no effects, no weapon stats — crafting inputs ──
+    {"布",    "Cloth",       ItemCategory::Material,    sf::Color(206, 200, 178), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
+    {"木板",  "Plank",       ItemCategory::Material,    sf::Color(166, 124,  70), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
+    {"金属零件","Metal Parts",ItemCategory::Material,    sf::Color(146, 152, 162), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
+    {"酒精",  "Alcohol",     ItemCategory::Material,    sf::Color(214, 216, 232), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
 };
 static_assert(sizeof(kItemDefs) / sizeof(*kItemDefs) ==
                   static_cast<std::size_t>(ItemType::Count),
@@ -83,6 +88,16 @@ bool useSelected(Inventory& inv, Survival& s) {
 
     const ItemDef& d = itemDef(st.type);
 
+    // ── Step B: only Consumables can be eaten/drunk/used with E. Materials
+    //    (crafting inputs) and weapons (SPACE's business, step C) return
+    //    false with NOTHING spent — the E handler's existing else-branch
+    //    then plays the generic Fail toast ("无法使用 / Can't use that"), so
+    //    a material is never consumed by pressing E and needs no new code
+    //    path upstream. Early-out also keeps every meter below consumable-
+    //    only by construction. ──
+    if (d.category != ItemCategory::Consumable)
+        return false;
+
     // MC rule: check EVERY target meter first — an item that can't apply
     // anything (all its meters full) is not consumed at all.
     const bool foodFull  = d.hungerRestore > 0.f && s.hunger.level >= MC_FOOD_MAX;
@@ -117,6 +132,75 @@ bool pickupOverlap(float px, float py, float halfW, float drawH,
     return l < ir && r > il && t < ib && b > it2;
 }
 
+// ── Loot tables by district flavour (step B) ───────────────────────────
+// One table per LootFlavor (district.cpp defines WHICH each of the 25 rows
+// is); weights are per-100 rolls on the SAME single `roll` the room already
+// draws, so determinism is untouched — only the type map changed. Design:
+//   General    = EXACTLY the pre-step-B table (35/30/25/10) — districts
+//                flagged General roll the identical item they always did;
+//   Industrial = factories/mines/rails/docks → metal + planks first;
+//   Mall       = shops/streets → cloth + food/drink;
+//   Shelter    = the Safe havens' shelves: water/food + alcohol (bandage
+//                stock) — the Safe "never a medkit" override still applies
+//                on top (see generateGroundItems);
+//   Wild       = wasteland salvage: planks/cloth/alcohol + scrap metal.
+// Weapons never drop from the world (crafted only, step C/D).
+struct LootRow { ItemType type; int weight; };
+constexpr LootRow kLootGeneral[] = {
+    {ItemType::Bread, 35}, {ItemType::CannedFood, 30},
+    {ItemType::Water, 25}, {ItemType::Medkit, 10},
+}; // 100
+constexpr LootRow kLootIndustrial[] = {
+    {ItemType::MetalParts, 30}, {ItemType::Plank, 24}, {ItemType::Bread, 14},
+    {ItemType::CannedFood, 12}, {ItemType::Water, 8}, {ItemType::Cloth, 6},
+    {ItemType::Alcohol, 6},
+}; // 100
+constexpr LootRow kLootMall[] = {
+    {ItemType::Cloth, 24}, {ItemType::Bread, 22}, {ItemType::CannedFood, 18},
+    {ItemType::Water, 14}, {ItemType::Plank, 10}, {ItemType::Alcohol, 7},
+    {ItemType::MetalParts, 5},
+}; // 100
+constexpr LootRow kLootShelter[] = {
+    {ItemType::Water, 26}, {ItemType::Bread, 24}, {ItemType::CannedFood, 20},
+    {ItemType::Alcohol, 16}, {ItemType::Cloth, 14},
+}; // 100
+constexpr LootRow kLootWild[] = {
+    {ItemType::Plank, 28}, {ItemType::Cloth, 24}, {ItemType::Alcohol, 20},
+    {ItemType::Bread, 14}, {ItemType::MetalParts, 14},
+}; // 100
+static_assert(kLootGeneral[1].weight == 30 && kLootGeneral[3].weight == 10,
+              "the General table must keep the legacy 35/30/25/10 cuts");
+
+// Cumulative pick: `roll` in [0,100) walked against the table's weights.
+template <std::size_t N>
+ItemType rollLoot(const LootRow (&table)[N], int roll) {
+    int cum = 0;
+    for (std::size_t i = 0; i < N; ++i) {
+        cum += table[i].weight;
+        if (roll < cum)
+            return table[i].type;
+    }
+    return table[N - 1].type; // unreachable while the table sums to 100
+}
+
+// The flavour's table. `roll` must be the room's (h1 >> 8) % 100.
+ItemType lootTypeFor(LootFlavor f, int roll) {
+    switch (f) {
+        case LootFlavor::Industrial: return rollLoot(kLootIndustrial, roll);
+        case LootFlavor::Mall:       return rollLoot(kLootMall, roll);
+        case LootFlavor::Shelter:    return rollLoot(kLootShelter, roll);
+        case LootFlavor::Wild:       return rollLoot(kLootWild, roll);
+        case LootFlavor::General:    break;
+    }
+    // General: the cumulative form of the ORIGINAL branch chain — roll<35 →
+    // Bread, <65 → CannedFood, <90 → Water, else Medkit. Same `roll`, same
+    // cuts, byte-for-byte the old distribution.
+    if (roll < 35) return ItemType::Bread;
+    if (roll < 65) return ItemType::CannedFood;
+    if (roll < 90) return ItemType::Water;
+    return ItemType::Medkit;
+}
+
 void generateGroundItems(std::vector<GroundItem>& out) {
     out.clear();
     out.reserve(96);
@@ -134,8 +218,9 @@ void generateGroundItems(std::vector<GroundItem>& out) {
             // is their reward), while a 0-roll there is guaranteed 1 item so
             // a shelter is never an empty room. Determinism untouched: both
             // depend only on the room coords.
-            const DistrictTag tag =
-                district(r / 5, c / 5).tag; // clamped for r,c in 0..24
+            const District& dist = district(r / 5, c / 5); // clamped 0..24
+            const DistrictTag tag = dist.tag;
+            const LootFlavor flavor = dist.flavor;
             int n = static_cast<int>((h >> 3) % 3u); // 0..2 items/room
             if (tag == DistrictTag::Hazard) ++n;
             if (tag == DistrictTag::Safe && n == 0) n = 1;
@@ -143,11 +228,7 @@ void generateGroundItems(std::vector<GroundItem>& out) {
                 const std::uint32_t h1 = hash32(h + static_cast<std::uint32_t>(i) * 7919u);
                 const std::uint32_t h2 = hash32(h1);
                 const int roll = static_cast<int>((h1 >> 8) % 100u);
-                ItemType t;
-                if (roll < 35)      t = ItemType::Bread;
-                else if (roll < 65) t = ItemType::CannedFood;
-                else if (roll < 90) t = ItemType::Water;
-                else                t = ItemType::Medkit;
+                ItemType t = lootTypeFor(flavor, roll); // flavour table, same roll
                 if (tag == DistrictTag::Safe && t == ItemType::Medkit)
                     t = ItemType::Water; // safe rooms: sustenance, not field kits
 

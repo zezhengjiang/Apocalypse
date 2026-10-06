@@ -11,10 +11,27 @@
 //   Normal  — no modifier
 enum class DistrictTag { Normal, Safe, Hazard };
 
+// ── Loot flavour (which weight table generateGroundItems rolls from) ──
+// A district's IDENTITY, not a modifier: the tag answers "what does
+// standing here do to you" (heal / sprint cost / spawns), the flavour
+// answers "what kind of junk was left behind". The design table lives WITH
+// the 25 rows in district.cpp (one explicit field per row — the designer
+// edits name/tag/flavour in the same glance); items.cpp only owns the
+// per-flavour weight tables.
+//   General    — the legacy 4-item table, bit-for-bit (food/water/meds);
+//                also the catch-all fallback
+//   Industrial — factories / mines / rails / docks: metal parts, planks
+//   Mall       — shops & streets: cloth, food, drink
+//   Shelter    — the havens: water, food, alcohol (bandage stock); the Safe
+//                tag's "never a medkit" override still applies on top
+//   Wild       — wasteland/ruin salvage: planks, cloth, alcohol, scrap
+enum class LootFlavor { General, Industrial, Mall, Shelter, Wild };
+
 struct District {
     const char* nameZh;
     const char* nameEn;
     DistrictTag tag = DistrictTag::Normal;
+    LootFlavor  flavor = LootFlavor::General; // loot table selector (see above)
 };
 
 // Block coords 0..4 (out-of-range values are clamped).

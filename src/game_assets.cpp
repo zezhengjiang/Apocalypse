@@ -153,10 +153,18 @@ void Game::loadItemArt() {
     //    Medkit already ship proper alpha and stay on the direct
     //    loadFromFile path, unprocessed. ──
     constexpr const char* kItemTexNames[] = {
-        "Bread", "CannedFood", "Water", "Medkit"};
+        "Bread", "CannedFood", "Water", "Medkit",
+        // Step B materials (file names = enum names, see items.hpp). No PNG
+        // on disk yet → those four report "[itemtex] missing …" at boot and
+        // draw their ItemDef colour square everywhere — the graceful
+        // fallback, never a crash. tools/generate_item_placeholders.py drops
+        // stand-in art in place until real art arrives.
+        "Cloth", "Plank", "MetalParts", "Alcohol"};
     // Per-entry: strip the white background at load time? True ONLY for
-    // Water (the white-background one); the other three have real alpha.
-    constexpr bool kItemTexStripBg[] = {false, false, true, false};
+    // Water (the white-background one); every other shipped file has real
+    // alpha (the four new ones arrive transparent or missing entirely).
+    constexpr bool kItemTexStripBg[] = {false, false, true, false,
+                                        false, false, false, false};
     static_assert(sizeof(kItemTexNames) / sizeof(*kItemTexNames) ==
                       static_cast<std::size_t>(ItemType::Count),
                   "kItemTexNames must cover every ItemType, in enum order");

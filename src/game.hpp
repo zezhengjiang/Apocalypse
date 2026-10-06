@@ -138,6 +138,7 @@ private:
     int  audioSelfTest();   // APOC_AUDIO_TEST harness; 0 = pass
     int  collisionSelfTest(); // APOC_COLLISION_TEST harness; 0 = pass
     int  nightSelfTest();     // APOC_NIGHT_TEST harness; 0 = pass
+    int  itemsSelfTest();     // APOC_ITEMS_TEST harness (step B); 0 = pass
 
     // ── Save-system UI (browser + return-to-title confirm) ─────────────
     // Both are MODALS layered over an existing state (menu or pause)
