@@ -16,15 +16,46 @@ std::uint32_t hash32(std::uint32_t x) {
 
 } // namespace
 
+namespace {
+
+// ── THE item table — one row per ItemType, in enum order ─────────────────
+// constexpr so the coverage static_assert below compiles against it; the
+// category/effect/weapon columns are self-documenting and stay consistent
+// with the headers' claims via the asserts after the table. Adding an item:
+// append a row here + a name in game_assets.cpp's kItemTexNames[] (the
+// static_assert there checks the pairing) — never reorder.
+//   zh / en: bilingual display names (rule 4)
+//   category: Consumable = usable with E, Material = crafting input only,
+//             Weapon = equips by being the selected hotbar slot (step C)
+//   hunger/sat/thirst/heal: Consumable effects (0 for the other kinds)
+//   damage/range/cooldown/durability: Weapon stats, 0 elsewhere
+constexpr ItemDef kItemDefs[] = {
+    //  zh      en            category      colour                 hunger sat   thirst tsat  heal   dmg   rng    cd     dur
+    {"面包",  "Bread",       ItemCategory::Consumable, sf::Color(198, 158,  66), 5.f,   6.0f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
+    {"罐头",  "Canned Food", ItemCategory::Consumable, sf::Color(150, 152, 158), 8.f,  12.8f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
+    {"净水",  "Water",       ItemCategory::Consumable, sf::Color( 66, 132, 230), 0.f,   0.f,   6.f, 9.6f, 0.f,  0.f,  0.f,  0.f,   0},
+    {"医疗包","Medkit",      ItemCategory::Consumable, sf::Color(224,  64,  56), 0.f,   0.f,   0.f, 0.f, 10.f,  0.f,  0.f,  0.f,   0},
+};
+static_assert(sizeof(kItemDefs) / sizeof(*kItemDefs) ==
+                  static_cast<std::size_t>(ItemType::Count),
+              "kItemDefs must cover every ItemType, in enum order");
+// The four legacy rows are consumables with IDENTICAL effects to the
+// pre-refactor hard-coded table (step A: byte-for-byte behavior parity —
+// save round-trip and drop distribution must not move).
+static_assert(kItemDefs[0].category == ItemCategory::Consumable &&
+                  kItemDefs[0].hungerRestore == 5.f && kItemDefs[0].hungerSaturation == 6.0f &&
+                  kItemDefs[1].category == ItemCategory::Consumable &&
+                  kItemDefs[1].hungerRestore == 8.f && kItemDefs[1].hungerSaturation == 12.8f &&
+                  kItemDefs[2].category == ItemCategory::Consumable &&
+                  kItemDefs[2].thirstRestore == 6.f && kItemDefs[2].thirstSaturation == 9.6f &&
+                  kItemDefs[3].category == ItemCategory::Consumable &&
+                  kItemDefs[3].heal == 10.f,
+              "legacy consumable rows must keep their pre-refactor numbers");
+
+} // namespace
+
 const ItemDef& itemDef(ItemType t) {
-    static const ItemDef defs[] = {
-        //  zh      en            colour                 hunger sat    thirst tsat  heal
-        {"面包",  "Bread",       sf::Color(198, 158,  66), 5.f,   6.0f,   0.f,  0.f,    0.f}, // wiki: bread
-        {"罐头",  "Canned Food", sf::Color(150, 152, 158), 8.f,  12.8f,   0.f,  0.f,    0.f}, // wiki: steak
-        {"净水",  "Water",       sf::Color( 66, 132, 230), 0.f,   0.f,   6.f,  9.6f,   0.f},
-        {"医疗包","Medkit",      sf::Color(224,  64,  56), 0.f,   0.f,   0.f,  0.f,   10.f},
-    };
-    return defs[static_cast<int>(t)];
+    return kItemDefs[static_cast<int>(t)];
 }
 
 bool Inventory::add(ItemType t) {

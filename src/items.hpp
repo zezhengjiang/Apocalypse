@@ -13,19 +13,42 @@
 // auto-picked-up by walking over them, stack into a 9-slot hotbar and are
 // consumed with E (select with 1..9). Food/water values mirror Minecraft
 // wiki figures (bread 5/6, steak 8/12.8); water/medkit are our own.
+//
+// ItemType is an on-disk enum (save `slot`/`gitem` lines store its
+// int value): APPEND ONLY — new items go before Count, existing values are
+// never reordered or removed (save.hpp rule 2), and save readers gate the
+// accepted range per format version.
 enum class ItemType { Bread = 0, CannedFood, Water, Medkit, Count };
+
+// What an item IS, behaviorally — read by useSelected() (only Consumables
+// can be consumed by E), by the weapon stats lookup (only Weapons), and by
+// the hotbar/craft UI for presentation. Static data, never serialized: the
+// save file stores only ItemType's value, so this enum may evolve freely.
+enum class ItemCategory { Consumable, Material, Weapon };
 
 struct ItemDef {
     const char* nameZh;
     const char* nameEn;
-    sf::Color   color;
-    float hungerRestore;    // MC food points
-    float hungerSaturation; // MC saturation gained
+    ItemCategory category;     // Consumable | Material | Weapon (see above)
+    sf::Color   color;          // fallback square when no texture loaded
+    float hungerRestore;    // MC food points (Consumable)
+    float hungerSaturation; // MC saturation gained (Consumable)
     float thirstRestore;
     float thirstSaturation;
-    float heal;             // HP restored (medkit)
+    float heal;             // HP restored (Consumable)
+    // ── Weapon stats (0 / not used for Consumable & Material) ──
+    // damage per hit, melee range (px), swing cooldown (s), durability
+    // hits until the item breaks. All balance tuning lives in config.hpp's
+    // WEAPON_* defaults; per-weapon values live in the table in items.cpp.
+    float damage;
+    float range;
+    float cooldown;
+    int   durability;
 };
 
+// The single item table — one row per ItemType, in enum order, living in
+// items.cpp as a constexpr array (items.hpp keeps only the query).
+// Reading it through this function keeps every call site unchanged.
 const ItemDef& itemDef(ItemType t);
 
 constexpr int   HOTBAR_SLOTS = 9;
