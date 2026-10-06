@@ -72,3 +72,37 @@ add_custom_target(copy_assets ALL
     COMMENT "Copying models/, fonts/, sounds/ and shaders/ next to executable"
     VERBATIM)
 add_dependencies(copy_assets Apocalypse)
+
+# ── CTest: one `ctest` runs every APOC_* self-test harness ────────────────
+# Each harness is an env-var hook inside the game binary (the established
+# APOC_* pattern, game_selftest.cpp): it runs BEFORE the main loop and
+# exits 0 = pass / 1 = fail. main.cpp probes the display first (display_check)
+# and exits 77 when none is reachable — CTest's SKIP_RETURN_CODE, so a
+# display-gated test SKIPS instead of failing on a headless machine
+# (SKIP_REGULAR_EXPRESSION stays as a belt-and-braces for the message).
+enable_testing()
+set(_APOC_SKIP_NO_DISPLAY "Cannot open a window")   # display_check.cpp wording
+foreach(_t SAVE SLOTS AUDIO COLLISION)
+    string(TOLOWER "${_t}" _tlow)
+    add_test(NAME ${_tlow}
+             COMMAND Apocalypse
+             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(${_tlow} PROPERTIES
+        ENVIRONMENT "APOC_${_t}_TEST=1"
+        SKIP_RETURN_CODE 77
+        SKIP_REGULAR_EXPRESSION "${_APOC_SKIP_NO_DISPLAY}"
+        TIMEOUT 120)
+endforeach()
+
+# UI font coverage gate (rule 4): every Chinese/English string literal must
+# have a glyph in fonts/NotoSansCJKsc-Regular.otf. The script re-runs itself
+# under `uv run --with fonttools` when the interpreter lacks fontTools, and
+# exits 77 (SKIP) when neither is available — a missing checker SKIPS, it
+# never fakes a pass. Exits 1 on a real missing glyph.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME font
+             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_font_coverage.py"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(font PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()

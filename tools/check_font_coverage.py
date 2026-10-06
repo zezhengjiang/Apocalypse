@@ -7,28 +7,51 @@ Scans every string literal in src/*.cpp and src/*.hpp and reports any
 character the UI font has no glyph for (those render as tofu/empty boxes
 in game — see fonts/ notes).
 
-Requires fontTools:  uv tool install fonttools   (or any python with it)
-Exits 1 if any glyph is missing, so it can gate CI.
+fontTools is pulled on demand: if the local interpreter lacks it and `uv`
+is installed the check re-runs itself under `uv run --with fonttools`.
+Exit codes: 0 = OK, 1 = missing glyph (gates CI), 77 = SKIPPED (no
+fontTools and no uv — CTest's SKIP_RETURN_CODE, never a fake pass).
 """
 import glob
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root, whatever the CWD
 FONT = os.path.join(ROOT, "fonts", "NotoSansCJKsc-Regular.otf")
+SKIP = 77  # CTest SKIP_RETURN_CODE (autotools' SKIP convention)
+
+def _font_tools():
+    """The TTFont class, transparently re-executing under uv when missing."""
+    try:
+        from fontTools.ttLib import TTFont
+        return TTFont
+    except ImportError:
+        pass
+    if "--via-uv" not in sys.argv[1:] and shutil.which("uv"):
+        # --python pins the interpreter so the child runs the SAME one (uv's
+        # default env is a different interpreter and would still lack the
+        # module); fontTools comes from --with.
+        cmd = ["uv", "run", "--with", "fonttools",
+               "--python", sys.executable,
+               os.path.abspath(__file__), "--via-uv"]
+        print("fontTools missing → re-running under uv:", " ".join(cmd))
+        sys.exit(subprocess.call(cmd))   # child does the real check
+    return None
 
 
 def main() -> int:
-    try:
-        from fontTools.ttLib import TTFont
-    except ImportError:
-        print("SKIP: fontTools not installed (uv tool install fonttools)")
-        return 0
+    TTFont = _font_tools()
+    if TTFont is None:
+        print(f"SKIP {SKIP}: fontTools not installed and no uv "
+              "(uv run --with fonttools python3 tools/check_font_coverage.py)")
+        return SKIP
 
     if not os.path.exists(FONT):
-        print(f"SKIP: font not found: {FONT}")
-        return 0
+        print(f"SKIP {SKIP}: font not found: {FONT}")
+        return SKIP
 
     cmap = TTFont(FONT).getBestCmap()
     missing: dict[str, set[str]] = {}
