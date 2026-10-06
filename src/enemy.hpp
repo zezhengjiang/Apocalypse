@@ -1,0 +1,100 @@
+#pragma once
+
+#include "config.hpp"    // Dir, Frame, combat constants
+#include "items.hpp"     // GroundItem (kill drops), ItemType
+#include "survival.hpp"  // (pulled in via items) — damage is returned raw
+
+#include <vector>
+
+// ── Enemies: shambling infected ───────────────────────────────────────
+// Deterministically strewn across the world at generation time (same map
+// every run). Safe districts hold none at all, normal rooms 0..1, hazard
+// rooms 1..2 — so danger and loot now tell the same story.
+//
+// AI (updateEnemies):
+//   • ROOM-ENTRY ALERT: the instant the player's room index changes (a door
+//     crossing), every ALIVE zombie physically located in the newly-entered
+//     room is alerted and chases. This is the ONLY attraction event — there
+//     is no per-frame sight check any more;
+//   • on every room change ALL alerted zombies are released first, then the
+//     new room's zombies are alerted — one code path, which automatically
+//     covers "leave the room" and "enter Safe district" releases (Safe
+//     districts spawn no zombies, so that alert set is empty);
+//   • while the player stays in the same room, nothing new is attracted
+//     (standing or moving alike); an alerted zombie keeps chasing the
+//     player's live position along the dominant axis, colliding with walls
+//     exactly like the player does, until the next room change;
+//   • ROOM-LOCKED: a zombie can never enter another room — its whole
+//     collision box is kept inside the room it currently occupies (anchor
+//     room), so chasing AND wandering both stop flush at the threshold,
+//     doorways included (zombies 无法去其他房间);
+//   • NEVER steps into a Safe district (havens are literal safe havens),
+//     and a player standing in a Safe district takes no contact damage —
+//     the doorway is not a loophole;
+//   • contact → ENEMY_DAMAGE every ENEMY_ATTACK_CD s regardless of the
+//     alert state (a wandering zombie that bumps into you still bites; the
+//     cooldown/mercy-window logic is unchanged), but only when no wall sits
+//     between the two centres (no sniping through the door rim);
+//   • PENETRATION CAP: a step may not deepen this-axis box overlap into the
+//     player past ENEMY_PLAYER_MAX_OVERLAP — a zombie stops at the body's
+//     edge (and keeps biting there, `touching` still fires), while a step
+//     that reduces an already-larger overlap (player walked in) is always
+//     allowed, so neither side can ever trap the other inside it;
+//   • otherwise wanders idly (deterministic per-enemy RNG).
+//
+// `alerted` derives purely from player movement + room geometry — no time
+// decay, no random rolls — so the bit-identical-simulation promise holds.
+// It is NOT serialized: save slots stay byte-for-byte identical.
+//
+// Animation reuses the player's 4-dir × 3-frame walk set — see game.cpp's
+// drawEnemies() for the green tint that makes them read as infected.
+struct Enemy {
+    unsigned id = 0;          // deterministic seed (spawn + drops)
+    float    x = 0.f, y = 0.f; // sprite anchor: box [x±halfW] × [y, y+drawH]
+    float    hp = 0.f;
+    bool     alive = false;
+
+    // Room-entry alert (runtime-only, never written to disk): set exclusively
+    // by the release-then-alert block at the top of updateEnemies().
+    bool     alerted = false;
+
+    Dir      dir   = Dir::Down;   // same animation state model as Player
+    Frame    frame = Frame::Idle;
+    float    animTimer = 0.f;
+    bool     stepToggle = false;
+    bool     moving = false;
+
+    float    attackCd = 0.f;  // countdown to the next hit on the player
+    float    hitFlash = 0.f;   // red flash while damaged (seconds left)
+    float    wanderTimer = 0.f;
+    int      wanderC = 0;       // idle direction held between rng rolls
+    int      wanderR = 0;       //   (roll sets both, timer keeps them stable)
+    unsigned rng = 1;           // xorshift state, seeded from id
+};
+
+// Fill `out` with this run's enemies (cleared first). Deterministic.
+void generateEnemies(std::vector<Enemy>& out);
+
+// One frame of AI for every enemy within SIM_RANGE of the player (far ones
+// freeze — they cost a distance check and nothing else). `roomChanged` is
+// true on the frame the player's room index changed; `roomR`/`roomC` is the
+// room entered (clamped room indices, same convention as districtAtPx).
+// The room-change block runs BEFORE the range skip, so a release reaches
+// every zombie. Returns the TOTAL damage the player took this frame; the
+// caller subtracts it from Survival and drives the hurt flash.
+// Safe-district players always yield 0.
+float updateEnemies(std::vector<Enemy>& enemies,
+                    float playerX, float playerY,
+                    float halfW, float drawH, float dt,
+                    bool roomChanged, int roomR, int roomC);
+
+// Player melee (Space, cooldown owned by Game): enemies within
+// ATTACK_RANGE in the facing half-plane take PLAYER_ATTACK_DMG — except at
+// POINT BLANK (centre distance ≤ PLAYER_ATTACK_POINT_BLANK, i.e. the
+// zombie is inside the player's body), where the facing gate is skipped:
+// the boxes coincide so deeply that any facing counts as "in front".
+// Kills (hp ≤ 0) become corpses and may drop loot at their position
+// (deterministic per enemy id). Returns the number of enemies hit this swing.
+int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
+                 float playerX, float playerY, Dir facing,
+                 float drawH);

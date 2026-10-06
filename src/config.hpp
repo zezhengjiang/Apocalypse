@@ -1,0 +1,220 @@
+#pragma once
+
+// ── Constants ──────────────────────────────────────────────────────
+// Solid rectangular world of 25×25 rooms; one room = one screen view.
+// Only room-border walls exist (plus midpoint doors to neighbours).
+constexpr int   ROOMS_N  = 25;                                  // rooms / axis
+constexpr float WORLD_PX = static_cast<float>(ROOMS_N) * 800.f; // 20000 px
+
+constexpr unsigned WIN_W   = 800u;
+constexpr unsigned WIN_H   = 800u;
+constexpr float    ROOM_PX   = 800.f;   // room size = one screen
+constexpr float    WALL_THICK = 16.f;
+constexpr float    DOOR_WIDTH = 160.f;  // midpoint door opening
+
+constexpr float MOVE_SPEED = 240.f;
+constexpr float SPRITE_PX  = 72.f;      // max drawn size of the player sprite;
+                                        // art content is scaled UNIFORMLY to fit
+
+// ── Animation ──────────────────────────────────────────────────────
+constexpr float FRAME_DURATION = 0.18f; // seconds per animation frame
+
+// ── District banner ────────────────────────────────────────────────
+constexpr float BANNER_SHOW  = 3.0f; // visible seconds after entering an area
+constexpr float BANNER_FADE  = 0.8f; // fade-out seconds at the end
+
+// ── Autosave ─────────────────────────────────────────────────────────
+constexpr float AUTO_SAVE_SEC = 30.f; // periodic autosave while playing
+
+// ── Survival: Minecraft Java, 1:1 ───────────────────────────────────
+// Decay is EXHAUSTION-driven (not per-second): standing and normal
+// walking cost NOTHING. Sprinting adds 0.1 exhaustion per meter; every
+// 4.0 accumulated exhaustion consumes 1 saturation point (hidden buffer,
+// starts at 5), then 1 hunger point. Wiki: 1 hunger point (= ½ icon)
+// per 40 m of sprint ≈ 7.1 s at 5.612 m/s.
+constexpr float MC_HP_MAX         = 20.f;   // 10 hearts
+constexpr float MC_FOOD_MAX       = 20.f;   // 10 hunger icons
+constexpr float MC_SATURATION0    = 5.f;    // saturation on respawn/create
+constexpr float MC_EXHAUST_TICK   = 4.0f;   // exhaustion consumed per point
+constexpr float MC_EXHAUST_SPRINT = 0.1f;   // per meter, sprint only (walk = 0)
+constexpr float MC_WALK_MPS       = 4.317f; // m/s → converts our px to meters
+constexpr float MC_SPRINT_FACTOR  = 1.3f;   // 5.612/4.317 ≈ 1.30009 (err <0.01%)
+constexpr float MC_REGEN_INTERVAL = 4.f;    // food ≥ 18: 1 HP per 4 s
+constexpr float MC_REGEN_FOOD_MIN = 18.f;
+constexpr float MC_REGEN_EXHAUST  = 6.f;    // exhaustion per 1 HP healed
+constexpr float MC_STARVE_INTERVAL = 4.f;   // food = 0: 1 HP per 4 s
+constexpr float MC_STARVE_FLOOR_HP = 1.f;   // Normal difficulty: stops at 1 HP
+constexpr float MC_SPRINT_FOOD_MIN = 7.f;   // sprint needs food > 6
+constexpr float MC_BOOST_INTERVAL = 0.5f;   // Java saturation boost (full food)
+// Fast-path cost is 6.0 exhaustion/HP (= MC_REGEN_EXHAUST) routed through
+// addExhaustion → 1.5 saturation/HP in steady state, like vanilla.
+// Meters per pixel, anchored on walking speed so real-time decay matches
+// Minecraft exactly (sprint = 240 × 1.3 = 312 px/s ↔ 5.612 m/s).
+constexpr float METERS_PER_PX = MC_WALK_MPS / MOVE_SPEED;
+
+// ── Day / night cycle (VISUAL ONLY — no gameplay effects yet) ──────────
+// Real→game time: 1 real second = 1 game minute, so one full 24-game-hour
+// cycle takes MC_DAY_CYCLE_SEC = 1440 real seconds (24 real minutes).
+// timeOfDay t = 0.0 is MIDNIGHT (00:00) and wraps at 1.0 (= the next
+// midnight, which is where the day counter ticks). Day runs 06:00 → 21:00,
+// night 21:00 → 06:00. Each boundary eases over MC_TRANSITION_HOURS of
+// GAME time (0.5 h = 30 game minutes = 30 real seconds) — smoothstepped
+// inside Game::darkness(), so light arrives/leaves on an S-curve instead of
+// a hard corner where the ramp meets full day / full night.
+// The night itself is not flat either: it sits on the NIGHT FLOOR
+// (1 − MC_NIGHT_DEPTH) at both edges and swells to full darkness AT
+// MIDNIGHT (wrap-aware cosine, see midnightSwell() in game.cpp), and
+// MC_NIGHT_ALPHA is the overlay's peak opacity there. Tuning surface for
+// look only.
+// Gameplay (spawns, difficulty, cold, light) is deliberately NOT wired to
+// these yet — see the "out of scope" note in the day/night batch spec.
+constexpr float MC_DAY_CYCLE_SEC    = 1440.f; // real seconds per full cycle
+constexpr float MC_DAY_START_HOUR   = 6.f;    // daylight starts   (06:00)
+constexpr float MC_NIGHT_START_HOUR = 21.f;   // night starts      (21:00)
+constexpr float MC_TRANSITION_HOURS = 0.5f;   // ramp width, game-hours (both edges)
+constexpr float MC_NIGHT_DEPTH      = 0.14f;  // night edge → midnight extra dim
+constexpr float MC_NIGHT_ALPHA      = 170.f;  // overlay opacity at full darkness
+
+// ── Scene post-processing (GLSL, shaders/postfx.frag) ────────────────────
+// Strength of the room-edge ambient darkening the composite pass applies:
+// the floor shades toward every wall and clears again ~74 logical px in
+// (the band starts just inside the 16 px wall). 0 disables it. Everything
+// else in the pass (grade, night, lantern, vignette, hurt, grain) is tuned
+// in the shader itself — it is read from disk at startup, so re-tuning the
+// look never needs a rebuild.
+constexpr float POST_AMBIENT = 0.16f;
+
+// Derived cycle fractions (t = 0 is midnight; 24 game hours = 1.0) — the
+// single readable source the ramps, the midnight swell and the HUD clock
+// all read, so "06:00" is written once and can never drift apart.
+constexpr float MC_DAY_START_T   = MC_DAY_START_HOUR   / 24.f; // 0.25000 → 06:00
+constexpr float MC_NIGHT_START_T = MC_NIGHT_START_HOUR / 24.f; // 0.87500 → 21:00
+constexpr float MC_RAMP_T        = MC_TRANSITION_HOURS / 24.f; // 0.02083 → 30 min
+
+// ── HUD display scale ───────────────────────────────────────────────
+// The three bars read 0..100 on screen while the MC model above keeps its
+// native 0..20: one internal point = 5 display units, so every tick,
+// threshold and interval above is untouched (sprint gate 6/20 shows as
+// 30/100; the death floor 1/20 shows as 5/100).
+constexpr float STAT_DISPLAY_SCALE = 5.f;   // 100 / MC_HP_MAX
+constexpr float STAT_DISPLAY_MAX   = MC_HP_MAX * STAT_DISPLAY_SCALE;
+
+// ── District effects ────────────────────────────────────────────────
+// Safe zone: 1 internal HP (= 5 display) every 2 s while you stand there.
+constexpr float SAFE_HEAL_INTERVAL  = 2.f;
+// Hazard zone: sprint exhaustion ×2 (walking stays free — MC has no
+// walking cost to multiply, so a hazard only punishes the impatient).
+constexpr float HAZARD_EXHAUST_MULT = 2.f;
+
+// ── Combat ───────────────────────────────────────────────────────────
+constexpr float ENEMY_HP             = 20.f; // MC zombie
+constexpr float ENEMY_SPEED          = 150.f; // px/s (walk 240, sprint 312)
+constexpr float ENEMY_DAMAGE         = 2.f;   // internal HP per hit (HUD: 10 = 1 heart)
+constexpr float ENEMY_ATTACK_CD      = 0.6f;  // seconds between hits
+constexpr float ENEMY_FIRST_HIT_DELAY = 0.35f; // mercy window on first contact
+constexpr float PLAYER_ATTACK_CD     = 0.6f;  // MC-ish melee cooldown
+constexpr float PLAYER_ATTACK_DMG    = 7.f;   // 3 swings drop a zombie
+constexpr float ATTACK_RANGE         = 110.f; // px, facing half-plane only
+// Penetration cap: how deep (px, along the axis being moved) an alerted
+// zombie's box may sink into the player's box — 30% of the ~72 px body
+// height. Small enough that the zombie visibly never stands inside you;
+// large enough that the AABB `touching` test still fires at the capped
+// distance, so a zombie pressed against you keeps biting every
+// ENEMY_ATTACK_CD (contact combat must not become harmless).
+constexpr float ENEMY_PLAYER_MAX_OVERLAP = 21.6f;
+// Point-blank melee: within ~39% of the body height centre-to-centre, the
+// two same-sized boxes coincide by ≥60% — the zombie IS inside your body,
+// so the facing half-plane is skipped (its dot product reads ~0 ≤ 0 and
+// rejected EVERY swing: the closer it got, the less hittable — the
+// reported "can't hit back" half of the bug). Range and wall gates still
+// apply inside the radius; beyond it nothing changes.
+constexpr float PLAYER_ATTACK_POINT_BLANK = 28.f;
+constexpr float ENEMY_HIT_FLASH      = 0.15f;
+constexpr float PLAYER_ATTACK_FLASH  = 0.15f;
+constexpr float PLAYER_HURT_FLASH    = 0.25f;
+
+// ── Attack VFX (generate_effects.py → models/effects/*.png) ──────────────
+// Spawned ONLY by a swing (slash) and a connect (impact + sparks), so a
+// frame with no input costs one integer compare — see fxLive_ in game.cpp.
+// Drawn INSIDE the scene RT with everything else world-space, so the postfx
+// grade/vignette/night pass runs over them too (they must read the same way
+// as the floor they sit on), and they render identically with APOC_NO_SHADER
+// because the render split only changes WHERE the draw calls land.
+constexpr float FX_SLASH_LIFE    = 0.18f; // seconds the arc stays up (CD 0.6)
+constexpr float FX_SLASH_DRAW    = 0.5f;  // 320 px art → 160 logical px
+constexpr float FX_SLASH_SCALE0  = 0.94f; // arc scale at spawn
+constexpr float FX_SLASH_SCALE1  = 1.10f; // …at death (grows outward)
+constexpr float FX_SLASH_SWEEP0  = -9.f;  // rotation° at spawn (tip leads)
+constexpr float FX_SLASH_SWEEP1  =  7.f;  // …at death (blade travels across)
+constexpr float FX_SLASH_PUSH    = 10.f;  // logical px the pivot sits in front
+                                          // of the body centre (keeps the
+                                          // crescent out of the torso)
+constexpr float FX_IMPACT_LIFE   = 0.22f; // seconds the star burst lasts
+constexpr float FX_IMPACT_DRAW   = 0.42f; // 192 px art → 81 logical px
+constexpr float FX_IMPACT_SCALE0 = 0.70f; // pops open…
+constexpr float FX_IMPACT_SCALE1 = 1.12f; // …and keeps opening as it fades
+constexpr float FX_IMPACT_BIG    = 1.35f; // killing-blow size multiplier
+constexpr float FX_SPARK_LIFE    = 0.26f; // seconds a spark lives
+constexpr float FX_SPARK_DRAW    = 0.5f;  // 32 px art → 16 logical px
+constexpr float FX_SPARK_SPEED   = 190.f; // px/s outward at birth
+constexpr float FX_SPARK_DRAG    = 7.5f;  // 1/s velocity damping (no gravity:
+                                          // this is a top-down floor)
+constexpr int   FX_SPARKS_HIT    = 6;     // sparks per ordinary connect
+constexpr int   FX_SPARKS_KILL   = 11;    // …per killing blow
+
+// ── Save-system UI ──────────────────────────────────────────────────────
+// Autosave badge (bottom-left). Raised ONLY by the periodic autosave in
+// updateGame — the manual save, the spawn checkpoint and the window-close
+// checkpoint never show it. Procedural (no PNG): an OPEN ring — the gap is
+// what makes the rotation read — spinning around an upright red "A" that
+// stays put for legibility.
+constexpr float BADGE_LIFE      = 2.0f;  // total seconds on screen
+constexpr float BADGE_FADE_IN   = 0.25f; // fade-in seconds
+constexpr float BADGE_FADE_OUT  = 0.5f;  // fade-out seconds
+constexpr float BADGE_SPIN_DPS  = 300.f; // ring spin, degrees/second
+constexpr float BADGE_CX        = 46.f;  // centre, logical px (bottom-left)
+constexpr float BADGE_CY        = 754.f; // 800 − 46 → 24 px clear of the edge
+constexpr float BADGE_R         = 22.f;  // ring mid-radius
+constexpr float BADGE_W         = 3.f;   // ring thickness
+constexpr float BADGE_ARC_DEG   = 290.f; // ring sweep → a 70° gap
+constexpr float BADGE_TEXT      = 34.f;  // the "A"
+
+// ── Save-slot browser geometry (800×800 logical view) ───────────────────
+// Drawn by ui.cpp and hit-tested by game.cpp from THIS one set of numbers,
+// so the picture and the mouse can never drift apart. Rows are newest-first,
+// at most SAVE_MAX_SLOTS of them.
+constexpr float BR_ROW_X    = 40.f;  // list column, left edge
+constexpr float BR_ROW_Y0   = 130.f; // first row, top
+constexpr int   BR_MAX_ROWS = 8;     // == SAVE_MAX_SLOTS (save.hpp)
+constexpr float BR_ROW_W    = 430.f;
+constexpr float BR_ROW_H    = 66.f;  // row PITCH
+constexpr float BR_ROW_BOX  = 60.f;  // drawn box height (6 px gap under it)
+constexpr float BR_ROW_PAD  = 10.f;  // row inner padding, left/top
+constexpr float BR_THUMB_W  = 96.f;  // row thumbnail box
+constexpr float BR_THUMB_H  = 56.f;
+constexpr float BR_TEXT_X   = 116.f; // row text column, from the row's left
+constexpr float BR_PREV_X   = 496.f; // preview column
+constexpr float BR_PREV_Y   = 130.f;
+constexpr float BR_PREV_W   = 264.f;
+constexpr float BR_PREV_H   = 198.f;
+// Screenshots are captured at NATIVE viewport resolution (whatever WM size
+// the window had), so each one is box-downscaled to at most this on open —
+// eight full-size PNGs would otherwise be tens of MB while browsing.
+constexpr unsigned BR_THUMB_MAX = 320u;
+
+// ── Return-to-title confirm dialog (modal, drawn over the pause menu) ───
+constexpr float CF_W       = 560.f, CF_H = 280.f;
+constexpr float CF_X       = 120.f, CF_Y = 260.f;
+constexpr float CF_BTN_W   = 150.f, CF_BTN_H = 46.f;
+constexpr float CF_BTN_Y   = 410.f; // absolute y (panel spans 260..540)
+constexpr float CF_BTN_0X  = 238.f; // 确认 / Confirm  (left)
+constexpr float CF_BTN_1X  = 412.f; // 取消 / Cancel   (right)
+
+// ── Shared enums ───────────────────────────────────────────────────
+// Dir's numeric order MUST match PlayerSprites::kDirNames:
+// Down→"forward", Up→"backward", Left→"left", Right→"right".
+enum class Dir   { Down, Up, Left, Right, Count = 4 };
+enum class Frame { Idle = 0, StepLeft = 1, StepRight = 2, Count = 3 };
+
+enum class GameState { Menu, Pause, Game, Dead };
+enum class Lang      { ZH, EN };

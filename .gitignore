@@ -1,0 +1,20 @@
+# Chunks created while iterating (pre-history); ignored from here on.
+__pycache__/
+*.pyc
+.cache/
+# Runtime state of the running binary (slot store beside the executable)
+saves/
+save.dat
+save.dat.tmp
+# Build artifacts
+build/
+build-*/
+p.err
+CMakeCache.txt
+CMakeFiles/
+Testing/
+# Editor / OS droppings
+.vscode/
+.idea/
+*.swp
+*~

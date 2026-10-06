@@ -1,0 +1,310 @@
+#pragma once
+
+#include "audio.hpp"
+#include "config.hpp"
+#include "district.hpp"
+#include "enemy.hpp"
+#include "items.hpp"
+#include "player.hpp"
+#include "player_sprites.hpp"
+#include "postfx.hpp"
+#include "resources.hpp"
+#include "save.hpp"      // SaveMeta + the slot store the UI browses
+#include "survival.hpp"
+#include "ui.hpp"       // UiModal + BrowserSlot (the save-system UI)
+#include "world.hpp"
+
+#include <SFML/Graphics.hpp>
+
+#include <array>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+// The whole game: window, event handling, update and render loop.
+// Owns all mutable state (menu selections, language, HUD alpha, …) so main()
+// only wires argv → Game::run().
+class Game {
+public:
+    // `argv0` is used only to locate the assets/ directory.
+    explicit Game(const char* argv0);
+    ~Game() = default;
+
+    // Runs until the window closes; returns the process exit code.
+    int run();
+
+    // ── Rolling save slots — THE UI-FACING API (browser batch) ─────────
+    // Storage: <exe dir>/saves/<epoch>_<seq>.{apoc,png}, a pure rolling
+    // SAVE_MAX_SLOTS=8 — every write appends a new slot and silently
+    // evicts the oldest pair (autosaves included, manual saves not
+    // protected). save.dat is history: run() migrates a legacy one into
+    // the store on boot, then it is gone. All entries below are what the
+    // load-browser UI should consume; localization/formatting stays in UI.
+    //
+    // Parse vs. apply is split explicitly: the save layer's saveRead()
+    // fills a SaveState with ZERO game mutation (parse-only), and
+    // applySaveState() is the only code that touches the run — loadSlot()
+    // composes the two, so a failed parse can never half-load anything.
+
+    // Every loadable slot, NEWEST FIRST, ≤ SAVE_MAX_SLOTS. A corrupt slot
+    // is skipped AND its files deleted (one [slots] log line) — the UI
+    // never sees it. Read-only: nothing on disk is rewritten or reordered.
+    std::vector<SaveMeta> listSaves() const;
+    // Parse-only + apply. false = missing/corrupt file, Game untouched.
+    // Loading NEVER rewrites/reorders the slot; the next save appends.
+    bool loadSlot(const std::string& slotPath);
+    // Continue / PAUSE_LOAD convenience: listSaves().front() (the newest
+    // slot — what the old single-slot loadRun always resumed).
+    bool loadRun();
+    // Snapshot the run into a BRAND-NEW slot (world screenshot written
+    // beside it, best-effort — a failed PNG never fails the save), then
+    // prune to SAVE_MAX_SLOTS. Spawn checkpoint, pause save, periodic
+    // autosave and the window-close checkpoint all funnel through here.
+    bool writeNewSlot();
+    // ≥1 loadable slot (dims Continue / 读取 in both menus).
+    bool anySaves() const;
+    // Drop EVERY slot + screenshot: death and new game — a dead or
+    // abandoned run leaves nothing continuable (old single-slot delete,
+    // applied to the whole store).
+    void clearAllSaves();
+    // writeNewSlot(), but only while state_ is Game or Pause — the
+    // window-close hook. Menu/Dead frames hold nothing worth writing.
+    void autoSaveIfInRun();
+
+private:
+    // ── Event handling (called once per pollEvent) ──
+    void handleEvents();
+    void onKeyPressed(sf::Keyboard::Key key);
+
+    // ── Update (skipped while in the menu; frozen while paused) ──
+    void updateGame(float dt);
+
+    // Fresh run: reset player/survival/camera/banner, then enter Game.
+    void startRun();
+
+    // ── Save / continue helpers (the public UI-facing block above) ─────
+    // Both roots sit beside the executable (findResourceRoot()'s parent —
+    // the same base dir save.dat used):
+    std::filesystem::path savesDir() const;       // <root>/saves — slot store
+    std::filesystem::path legacySavePath() const; // <root>/save.dat — migrated on boot
+    // Run → SaveState snapshot (writeNewSlot) and back (loadSlot): the two
+    // halves the public API composes. applySaveState() is the ONLY code
+    // allowed to mutate the run from a parsed snapshot.
+    SaveState makeSaveState() const;
+    void applySaveState(SaveState&& s);
+    // World-view screenshot for one slot (no HUD/pause/menus): preferred
+    // source is the postfx scene RT (≤1 frame stale — saves fire during
+    // update, the RT holds last frame); fallback renders the world once
+    // into a temp RT at write time (postfx off / no frame yet). false ⇒
+    // slot is written WITHOUT a png — never blocks the save.
+    bool captureSlotShot(const std::filesystem::path& png);
+    int  saveSelfTest();    // APOC_SAVE_TEST round-trip harness; 0 = pass
+    int  slotsSelfTest();   // APOC_SLOTS_TEST rolling-store harness; 0 = pass
+    int  audioSelfTest();   // APOC_AUDIO_TEST harness; 0 = pass
+    int  collisionSelfTest(); // APOC_COLLISION_TEST harness; 0 = pass
+
+    // ── Save-system UI (browser + return-to-title confirm) ─────────────
+    // Both are MODALS layered over an existing state (menu or pause)
+    // instead of new GameStates: the frame keeps drawing what is behind
+    // them and handleModalKey() takes EVERY key first while one is open,
+    // so navigation can never fall through to the entries underneath.
+    // All localization/formatting of SaveMeta happens in openBrowser(),
+    // once per open — the draw path is pure.
+    void openBrowser();  // build the row views (texts + thumbnails) + log
+    void closeBrowser(); // drop them: frees all thumbnail textures
+    void handleModalKey(sf::Keyboard::Key key);
+    void onModalClick(sf::Mouse::Button button, sf::Vector2i pos);
+    void activateConfirm(); // 确认 → title (no save, by design)
+    void cancelConfirm();   // 取消 → back to the pause list, same entry
+    void loadBrowserSlot(); // Enter/click on the selected row
+    int  modalHover() const;      // row/button under the cursor, -1 = none
+    sf::Vector2f logicalMouse() const; // cursor → 800×800 view space
+    void drawAutosaveBadge(); // bottom-left ring, both shader paths
+
+    UiModal uiMode_   = UiModal::None; // None | Browser | Confirm
+    bool    uiFromPause_ = false;      // browser opened from Pause?
+    int     browserSel_  = 0;          // keyboard selection into browser_
+    int     confirmSel_  = 0;          // 0 = 确认, 1 = 取消
+    std::vector<BrowserSlot> browser_; // built on open, freed on close
+    float   badgeTimer_ = 0.f;         // seconds left of the autosave badge
+
+    // ── Rendering ──
+    void fitView(sf::Vector2u winSize);
+    void renderMenu(float dt); // dt ticks the modal toast (menus don't run updateGame)
+    void renderGameAndPause(float dt);
+    // World-space draws. `target` is either the window (plain path) or the
+    // offscreen scene texture (post path) — the two paths differ ONLY in
+    // where the identical draw calls land.
+    void drawWorld(sf::RenderTarget& target);
+    void drawGroundItems(sf::RenderTarget& target); // world-space loot squares (+ pickup highlight)
+    // Zombies + the player, feet-Y sorted so the "lower" body draws on top.
+    void drawEntities(sf::RenderTarget& target, float psx, float psy);
+
+    // ── Attack VFX (models/effects/*.png, generated by generate_effects.py) ──
+    // spawnSlash()/spawnImpact() are called ONLY from the swing block in
+    // updateGame (hit event), updateAttackFx() ages them, drawAttackFx()
+    // paints them ON TOP of the entities — still inside the scene RT, so the
+    // grade runs over them and the APOC_NO_SHADER path draws the very same
+    // sprites straight to the window. fxLive_ is the whole per-frame cost
+    // when nothing is happening: one integer compare.
+    void spawnSlash();
+    void spawnImpact(float worldX, float worldY, bool killed);
+    void updateAttackFx(float dt);
+    void drawAttackFx(sf::RenderTarget& target, float ox, float oy);
+
+    struct FxImpact { float t = -1.f, x = 0.f, y = 0.f, rot = 0.f;
+                      bool big = false; };   // t < 0 = slot free
+    struct FxSpark  { float t = -1.f, x = 0.f, y = 0.f, vx = 0.f, vy = 0.f; };
+    static constexpr int kFxMaxImpacts = 4;
+    static constexpr int kFxMaxSparks  = 24;
+    std::array<FxImpact, kFxMaxImpacts> fxImpacts_{};
+    std::array<FxSpark,  kFxMaxSparks>  fxSparks_{};
+    float slashT_  = -1.f;                  // t < 0 = no arc in the air
+    Dir   slashDir_ = Dir::Down;
+    float slashX_  = 0.f, slashY_ = 0.f;    // pivot, WORLD coords
+    int   fxLive_  = 0;                     // live slots; 0 ⇒ nothing to do
+    int   fxSeed_  = 0xC0FFEE;              // spark jitter (deterministic)
+
+    // Texture cache + per-texture ok flags: a missing file costs that one
+    // effect, never a crash (same graceful pattern as itemTexOk_).
+    std::array<sf::Texture, static_cast<int>(Dir::Count)> fxSlashTex_{};
+    std::array<bool, static_cast<int>(Dir::Count)>        fxSlashOk_{};
+    sf::Texture fxImpactTex_, fxSparkTex_;
+    bool        fxImpactOk_ = false, fxSparkOk_ = false;
+
+    // Pre-swing flash snapshot (see the swing block in updateGame): an
+    // enemy already flashing BEFORE the swing can only come from a save
+    // loaded within ENEMY_HIT_FLASH, and must not spawn a phantom impact.
+    std::vector<unsigned char> fxFlashBefore_;
+
+    // (Re)size the scene texture to the letterboxed viewport in DEVICE
+    // pixels so the graded composite is 1:1 with the window at any size.
+    // false ⇒ keep the plain render path (never blocks startup).
+    bool ensureSceneRT();
+
+    // Perf breakdown (APOC_PERF=1): micros each render stage took last frame.
+    struct StageMs { double world = 0, ground = 0, enemy = 0, post = 0, hud = 0, toast = 0; };
+    StageMs lastStage_{};
+    double  hudSprite_ = 0; // updateHudAlpha (entities have their own stage)
+    double  hudBars_   = 0; // drawHud (status bars)
+    double  hudHot_    = 0; // drawHotbar
+
+    // ── State ──
+    sf::RenderWindow window_;
+    sf::View        baseView_;
+    sf::Font        uiFont_;
+    bool            uiFontOk_ = false;
+
+    GameState state_ = GameState::Menu;
+    Lang      lang_  = Lang::ZH;
+    // Main-menu cursor — MENU_* entries in ui.hpp (drawn by drawMainMenu):
+    // 0=continue, 1=new run, 2=language, 3=exit.
+    int       menuSel_  = 0; // MENU_CONTINUE (Continue first after a reset)
+    // Pause-menu cursor — PAUSE_* entries in ui.hpp (drawn by
+    // drawPauseOverlay): 0=language, 1=continue, 2=save, 3=load,
+    // 4=main menu.
+    int       pauseSel_ = 1; // PAUSE_CONTINUE (default stays on Continue)
+
+    Player       player_;
+    Camera       camera_;
+    PlayerSprites sprites_;
+    Survival     survival_;
+    // Walk-cycle mirror for the footstep hook: compared against
+    // player_.stepToggle every frame (seeded in startRun so a fresh spawn
+    // can't fire a phantom step).
+    bool lastStepToggle_ = false;
+
+    // ── Items: world loot + 9-slot hotbar ──
+    std::vector<GroundItem> groundItems_;
+    Inventory               inv_;
+
+    // ── Enemies: world spawns + melee state ──
+    std::vector<Enemy> enemies_;
+    float attackCd_     = 0.f; // time until the next swing is allowed
+    float attackFlash_  = 0.f; // slash-tint seconds left
+    float hurtFlash_    = 0.f; // red damage tint seconds left
+    bool  attackNow_    = false; // Space pressed; consumed by updateGame
+    // Pickup: first matched index or -1; each tick consumes ALL items
+    // under the player (merging handles space).
+    int          pickupIdx_   = -1;
+    int          pickupTimer_ = 0;   // frames E must be held before first use
+    float        toastTimer_ = 0.f; // seconds left of the last pickup/use toast
+    std::string  toast_;
+
+    std::filesystem::path modelsRoot_;
+    std::filesystem::path playerDir_;
+
+    // ── Periodic autosave: autoSaveTimer_ is advanced ONLY at the top of
+    //    updateGame() (the run loop calls that only while state_ == Game —
+    //    pause/menu/dead frames never tick it, so death's save-deletion
+    //    stays authoritative). autoSaveSec_ defaults to AUTO_SAVE_SEC and
+    //    is overridden ONCE at init by APOC_AUTOSAVE_SEC (>0) — the
+    //    established APOC_* test-hook pattern, validation only. ──
+    float autoSaveTimer_ = 0.f;
+    float autoSaveSec_   = AUTO_SAVE_SEC;
+
+    // ── District banner (retriggered when the player's district changes) ──
+    int   lastBlockR_ = -1;
+    int   lastBlockC_ = -1;
+    float bannerTimer_ = 0.f; // seconds left of BANNER_SHOW
+
+    // ── Room-entry alert: last room index the player occupied (=-1 until
+    //    startRun()/loadRun() seed it at the current room so neither path
+    //    can fire a phantom alert). updateGame detects the change and
+    //    updateEnemies does the release-then-alert. ──
+    int lastRoomR_ = -1;
+    int lastRoomC_ = -1;
+
+    // Reusable draw shapes (avoid per-frame construction).
+    sf::RectangleShape floorRect_;
+    sf::RectangleShape wallRect_;
+
+    // ── Scene post-processing (GLSL) ───────────────────────────────────
+    // World + loot + sprites render into sceneRT_ and are composited to the
+    // window through post_.shader (grade, room-edge ambient, night,
+    // lantern, vignette, hurt pulse, grain). HUD/text/menus are drawn
+    // afterwards, straight to the window, and are never touched.
+    // post_.ok == false ⇒ NONE of this runs: the same draw calls go
+    // straight to the window and the old VertexArray night overlay stays
+    // (see renderGameAndPause).
+    PostFx           post_;
+    sf::RenderTexture sceneRT_;     // created/resized lazily (ensureSceneRT)
+    sf::Vector2u     sceneRTSize_{0, 0};
+    // sceneRT_ currently holds a REAL game frame (set after display() on
+    // the post path, dropped by startRun): the preferred screenshot source
+    // for writeNewSlot. false ⇒ plain path / no frame yet — capture falls
+    // back to a one-off temp render, or skips the PNG entirely.
+    bool             sceneRendered_ = false;
+    sf::View         sceneView_     // logical 800×800 the scene draws in
+        = sf::View(sf::FloatRect({0.f, 0.f},
+                                 {static_cast<float>(WIN_W),
+                                  static_cast<float>(WIN_H)}));
+    float            fxTime_ = 0.f; // seconds since start (grain phase)
+
+    // ── Item artwork: models/things/<ItemType name>.png (user-made icons,
+    //    one file per ItemType — Bread/CannedFood/Water/Medkit), loaded ONCE
+    //    in the ctor right after the player sprites. Water.png's white
+    //    background is stripped at that load (edge-seeded flood fill, in
+    //    memory only — the asset on disk is untouched). itemTexOk_[i] false ⇒
+    //    that item draws its ItemDef colour square instead, in BOTH the
+    //    world drop and the hotbar slot — the same graceful pattern as
+    //    uiFontOk_. Runtime-only state: nothing here is serialized, the save
+    //    store is untouched. ──
+    std::array<sf::Texture, static_cast<std::size_t>(ItemType::Count)> itemTex_{};
+    std::array<bool, static_cast<std::size_t>(ItemType::Count)>        itemTexOk_{};
+
+    float hudAlpha_ = 255.f;
+
+    // ── Day / night cycle (VISUAL ONLY; advanced in updateGame alone, so
+    //    pause/menus/dead freeze it naturally) ──
+    float timeOfDay_ = 0.f; // wraps [0,1); 0 = midnight (1.0 = next midnight)
+    int   days_      = 1;   // survival-days counter, ticks at midnight (the wrap)
+    // Eased night factor in [0,1] — smoothstep ramps at 06:00/21:00, night
+    // floor with a midnight swell, wrap-around at midnight. Pure, no side
+    // effects; the ramp and the overlay palette live together next to the
+    // overlay in game.cpp.
+    float darkness() const;
+
+    // ── Sound effects (one fixed Audio; sounds/ beside models/ and fonts/) ──
+    Audio audio_;
+};

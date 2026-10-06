@@ -1,0 +1,164 @@
+#pragma once
+
+#include "config.hpp"    // Lang
+#include "district.hpp"  // DistrictTag (SaveMeta.derived location)
+#include "enemy.hpp"     // Enemy (whole zombie snapshot)
+#include "items.hpp"     // Inventory, GroundItem
+#include "survival.hpp"  // Survival (whole stats snapshot)
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+// ── Save / continue ─────────────────────────────────────────────────
+// Rolling slot store (8 max), versioned UTF-8 text files (layout in
+// save.cpp).
+//
+// Format history:
+//   v1 — original fields only (no day/night clock).
+//   v2 — adds the `days` / `tod` lines after `lang` (visual day/night).
+// Readers accept v1 and v2; a v1 file loads with the new fields at their
+// SaveState defaults (days=1, timeOfDay=0) — legacy saves upgrade for free.
+// Any other version fails gracefully with the caller left untouched.
+// The SLOT layout below carries no version of its own: it is filenames +
+// optional PNGs around the unchanged payload, so SAVE_VERSION stays put.
+//
+// ── Slot store: <exe dir>/saves/<epoch>_<seq>.{apoc,png} ────────────
+// Every write (manual save, periodic autosave, window-close checkpoint,
+// spawn checkpoint) creates a NEW slot file pair; nothing overwrites in
+// place. Names embed wall-clock epoch seconds (10 digits) + a monotonic
+// per-write sequence (6 digits), strictly increasing even inside one
+// second or across a backwards clock step — so filenames sort by write
+// order lexicographically AND numerically. After every successful write
+// the store prunes to SAVE_MAX_SLOTS: the OLDEST pair (.apoc + .png) is
+// deleted, pure rolling — autosaves are not protected, manual saves are
+// not protected (TOTK-style).
+//
+// Loading is READ-ONLY: loadSlot() never rewrites, reorders or deletes a
+// slot; the next write simply appends a newer one. Death and "new game"
+// clear the whole store (clearAll), preserving the old single-slot
+// semantics of "a dead/abandoned run leaves nothing continuable".
+//
+// A legacy single-slot save.dat (same payload format, pre-slots) is
+// migrated into the store on boot (slots::migrateLegacy) — byte-identical
+// move, no version bump, the old file is removed.
+//
+// SaveState is a dumb snapshot of everything a run owns — no Game type and
+// no game.hpp include, so this module stays testable in isolation. It
+// deliberately omits state_/menuSel_/pauseSel_/camera/pickupIdx_/attackNow_:
+// the loader re-derives all of them (camera snapped to the player, pickup
+// target recomputed on the first frame, attackNow_ starts false).
+//
+// The player is stored FLAT rather than as `Player` because Player::moving
+// is input-derived and must never ride along in a save (updateGame
+// recomputes it from the keys every frame). Everything else maps 1:1 onto
+// its runtime type: Survival, Inventory, GroundItem and Enemy contain
+// exactly the fields the format persists — nothing more.
+struct SaveState {
+    // ── Player (mirrors Player, minus `moving`) ──
+    float playerX = 0.f;
+    float playerY = 0.f;
+    int   lastDirC = 0;
+    int   lastDirR = 1;
+    int   dir      = 0; // Dir,   0..3 (kept as int for the text format)
+    int   frame    = 0; // Frame, 0..2 (ditto)
+    float animTimer = 0.f;
+    bool  stepToggle = false;
+
+    Survival survival; // health, hunger, thirst, regen/starve/safe timers
+    Inventory inv;     // selected + all 9 (type, count) slots
+
+    // ── Combat / UI timers owned by Game ──
+    float attackCd     = 0.f;
+    float attackFlash  = 0.f;
+    float hurtFlash    = 0.f;
+    int   pickupTimer  = 0;
+    float toastTimer   = 0.f;
+    float bannerTimer  = 0.f;
+    int   lastBlockR   = -1;
+    int   lastBlockC   = -1;
+    float hudAlpha     = 255.f;
+
+    std::string toast; // may be empty and/or UTF-8
+
+    // FULL vectors, never a diff against the generated world: world-gen has
+    // already changed once today and saves must never couple to it.
+    std::vector<GroundItem> groundItems;
+    std::vector<Enemy>      enemies;
+
+    Lang lang = Lang::ZH;
+
+    // ── Day / night clock (added in save format v2) ──
+    int   days      = 1;   // survival-days counter (day 1 = fresh run)
+    float timeOfDay = 0.f; // [0,1), 0 = midnight; visual only for now
+};
+
+// Format version written by this build. Readers accept exactly this
+// version PLUS version 1 (legacy upgrade, see the format history above);
+// every other version fails gracefully.
+inline constexpr int SAVE_VERSION = 2;
+
+// Rolling store bound: every successful write prunes the oldest slot pair
+// until at most this many remain. Pure rolling — no slot class is exempt.
+inline constexpr int SAVE_MAX_SLOTS = 8;
+
+// Atomically write the snapshot (path.tmp → rename): a crash or a full disk
+// can never leave a half-written .apoc slot behind. false = I/O failure.
+bool saveWrite(const std::filesystem::path& path, const SaveState& s);
+
+// Strict reader: magic/version, line order, enum ranges, sane counts and
+// finite floats must ALL check out, or it returns false with `out`
+// untouched. Anything after the final `end` line is ignored (forward
+// compatibility). This is the PARSE-ONLY half of loading: it fills a
+// SaveState and can never touch the Game (the apply half lives in Game).
+bool saveRead(const std::filesystem::path& path, SaveState& out);
+
+// ── Slot store (storage layer: files only, zero SFML render types) ──
+// Consumed by Game (which owns the run state and the screenshots) and by
+// the future load-browser UI via Game::listSaves()/loadSlot() — the
+// documented UI-facing wrappers in game.hpp.
+struct SaveMeta {
+    // Slot id: full path of the .apoc payload ("" impossible — list() only
+    // returns slots that parsed). Newest-first ordering already applied.
+    std::string slotPath;
+    // Companion world screenshot (.png with the same stem), or "" when the
+    // slot has none (screenshot capture failed / not written yet) — the UI
+    // shows a placeholder for those. Never dereferenced by the store.
+    std::string pngPath;
+    long long   epoch = 0;     // wall-clock seconds from the slot key
+    int         day = 1;       // raw SaveState.days
+    float       timeOfDay = 0.f; // raw SaveState.timeOfDay, [0,1)
+    DistrictTag district = DistrictTag::Normal; // derived from saved x/y
+    float       health = 0.f;  // raw Survival.health
+    float       hunger = 0.f;  // raw Survival.hunger.level
+    // Raw values only — no localization, no formatting: the browser UI
+    // owns presentation (names, times, translated district labels).
+};
+
+namespace slots {
+// Every loadable slot in `dir`, NEWEST FIRST, at most SAVE_MAX_SLOTS.
+// A file that fails name-key parsing or strict saveRead validation is
+// corrupt: it is SKIPPED, its .apoc AND .png are DELETED, one [slots] log
+// line is printed, and the remaining slots are returned untouched.
+std::vector<SaveMeta> list(const std::filesystem::path& dir);
+
+// Append a brand-new slot for `s`, then prune to SAVE_MAX_SLOTS (oldest
+// pair deleted, silent). Returns the written .apoc path, "" on I/O
+// failure (on failure nothing is pruned — the store keeps its old state).
+std::filesystem::path write(const std::filesystem::path& dir,
+                            const SaveState& s);
+
+// Legacy save.dat → first slot: the file is MOVED into `dir` under a fresh
+// key (payload byte-identical, format/version untouched), the legacy
+// .tmp half-write is dropped, then the usual prune. Returns the new slot
+// path; "" = nothing to migrate (no legacy file) or I/O failure.
+std::filesystem::path migrateLegacy(const std::filesystem::path& legacyFile,
+                                    const std::filesystem::path& dir);
+
+// ≥1 loadable slot? (garbage-named files don't count — they aren't slots.)
+bool any(const std::filesystem::path& dir);
+
+// Drop EVERY slot: .apoc + .png + stray .tmp, then the (now empty) dir.
+// Used by death and new game — nothing continuable may survive.
+void clearAll(const std::filesystem::path& dir);
+} // namespace slots

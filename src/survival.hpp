@@ -1,0 +1,60 @@
+#pragma once
+
+#include "config.hpp" // MC_* survival constants
+
+// ── Survival stats — Minecraft Java model, 1:1 ───────────────────────
+//
+// No per-second decay exists. Actions accumulate EXHAUSTION; every 4.0
+// exhaustion consumes 1 saturation (hidden buffer) and then 1 hunger
+// point. Only sprinting (0.1/m), attacks, jumps… add exhaustion —
+// standing and walking are free, exactly like vanilla.
+//
+// `thirst` mirrors the hunger mechanics as a second meter (design choice:
+// MC has no thirst, but the user picked "same rules as hunger"). The
+// MC-specific effects keyed off hunger stay tied to hunger only:
+// sprint gate, natural regeneration and Normal-difficulty starvation.
+struct McMeter {
+    float level      = MC_FOOD_MAX;
+    float saturation = MC_SATURATION0; // hidden; ≤ level, spent first
+    float exhaustion = 0.f;            // 0 .. <4 within a tick
+};
+
+struct Survival {
+    float   health     = MC_HP_MAX;
+    McMeter hunger;
+    McMeter thirst;
+
+    // Periodic action timers (seconds accumulated since last tick).
+    float regenTimer  = 0.f; // natural regeneration, shared by BOTH vanilla
+                             // paths (fast 0.5 s at hunger 20 + saturation,
+                             // slow 4 s at hunger ≥ 18) — one path per tick,
+                             // counter carries across the switch, like
+                             // Minecraft's FoodData.tick
+    float starveTimer = 0.f; // starvation damage (4 s, food = 0)
+    float safeTimer   = 0.f; // safe-zone rest heal (2 s)
+
+    bool dead() const { return health <= 0.f; }
+
+    // MC: sprint is impossible at hunger ≤ 6 (i.e. needs ≥ 7).
+    bool canSprint() const { return hunger.level >= MC_SPRINT_FOOD_MIN; }
+
+    void reset() { *this = Survival{}; }
+};
+
+// Advance one frame of the MC survival loop.
+// `sprintMeters` = distance actually covered while sprinting this frame
+// (0 when walking/idle → zero decay, per vanilla). Call AFTER movement so
+// wall-blocked steps don't count, and BEFORE the death check.
+void updateSurvival(Survival& s, float sprintMeters, float dt);
+
+// Add exhaustion to a meter and spend every completed 4.0 tick on
+// saturation first, then hunger. Exposed for future attack/jump hooks
+// and for tests.
+void addExhaustion(McMeter& m, float amount);
+
+// Safe-zone rest: +1 internal HP (= 5 display units) per SAFE_HEAL_INTERVAL
+// seconds, max MC_HP_MAX, fully independent of the MC hunger rules (you can
+// rest back up even while starving — that is what makes a shelter a shelter).
+// Caller gates it on actually standing in a Safe district and must zero
+// safeTimer on exit so no half-charged heal banks across the border.
+void applySafeHeal(Survival& s, float dt);
