@@ -1,0 +1,338 @@
+#include "game.hpp"
+
+#include "district.hpp"
+#include "save.hpp"
+#include "sprite_selftest.hpp"
+#include "survival.hpp"
+#include "text_cache.hpp"
+#include "ui.hpp"
+
+#include <SFML/System/Err.hpp> // sf::err() — item-texture load failures
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+// ── Per-frame simulation: updateGame's ordered sub-steps ─────────────────────
+// updateGame() (game.cpp) is ONLY the dispatch: autosave → clock → input →
+// district/room alert → sprint+move → combat (BEFORE enemy AI) → survival →
+// enemies + death check → pickup → HUD timers → camera. Each sub-step below
+// holds the ORIGINAL block verbatim — including the FIX/design comments
+// that explain WHY the order matters. Do not re-order the dispatch.
+
+// Shorthand for the SFX hook call sites below (Audio::Sfx is a nested enum).
+using Sfx = Audio::Sfx;
+
+void Game::updateAutosave(float dt) {
+    // ── Periodic autosave — FIRST statement, and the ONLY place
+    //    autoSaveTimer_ advances. run() calls updateGame only while
+    //    state_ == Game, so pause/menu/dead frames never tick or fire it
+    //    (death's save-deletion below stays authoritative: on a death
+    //    frame this block would run while the player is still alive —
+    //    health reaches 0 later in this same frame — and the death branch
+    //    then clears the whole store afterwards). Silent for the player
+    //    (no toast); one stdout line for observability. ──
+    autoSaveTimer_ += dt;
+    if (autoSaveTimer_ >= autoSaveSec_) {
+        autoSaveTimer_ = 0.f;
+        const bool ok = writeNewSlot();
+        std::cout << "[autosave] " << (ok ? "ok" : "FAILED") << std::endl;
+        // ── Autosave badge: ONLY this periodic save raises it (the manual
+        //    保存 entry has its own toast, the window-close checkpoint runs
+        //    during teardown with no frame left to show, a failed write must
+        //    not congratulate anyone). ──
+        if (ok) {
+            badgeTimer_ = BADGE_LIFE;
+            std::printf("[ui] autosave badge (%.2fs)\n", BADGE_LIFE);
+        }
+    }
+}
+
+void Game::updateClock(float dt) {
+    // ── Day / night clock (VISUAL ONLY): the ONE place time advances —
+    //    only run() calls updateGame, and only while state_ == Game, so
+    //    pause/menu/death frames freeze both the clock and the counter. ──
+    timeOfDay_ += dt / MC_DAY_CYCLE_SEC;
+    while (timeOfDay_ >= 1.f) {
+        timeOfDay_ -= 1.f;
+        ++days_;
+    }
+}
+
+std::tuple<int, int> Game::updateInput() {
+    // ── Input (no diagonal: only one axis at a time) ──
+    int dirR = 0, dirC = 0;
+    // FIX: sf::Keyboard::isKeyPressed() polls the GLOBAL key state and keeps
+    // returning true while our window is unfocused (SFML docs), so alt-tabbing
+    // into a terminal and typing would still steer the character. Gate
+    // movement input on window focus.
+    if (window_.hasFocus()) {
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W) ||
+            sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Up))
+            dirR = -1;
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::S) ||
+            sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Down))
+            dirR += 1;
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A) ||
+            sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Left))
+            dirC = -1;
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D) ||
+            sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Right))
+            dirC += 1;
+    }
+
+    // Cancel opposing inputs: both axes → keep the most recently tracked axis.
+    if (dirR != 0 && dirC != 0) {
+        if (player_.lastDirR != 0 && player_.lastDirC == 0)
+            dirC = 0; // continue vertical
+        else
+            dirR = 0; // default: horizontal wins
+    }
+
+    player_.moving = (dirR != 0 || dirC != 0);
+    if (player_.moving) {
+        player_.lastDirC = dirC;
+        player_.lastDirR = dirR;
+    }
+    return {dirR, dirC};
+}
+
+std::tuple<int, int, bool> Game::updateDistrictAndRoom(float dt) {
+    // ── District: resolve FIRST, from the position at frame start. The
+    //    banner block used to run at the END of this function, so on the
+    //    first frame after startRun() lastBlockR_/C_ were still -1 and
+    //    district() clamped to (0,0) = 灰烬墓园 (Hazard!) even though the
+    //    player spawns in Safe 避难中心 — first frame applied the wrong
+    //    effects. Resolving up front also means a death-frame early-return
+    //    can never skip it. ──
+    const int rc = std::clamp(static_cast<int>(player_.x / ROOM_PX), 0, ROOMS_N - 1);
+    const int rr = std::clamp(static_cast<int>(player_.y / ROOM_PX), 0, ROOMS_N - 1);
+    const int bc = rc / 5, br = rr / 5;
+    if (br != lastBlockR_ || bc != lastBlockC_) {
+        lastBlockR_ = br;
+        lastBlockC_ = bc;
+        bannerTimer_ = BANNER_SHOW + BANNER_FADE;
+    }
+    bannerTimer_ = std::max(0.f, bannerTimer_ - dt);
+
+    // ── Room-entry alert: the ONLY zombie-attraction event is the room
+    //    index changing (crossing a door) — detected once per frame from
+    //    the same frame-start position as the district banner above, and
+    //    consumed by updateEnemies at its call site below. Standing or
+    //    moving inside one room never sets this. ──
+    const bool roomChanged = (rr != lastRoomR_ || rc != lastRoomC_);
+    lastRoomR_ = rr;
+    lastRoomC_ = rc;
+    return {rr, rc, roomChanged};
+}
+
+std::tuple<sf::Vector2f, bool> Game::updateSprint(int dirR, int dirC, float dt) {
+    // ── Sprint (MC 1:1): hold Ctrl while moving → ×1.3 speed, 0.1
+    //    exhaustion per meter. Impossible at hunger ≤ 6 — the gate is
+    //    re-checked every frame, so hunger hitting 6 mid-sprint drops
+    //    you to walking speed, exactly like vanilla. ──
+    const bool wantSprint =
+        window_.hasFocus() &&
+        (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LControl) ||
+         sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RControl));
+    const bool sprint = player_.moving && wantSprint && survival_.canSprint();
+    const float speedFactor = sprint ? MC_SPRINT_FACTOR : 1.f;
+
+    const sf::Vector2f before(player_.x, player_.y);
+    updateMovement(player_, dirC, dirR, dt,
+                   sprites_.halfWidth(), sprites_.drawHeight(), speedFactor);
+    return {before, sprint};
+}
+
+void Game::updateCombat(float dt) {
+    // ── Player melee: one swing per Space press, gated by PLAYER_ATTACK_CD.
+    //    Runs BEFORE enemy AI so a killing blow lands before the victim
+    //    gets a retaliatory bite in the same frame. ──
+    attackCd_    = std::max(0.f, attackCd_ - dt);
+    attackFlash_ = std::max(0.f, attackFlash_ - dt);
+    hurtFlash_   = std::max(0.f, hurtFlash_ - dt);
+    updateAttackFx(dt); // ages last swing's arc/burst/sparks; BEFORE the
+                        // block below so a freshly spawned effect keeps its
+                        // full life on the frame it is born
+    if (attackNow_) {
+        attackNow_ = false;
+        if (attackCd_ <= 0.f) {
+            attackCd_    = PLAYER_ATTACK_CD;
+            attackFlash_ = PLAYER_ATTACK_FLASH;
+            audio_.play(Sfx::Swing); // the swing always whooshes …
+            // … and connects only if at least one enemy took the hit.
+            // Snapshot the red flash BEFORE the swing: hitFlash is set by
+            // nothing except playerAttack, so "was dark, is flashing now" is
+            // an exact struck-set — except for an enemy saved mid-flash
+            // (< ENEMY_HIT_FLASH after a load), which this excludes.
+            fxFlashBefore_.assign(enemies_.size(), 0);
+            for (std::size_t i = 0; i < enemies_.size(); ++i)
+                fxFlashBefore_[i] = enemies_[i].hitFlash > 0.f ? 1u : 0u;
+            spawnSlash(); // the arc belongs to the swing, hit or miss
+            if (playerAttack(enemies_, groundItems_, player_.x, player_.y,
+                             player_.dir, sprites_.drawHeight()) > 0) {
+                // One burst per struck zombie (bigger on a kill), at the
+                // zombie's own centre — the connect is shown WHERE it landed.
+                bool killed = false;
+                for (std::size_t i = 0; i < enemies_.size(); ++i) {
+                    const Enemy& e = enemies_[i];
+                    if (fxFlashBefore_[i] || e.hitFlash <= 0.f)
+                        continue;
+                    spawnImpact(e.x, e.y + sprites_.drawHeight() * 0.5f,
+                                !e.alive);
+                    killed = killed || !e.alive;
+                }
+                // Killing blows get their own crunch; a plain connect keeps
+                // the existing hit. Either way SOMETHING plays on a hit.
+                audio_.play(killed ? Sfx::Kill : Sfx::Hit);
+            }
+        }
+    }
+}
+
+void Game::updateSurvivalStep(float dt, const sf::Vector2f& before, bool sprint) {
+    // ── Survival: MC exhaustion model — standing/walking cost NOTHING;
+    //    only the meters actually sprinted this frame add exhaustion.
+    //    Real displacement (not intended step): a wall-blocked player
+    //    didn't actually move and must not pay for it. ──
+    // ── District effects: hazard doubles sprint exhaustion; safe zones
+    //    rest you back up. The heal is caller-gated (district check below),
+    //    and safeTimer is cleared the moment you leave so a half-charged
+    //    heal never banks across the border. ──
+    float sprintMeters = 0.f;
+    if (sprint) {
+        const sf::Vector2f moved(player_.x - before.x, player_.y - before.y);
+        sprintMeters = std::sqrt(moved.x * moved.x + moved.y * moved.y) * METERS_PER_PX;
+        if (district(lastBlockR_, lastBlockC_).tag == DistrictTag::Hazard)
+            sprintMeters *= HAZARD_EXHAUST_MULT;
+    }
+    updateSurvival(survival_, sprintMeters, dt);
+}
+
+bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
+    // ── Enemy AI: alert/chase/wander/attack (Safe-district players are
+    //    immune — updateEnemies itself enforces that and the haven no-entry
+    //    rule). Damage feeds survival_ BEFORE the death check below. ──
+    const float enemyDmg = updateEnemies(enemies_, player_.x, player_.y,
+                                          sprites_.halfWidth(),
+                                          sprites_.drawHeight(), dt,
+                                          roomChanged, rr, rc);
+    if (enemyDmg > 0.f) {
+        survival_.health = std::max(0.f, survival_.health - enemyDmg);
+        hurtFlash_ = PLAYER_HURT_FLASH;
+        audio_.play(Sfx::Hurt); // the player must always notice a bite
+    }
+
+    if (district(lastBlockR_, lastBlockC_).tag == DistrictTag::Safe)
+        applySafeHeal(survival_, dt);
+    else
+        survival_.safeTimer = 0.f; // left the safe zone: bank nothing
+    if (survival_.dead()) {
+        state_ = GameState::Dead;
+        audio_.play(Sfx::Death); // last sound of the run
+        // Rolling-store semantics of the old single-slot delete: a dead run
+        // is not continuable, so EVERY slot (and screenshot) goes now — the
+        // next run's spawn checkpoint starts from an empty store, and there
+        // is no stale-save flag to maintain.
+        clearAllSaves();
+        toastTimer_ = 0.f; // toast only ticks in updateGame — drop it so it can't freeze over the death overlay
+        player_.frame = Frame::Idle; // freeze on a calm pose, not mid-step
+        return false; // no camera/banner work on the death frame
+    }
+    return true;
+}
+
+void Game::updatePickup() {
+    // ── Pickup target: first ground item under the player, recomputed
+    //    EVERY frame (the highlight must follow the player instantly, and
+    //    stored indexes go stale the moment an item is erased). ──
+    pickupIdx_ = -1;
+    for (int i = 0; i < static_cast<int>(groundItems_.size()); ++i)
+        if (pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
+                          sprites_.drawHeight(), groundItems_[i])) {
+            pickupIdx_ = i;
+            break;
+        }
+
+    // ── Pickup: hold E. One swallow window per grab so a 60 fps hold
+    //    doesn't vacuum the pile in a single frame; per grab EVERY item
+    //    under the player is taken (stack merging handles the space). ──
+    const bool useHeld =
+        window_.hasFocus() && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::E);
+    if (!useHeld) {
+        pickupTimer_ = 0; // released → immediately eligible again
+    } else if (pickupTimer_ > 0) {
+        --pickupTimer_;
+    } else if (pickupIdx_ >= 0) {
+        int taken = 0;
+        const ItemType firstType = groundItems_[pickupIdx_].type;
+        // Reverse scan while erasing: indexes above the erased one shift,
+        // reverse order keeps every remaining index valid as we go.
+        for (int i = static_cast<int>(groundItems_.size()) - 1; i >= 0; --i)
+            if (pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
+                              sprites_.drawHeight(), groundItems_[i])) {
+                if (inv_.add(groundItems_[i].type)) {
+                    groundItems_.erase(groundItems_.begin() + i);
+                    ++taken;
+                }
+            }
+        pickupIdx_ = -1; // indexes shifted by the erases above
+        if (taken > 0) {
+            audio_.play(Sfx::Pickup); // item actually entered the hotbar
+            const ItemDef& d = itemDef(firstType);
+            const char* nm = lang_ == Lang::ZH ? d.nameZh : d.nameEn;
+            if (taken == 1) {
+                toast_ = lang_ == Lang::ZH ? std::string("拾取 ") + nm
+                                           : std::string("Picked up ") + nm;
+            } else {
+                char buf[64];
+                std::snprintf(buf, sizeof buf,
+                              lang_ == Lang::ZH ? "拾取 %d 件" : "Picked up %d items",
+                              taken);
+                toast_ = buf;
+            }
+            toastTimer_ = 1.6f;
+            pickupTimer_ = 8; // swallow ~8 frames before the next grab
+        } else {
+            // Something overlapped (we're inside pickupIdx_ >= 0) but no
+            // add succeeded → the only possible reason is a full hotbar.
+            toast_ = lang_ == Lang::ZH ? "背包已满" : "Inventory full";
+            toastTimer_ = 1.2f;
+            pickupTimer_ = 24; // don't spam the warning every frame
+        }
+    }
+}
+
+void Game::updateHudTimers(float dt) {
+    if (toastTimer_ > 0.f)
+        toastTimer_ = std::max(0.f, toastTimer_ - dt);
+
+    // Autosave badge lifetime rides with the other HUD timers: it freezes
+    // while paused (like the toast and the district banner) and resumes in
+    // Game. drawAutosaveBadge() only reads it.
+    if (badgeTimer_ > 0.f)
+        badgeTimer_ = std::max(0.f, badgeTimer_ - dt);
+}
+
+void Game::updateCamera(float dt) {
+    // ── Camera ──
+    updateCameraTarget(camera_, player_);
+    const float lerp = std::min(1.f, dt * 8.f);
+    camera_.cx += (camera_.tx - camera_.cx) * lerp;
+    camera_.cy += (camera_.ty - camera_.cy) * lerp;
+
+    updateAnimation(player_, dt);
+    // ── Footstep: fire once per walk-cycle toggle flip, pitch-varied so
+    //    consecutive steps don't sound machine-gun identical. ──
+    if (player_.moving && player_.stepToggle != lastStepToggle_) {
+        lastStepToggle_ = player_.stepToggle;
+        audio_.play(Sfx::Step, 0.92f + (std::rand() % 16) / 100.f); // 0.92..1.07
+    }
+}

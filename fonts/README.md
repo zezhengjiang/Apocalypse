@@ -9,7 +9,7 @@ Both files are **Noto Sans CJK SC**, the Simplified-Chinese face of
 Noto Sans CJK — a modern geometric CJK sans, bundled as **standalone OTFs**
 (SFML loads `.ttc` collections unreliably, so the system
 `/usr/share/fonts/noto-cjk/NotoSansCJK-*.ttc` stays only a runtime fallback
-candidate in `game.cpp`).
+candidate in `game_assets.cpp`).
 
 ## License & source
 

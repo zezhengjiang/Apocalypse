@@ -24,7 +24,15 @@ add_compile_options(-pipe)
 
 add_executable(Apocalypse
     src/main.cpp
-    src/game.cpp
+    src/game.cpp           # ctor, run() main loop, startRun
+    src/game_assets.cpp    # item artwork + Water's load-time bg strip
+    src/game_input.cpp     # handleEvents / onKeyPressed / modal keys+clicks
+    src/game_update.cpp    # updateGame and its ordered sub-steps
+    src/game_render.cpp    # world draws, day/night, scene RT, HUD frame
+    src/game_ui.cpp        # menus, slot browser, confirm dialog, badge
+    src/game_fx.cpp        # attack VFX art load + spawn / update / draw
+    src/game_save.cpp      # SaveState ⇄ run bridge + slot store wrappers
+    src/game_selftest.cpp  # APOC_* self-test harnesses (see tests below)
     src/audio.cpp
     src/player.cpp
     src/player_sprites.cpp

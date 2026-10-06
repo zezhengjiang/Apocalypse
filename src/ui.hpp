@@ -12,7 +12,7 @@
 
 // ── Menu entry indices ──────────────────────────────────────────────
 // Single source of truth for BOTH the item arrays drawn below and the
-// onKeyPressed handlers in game.cpp — reorder an entry here and you must
+// onKeyPressed handlers in game_input.cpp — reorder an entry here and you must
 // reorder the handler to match (the *_COUNT values keep the arrays and
 // the modulo arithmetic honest).
 //

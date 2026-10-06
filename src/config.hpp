@@ -63,7 +63,7 @@ constexpr float METERS_PER_PX = MC_WALK_MPS / MOVE_SPEED;
 // a hard corner where the ramp meets full day / full night.
 // The night itself is not flat either: it sits on the NIGHT FLOOR
 // (1 − MC_NIGHT_DEPTH) at both edges and swells to full darkness AT
-// MIDNIGHT (wrap-aware cosine, see midnightSwell() in game.cpp), and
+// MIDNIGHT (wrap-aware cosine, see midnightSwell() in game_render.cpp), and
 // MC_NIGHT_ALPHA is the overlay's peak opacity there. Tuning surface for
 // look only.
 // Gameplay (spawns, difficulty, cold, light) is deliberately NOT wired to
@@ -135,7 +135,7 @@ constexpr float PLAYER_HURT_FLASH    = 0.25f;
 
 // ── Attack VFX (generate_effects.py → models/effects/*.png) ──────────────
 // Spawned ONLY by a swing (slash) and a connect (impact + sparks), so a
-// frame with no input costs one integer compare — see fxLive_ in game.cpp.
+// frame with no input costs one integer compare — see fxLive_ in game_fx.cpp.
 // Drawn INSIDE the scene RT with everything else world-space, so the postfx
 // grade/vignette/night pass runs over them too (they must read the same way
 // as the floor they sit on), and they render identically with APOC_NO_SHADER
@@ -180,7 +180,7 @@ constexpr float BADGE_ARC_DEG   = 290.f; // ring sweep → a 70° gap
 constexpr float BADGE_TEXT      = 34.f;  // the "A"
 
 // ── Save-slot browser geometry (800×800 logical view) ───────────────────
-// Drawn by ui.cpp and hit-tested by game.cpp from THIS one set of numbers,
+// Drawn by ui.cpp and hit-tested by game_ui.cpp from THIS one set of numbers,
 // so the picture and the mouse can never drift apart. Rows are newest-first,
 // at most SAVE_MAX_SLOTS of them.
 constexpr float BR_ROW_X    = 40.f;  // list column, left edge

@@ -46,8 +46,8 @@
 // decay, no random rolls — so the bit-identical-simulation promise holds.
 // It is NOT serialized: save slots stay byte-for-byte identical.
 //
-// Animation reuses the player's 4-dir × 3-frame walk set — see game.cpp's
-// drawEnemies() for the green tint that makes them read as infected.
+// Animation reuses the player's 4-dir × 3-frame walk set — see
+// drawEntities() (game_render.cpp) for the green tint that makes them read as infected.
 struct Enemy {
     unsigned id = 0;          // deterministic seed (spawn + drops)
     float    x = 0.f, y = 0.f; // sprite anchor: box [x±halfW] × [y, y+drawH]
