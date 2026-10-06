@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate the attack VFX textures: 4 directional slash arcs, hit impact, spark.
 
-    python3 generate_effects.py                      # Pillow is installed here
-    uv run --with pillow python3 generate_effects.py  # or pull Pillow on demand
+    python3 tools/generate_effects.py                      # Pillow is installed here
+    uv run --with pillow python3 tools/generate_effects.py  # or pull Pillow on demand
 
 Writes RGBA PNGs with full transparency into models/effects/ — copy_assets
 ships the whole models/ tree next to the executable, so CMake needs no change.
@@ -28,7 +28,9 @@ import random
 
 from PIL import Image
 
-OUT_DIR = 'models/effects'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root, whatever the CWD
+
+OUT_DIR = os.path.join(ROOT, 'models', 'effects')
 
 # Fixed seed: spike angles / jitter are identical on every run.
 RND = random.Random(20261003)

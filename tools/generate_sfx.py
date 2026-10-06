@@ -5,7 +5,7 @@ Pure standard library (wave / struct / math / random) — same spirit as
 generate_placeholders.py: run it once and sounds/ is ready for copy_assets
 (the CMake target copies sounds/ next to the executable, beside models/).
 
-    python3 generate_sfx.py
+    python3 tools/generate_sfx.py   (from the repo root)
 """
 import math
 import os
@@ -13,6 +13,7 @@ import random
 import struct
 import wave
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root, whatever the CWD
 SR = 44100   # samples per second
 PEAK = 0.70  # hard ceiling (< 1.0) so the int16 conversion never clips
 
@@ -268,7 +269,7 @@ SOUNDS = {
     'kill': gen_kill,
 }
 
-out_dir = 'sounds'
+out_dir = os.path.join(ROOT, 'sounds')
 os.makedirs(out_dir, exist_ok=True)
 
 for name, synth in SOUNDS.items():

@@ -133,7 +133,7 @@ constexpr float ENEMY_HIT_FLASH      = 0.15f;
 constexpr float PLAYER_ATTACK_FLASH  = 0.15f;
 constexpr float PLAYER_HURT_FLASH    = 0.25f;
 
-// ── Attack VFX (generate_effects.py → models/effects/*.png) ──────────────
+// ── Attack VFX (tools/generate_effects.py → models/effects/*.png) ──────────────
 // Spawned ONLY by a swing (slash) and a connect (impact + sparks), so a
 // frame with no input costs one integer compare — see fxLive_ in game_fx.cpp.
 // Drawn INSIDE the scene RT with everything else world-space, so the postfx

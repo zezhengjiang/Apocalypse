@@ -37,7 +37,7 @@ are large on purpose — completeness beats size.
 ## Verifying
 
 ```bash
-uv run --with fonttools python3 check_font_coverage.py
+uv run --with fonttools python3 tools/check_font_coverage.py
 # → exits 1 if any string literal in src/ lacks a glyph in the Regular face
 ```
 

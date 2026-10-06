@@ -1,6 +1,19 @@
 #!/usr/bin/env python3
-"""Generate 12 placeholder PNG animation frames for player movement."""
-import struct, zlib, os
+"""Generate 12 placeholder PNG animation frames for player movement.
+
+Never overwrites an existing frame unless --force is given: the frames in
+models/player_movement/player/ are curated assets (the committed idle/
+step frames are NOT byte-identical to what this script produces), so a blind
+re-run used to silently clobber them. With --force the originals must be
+restored from version control or a backup.
+"""
+
+import os
+import struct, zlib
+import sys
+
+# Repo root, so the script works from any CWD.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def create_png(width, height, pixels):
     """Create a minimal PNG from RGBA pixel data."""
@@ -74,18 +87,25 @@ def make_frame(direction, step_state):
     pixels = draw_character(32, 32, body, head, direction, step_state)
     return create_png(32, 32, pixels)
 
-out_dir = 'models/player_movement/player'
+out_dir = os.path.join(ROOT, 'models', 'player_movement', 'player')
 os.makedirs(out_dir, exist_ok=True)
 
 directions = ['forward', 'backward', 'left', 'right']
 states = ['idle', 'step_left', 'step_right']
 
+force = '--force' in sys.argv[1:]
+created = skipped = 0
 for d in directions:
     for s in states:
         name = f'face_{d}_{s}.png'
         path = os.path.join(out_dir, name)
+        if os.path.exists(path) and not force:
+            skipped += 1
+            print(f'Skipped {path} (exists — pass --force to overwrite)')
+            continue
         with open(path, 'wb') as f:
             f.write(make_frame(d, s))
+        created += 1
         print(f'Created {path}')
 
-print('Done! 12 placeholder frames generated.')
+print(f'Done! {created} frame(s) generated, {skipped} kept.')

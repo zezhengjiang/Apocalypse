@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audit UI string coverage against the bundled font.
 
-Usage:  python3 check_font_coverage.py
+Usage:  python3 tools/check_font_coverage.py   (from the repo root)
 
 Scans every string literal in src/*.cpp and src/*.hpp and reports any
 character the UI font has no glyph for (those render as tofu/empty boxes
@@ -15,7 +15,7 @@ import os
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root, whatever the CWD
 FONT = os.path.join(ROOT, "fonts", "NotoSansCJKsc-Regular.otf")
 
 

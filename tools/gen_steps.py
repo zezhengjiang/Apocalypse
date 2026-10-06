@@ -1,5 +1,8 @@
 import struct, zlib, os
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root, whatever the CWD
+MODELS = os.path.join(ROOT, "models")  # faces live in models/player/ (see models/README.md)
+
 def read_png(path):
     with open(path, 'rb') as f:
         f.read(8); chunks = []
@@ -118,12 +121,12 @@ def lr_step(w, h, base, shift_x, shift_y):
                 sp(np_, nw, x + pl + shift_x, y + pt + shift_y, r, g, b, a)
     return nw, nh, np_
 
-out_dir = 'models/player_movement/player'
+out_dir = os.path.join(ROOT, 'models', 'player_movement', 'player')
 os.makedirs(out_dir, exist_ok=True)
 
 # Forward/backward: VERY BIG leg length difference (28px shrink, 32px grow)
 for d in ['forward', 'backward']:
-    w, h, px = read_png(f'models/face_{d}.png')
+    w, h, px = read_png(os.path.join(MODELS, 'player', f'face_{d}.png'))
     # step_left: left leg shorter, right leg longer
     nw, nh, np = fb_step(w, h, px, 28, 0, 0, 32)
     write_png(os.path.join(out_dir, f'face_{d}_step_left.png'), nw, nh, np)
@@ -135,7 +138,7 @@ for d in ['forward', 'backward']:
 
 # Left/right: enhanced with bigger shift and bob
 for d in ['left', 'right']:
-    w, h, px = read_png(f'models/face_{d}.png')
+    w, h, px = read_png(os.path.join(MODELS, 'player', f'face_{d}.png'))
     for sn, sx, sy in [('step_left', -8, -5), ('step_right', 8, -5)]:
         nw, nh, np = lr_step(w, h, px, sx, sy)
         write_png(os.path.join(out_dir, f'face_{d}_{sn}.png'), nw, nh, np)
