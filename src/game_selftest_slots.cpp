@@ -1,0 +1,308 @@
+// ── APOC_SLOTS_TEST harness (its own file: one harness, one file — this
+// battery (migration, prune, round-trip, corrupt, v1/v2 upgrades) is the
+// largest one and pushed the shared file past the ~600-line ceiling) ─────
+#include "game.hpp"
+
+#include "save.hpp"
+
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+
+// ── APOC_SLOTS_TEST=1: the rolling SAVE_MAX_SLOTS store ───────────────
+// Same env-var pattern (exit 0 = pass), runs BEFORE the window loop.
+// Contract points, in order:
+//   1. migration — a fabricated legacy save.dat MOVES into saves/ as the
+//      first slot, the old file is gone, the payload parses bit-exact;
+//   2. rolling prune — 10 writes into an empty store leave EXACTLY 8
+//      (SAVE_MAX_SLOTS), newest first, the 2 oldest FILES deleted;
+//   3. round-trip — write a known state, loadSlot() restores every field
+//      bit-exactly AND leaves the slot itself untouched (load = read);
+//   4. corrupt slot — a garbage .apoc (+ junk .png) is skipped AND both
+//      files deleted, the 8 good slots stay in place;
+//   5. upgrades — hand-stripped v2/v1 versions of the round-trip slot parse
+//      under SAVE_VERSION 3, fields their version predates take SaveState
+//      defaults (days/tod/warn), and the next write emits the current
+//      header; a version from the future is still rejected;
+//   6. clearAllSaves — store empty, anySaves() false, dir restored.
+// Every artifact it creates is removed before returning.
+int Game::slotsSelfTest() {
+    int fails = 0;
+    const auto check = [&fails](bool ok, const char* what) {
+        std::printf("[slotstest] %-3s %s\n", ok ? "OK" : "FAIL", what);
+        if (!ok) ++fails;
+    };
+    const std::filesystem::path dir = savesDir();
+    const auto countExt = [&](const char* ext) {
+        int n = 0;
+        std::error_code ec;
+        std::filesystem::directory_iterator it(dir, ec);
+        if (ec)
+            return 0;
+        for (const auto& e : it)
+            if (e.is_regular_file(ec) && e.path().extension() == ext)
+                ++n;
+        return n;
+    };
+    std::error_code ec;
+
+    // 0. Populated world for the battery (startRun = clear + spawn slot),
+    //    then wipe so step 1 starts from an empty store; drop any stray
+    //    legacy file the boot migration didn't already consume.
+    startRun();
+    clearAllSaves();
+    std::filesystem::remove(legacySavePath(), ec);
+    if (enemies_.empty() || groundItems_.empty()) {
+        std::printf("[slotstest] FAIL: empty world (enemies=%zu groundItems=%zu)\n",
+                    enemies_.size(), groundItems_.size());
+        window_.close();
+        return 1;
+    }
+
+    // ── 1. Legacy migration ──
+    {
+        SaveState s;
+        s.playerX = 1234.5f;
+        s.playerY = 678.25f;
+        s.days = 9;
+        s.timeOfDay = 0.42f;
+        s.survival.health = 6.5f;
+        s.survival.hunger.level = 11.25f;
+        s.inv.selected = 4;
+        s.inv.slots[0] = {ItemType::Water, 3};
+        s.toast = "legacy 迁移";
+        s.groundItems.push_back(GroundItem{ItemType::Bread, 55.f, 66.f});
+        Enemy e;
+        e.x = 77.f;
+        e.y = 88.f;
+        e.hp = 3.5f;
+        e.alive = true;
+        s.enemies.push_back(e);
+        if (!saveWrite(legacySavePath(), s)) {
+            std::printf("[slotstest] FAIL: could not fabricate save.dat\n");
+            window_.close();
+            return 1;
+        }
+        const std::filesystem::path slot =
+            slots::migrateLegacy(legacySavePath(), dir);
+        check(!slot.empty(), "migration created a slot");
+        check(!std::filesystem::exists(legacySavePath(), ec),
+              "legacy save.dat is gone");
+        SaveState back;
+        const bool parsed = !slot.empty() && saveRead(slot, back);
+        check(parsed && back.playerX == 1234.5f && back.playerY == 678.25f &&
+                  back.days == 9 && back.timeOfDay == 0.42f &&
+                  back.survival.health == 6.5f &&
+                  back.survival.hunger.level == 11.25f &&
+                  back.inv.selected == 4 &&
+                  back.inv.slots[0].type == ItemType::Water &&
+                  back.inv.slots[0].count == 3 && back.toast == "legacy 迁移" &&
+                  back.groundItems.size() == 1 && back.enemies.size() == 1 &&
+                  back.enemies[0].hp == 3.5f,
+              "legacy slot parses bit-exact (payload/version untouched)");
+    }
+
+    // ── 2. Rolling prune: 10 writes into an EMPTY store → exactly 8 ──
+    clearAllSaves(); // step 1's migration slot is not part of this count
+    for (int i = 1; i <= 10; ++i) {
+        survival_.health = 1.f + static_cast<float>(i); // order marker
+        if (!writeNewSlot()) {
+            std::printf("[slotstest] FAIL: write #%d failed\n", i);
+            break;
+        }
+    }
+    {
+        const std::vector<SaveMeta> list = listSaves();
+        check(static_cast<int>(list.size()) == SAVE_MAX_SLOTS,
+              "10 writes leave exactly 8 slots");
+        check(countExt(".apoc") == SAVE_MAX_SLOTS,
+              "the 2 oldest .apoc files are physically deleted");
+        bool ordered = true;
+        for (std::size_t k = 1; k < list.size(); ++k)
+            if (!(list[k - 1].slotPath > list[k].slotPath))
+                ordered = false;
+        check(ordered, "listSaves() newest-first (slot keys strictly descend)");
+        check(!list.empty() && list.front().health == 11.f,
+              "newest slot is write #10 (health 11)");
+        check(!list.empty() && list.back().health == 4.f,
+              "oldest surviving slot is write #3 (health 4)");
+    }
+
+    // ── 3. Round-trip through a slot (the save-test field battery) ──
+    const std::size_t groundN = groundItems_.size();
+    player_.x += 123.f;
+    player_.y -= 45.f;
+    survival_.health = 7.5f;
+    survival_.hunger.level = 13.f;
+    survival_.hunger.saturation = 4.25f;
+    inv_.add(ItemType::Water);
+    inv_.selected = 3;
+    toast_ = "测试 slot round-trip";
+    enemies_[0].hp = 11.5f;
+    days_ = 42;
+    timeOfDay_ = 0.723f;
+    nightWarned_ = true;  // v3 latch (the byte a load must restore)
+    const float wantX = player_.x;
+    const float wantY = player_.y;
+    check(writeNewSlot(), "round-trip slot written");
+    const std::vector<SaveMeta> rt = listSaves();
+    check(!rt.empty(), "round-trip slot listed");
+    const std::string rtPath = rt.empty() ? std::string{} : rt.front().slotPath;
+
+    player_.x = -1.f; // scramble: only the file can restore these
+    survival_.health = 1.f;
+    inv_ = Inventory{};
+    toast_ = "scrambled";
+    days_ = 7;
+    timeOfDay_ = 0.111f;
+    nightWarned_ = false; // scrambled opposite of the saved true
+
+    const bool loaded = !rtPath.empty() && loadSlot(rtPath);
+    check(loaded, "loadSlot() parsed the round-trip slot");
+    if (loaded) {
+        check(player_.x == wantX && player_.y == wantY,
+              "player x/y round-trip");
+        check(survival_.health == 7.5f, "health round-trip");
+        check(survival_.hunger.level == 13.f &&
+                  survival_.hunger.saturation == 4.25f,
+              "hunger round-trip");
+        check(inv_.selected == 3 &&
+                  inv_.slots[0].type == ItemType::Water &&
+                  inv_.slots[0].count == 1,
+              "inventory round-trip");
+        check(toast_ == "测试 slot round-trip", "toast round-trip");
+        check(!enemies_.empty() && enemies_[0].hp == 11.5f,
+              "enemy hp round-trip");
+        check(groundItems_.size() == groundN, "ground items round-trip");
+        check(days_ == 42 && timeOfDay_ == 0.723f,
+              "days/timeOfDay round-trip");
+        check(nightWarned_ == true, "nightWarned (v3 latch) round-trip");
+        // Load is READ-ONLY: same slot still there, still newest.
+        const std::vector<SaveMeta> after = listSaves();
+        check(!after.empty() && after.front().slotPath == rtPath,
+              "loadSlot did not rewrite/reorder the slot");
+    }
+
+    // ── 4. Corrupt slot: skipped + deleted, good slots intact ──
+    {
+        // Newest-looking key, so the skip can't hide behind ordering;
+        // the companion junk .png must go with it.
+        const std::filesystem::path bad = dir / "9999999999_999999.apoc";
+        const std::filesystem::path badPng = dir / "9999999999_999999.png";
+        {
+            std::ofstream o(bad, std::ios::binary | std::ios::trunc);
+            o << "not a save at all\n";
+        }
+        {
+            std::ofstream o(badPng, std::ios::binary | std::ios::trunc);
+            o << "junk";
+        }
+        const std::vector<SaveMeta> list = listSaves(); // [slots] removed corrupt slot …
+        check(!std::filesystem::exists(bad, ec), "corrupt .apoc skipped+deleted");
+        check(!std::filesystem::exists(badPng, ec),
+              "corrupt slot's .png deleted too");
+        check(static_cast<int>(list.size()) == SAVE_MAX_SLOTS,
+              "the 8 good slots stay intact");
+        check(!list.empty() && list.front().slotPath == rtPath,
+              "newest good slot unchanged after corrupt skip");
+    }
+
+    // ── 5. Format upgrades: a hand-stripped v2/v1 file parses, the fields
+    //       its version never had take SaveState defaults, and the NEXT write
+    //       emits the current header (the free-upgrade half of save.hpp's
+    //       format history). Built by peeling lines off the real v3 slot
+    //       above — same bytes, older version — so the parser sees exactly
+    //       what a real v2/v1 file looks like. Files live OUTSIDE the store
+    //       (no listSaves() between write and read: a parse-read is what
+    //       these check) and are removed before step 6. ──
+    if (!rtPath.empty()) {
+        std::ifstream in(rtPath, std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>{});
+        const auto strip = [&](int toVersion) {
+            std::string out;
+            std::istringstream src(text);
+            std::string l;
+            while (std::getline(src, l)) {
+                if (l.rfind("apoc-save ", 0) == 0) {
+                    out += "apoc-save " + std::to_string(toVersion) + '\n';
+                    continue;
+                }
+                const bool dropWarn = toVersion < 3 && l.rfind("warn ", 0) == 0;
+                const bool dropClock = toVersion < 2 &&
+                    (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);
+                if (dropWarn || dropClock)
+                    continue; // the lines this version predates
+                out += l + '\n';
+            }
+            return out;
+        };
+        const std::filesystem::path upgDir = dir / ".." / "apoc_upgrade_tmp";
+        std::filesystem::create_directories(upgDir, ec);
+
+        // v2 → v3: clock kept, `warn` defaulted to false ("never warned"),
+        // then re-written at SAVE_VERSION.
+        const std::filesystem::path v2Path = upgDir / "old_v2.apoc";
+        {
+            std::ofstream o(v2Path, std::ios::binary | std::ios::trunc);
+            o << strip(2);
+        }
+        SaveState v2s;
+        check(saveRead(v2Path, v2s), "v2 file parses under SAVE_VERSION 3");
+        check(v2s.days == 42 && v2s.timeOfDay == 0.723f &&
+                  v2s.playerX == wantX && v2s.nightWarned == false,
+              "v2→v3: clock+player kept, nightWarned defaults false");
+        const std::filesystem::path v2Upgraded = upgDir / "old_v2_rewritten.apoc";
+        check(saveWrite(v2Upgraded, v2s), "v2 state re-writes");
+        {
+            std::ifstream r(v2Upgraded, std::ios::binary);
+            std::string header;
+            std::getline(r, header);
+            check(header == "apoc-save " + std::to_string(SAVE_VERSION),
+                  "v2 load upgrades to the current header on next write");
+        }
+
+        // v1 → v3: no clock lines at all → days/timeOfDay/nightWarned all
+        // default, everything v1 did carry stays bit-exact.
+        const std::filesystem::path v1Path = upgDir / "old_v1.apoc";
+        {
+            std::ofstream o(v1Path, std::ios::binary | std::ios::trunc);
+            o << strip(1);
+        }
+        SaveState v1s;
+        check(saveRead(v1Path, v1s), "v1 file parses under SAVE_VERSION 3");
+        check(v1s.days == 1 && v1s.timeOfDay == 0.f &&
+                  v1s.nightWarned == false && v1s.playerX == wantX &&
+                  v1s.toast == "测试 slot round-trip",
+              "v1→v3: defaults for days/tod/warn, v1 payload intact");
+
+        // Version above the build still fails gracefully (corrupt-contract).
+        const std::filesystem::path v9Path = upgDir / "from_future.apoc";
+        {
+            std::ofstream o(v9Path, std::ios::binary | std::ios::trunc);
+            o << strip(SAVE_VERSION + 1);
+        }
+        SaveState v9s;
+        check(!saveRead(v9Path, v9s), "version > SAVE_VERSION rejected");
+        std::filesystem::remove_all(upgDir, ec);
+    }
+
+    // ── 6. clearAllSaves empties the store ──
+    clearAllSaves();
+    check(!anySaves(), "anySaves() false after clearAllSaves()");
+    check(countExt(".apoc") == 0 && countExt(".png") == 0,
+          "no .apoc/.png left in the store");
+    std::filesystem::remove(dir, ec); // restore pre-test state (dir gone)
+
+    if (fails == 0)
+        std::printf("[slotstest] PASS (migration, rolling prune to %d, "
+                    "bit-exact round-trip, corrupt skipped+deleted, "
+                    "v2→v3 + v1→v3 upgrade, clearAll emptied the store)\n",
+                    SAVE_MAX_SLOTS);
+    else
+        std::printf("[slotstest] FAIL (%d check(s) failed)\n", fails);
+    window_.close();
+    return fails == 0 ? 0 : 1;
+}
+

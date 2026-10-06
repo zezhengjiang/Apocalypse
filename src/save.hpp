@@ -96,12 +96,14 @@ struct SaveState {
     int   days      = 1;   // survival-days counter (day 1 = fresh run)
     float timeOfDay = 0.f; // [0,1), 0 = midnight; visual only for now
 
-    // Has tonight's "night is coming" HUD toast already fired? (format v3)
+    // Has tonight's dusk HUD hint already fired? (format v3)
     // Serialized ON PURPOSE: the latch is per-night state — without it a
-    // load at 21:00 would re-pop the toast the player already saw at
-    // 20:30. Cleared at the midnight wrap (next night, next warning).
-    // v1/v2 files default to false (never warned yet — at worst one extra
-    // toast on the very next dusk, and only if their clock sits past it).
+    // load at 20:40 (still inside the 20:30..21:00 window) would re-pop the
+    // toast the player already saw. Cleared at the midnight wrap (next
+    // night, next warning). v1/v2 files default to false — combined with
+    // the window check in updateClock, an old save whose clock sits past
+    // 21:00 stays silent forever (no false "nightfall soon" re-hint), and at
+    // worst it shows one hint if it lands inside the window.
     bool  nightWarned = false;
 };
 

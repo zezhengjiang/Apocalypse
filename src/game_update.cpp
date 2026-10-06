@@ -67,16 +67,23 @@ void Game::updateClock(float dt) {
         nightWarned_ = false; // midnight opens a NEW night → hint re-arms
     }
 
-    // ── Dusk hint (from MC_DUSK_WARN_T = 20:30): a light bilingual toast in
-    //    the existing toast lane beside the HUD clock, ONCE per night.
-    //    State, not edge — "while tod ≥ dusk and not yet shown" — which is
-    //    exactly why the latch is serialized (save v3 `warn`): a load at
-    //    21:05 with nightWarned_ still false would re-pop the toast the
-    //    player read before saving, the repeat the spec forbids. The midnight
-    //    wrap above re-arms it, so each night (20:30 → next midnight) warns
-    //    exactly once, and a v1/v2 upgrade whose clock already sits past dusk
-    //    shows it a single time on its first evening — never per load. ──
-    if (!nightWarned_ && timeOfDay_ >= MC_DUSK_WARN_T) {
+    // ── Dusk hint (MC_DUSK_WARN_T..MC_DUSK_WARN_END_T = 20:30..21:00, the
+    //    ramp's leading edge to its end): a light bilingual toast in the
+    //    existing toast lane beside the HUD clock, ONCE per night.
+    //    State + window, not a bare edge:
+    //      • the LATCH is serialized (save v3 `warn`): a load at 20:40 with
+    //        nightWarned_ still false can't re-pop the hint the player read
+    //        before saving — the repeat the spec forbids;
+    //      • the END bound kills the honest failure mode: past 21:00
+    //        "夜幕将至" would be false (it IS night), so a load at 22:00 — or
+    //        a v1/v2 upgrade whose clock already sits deep in the night —
+    //        stays silent, and the hint can never render outside its window.
+    //        The window is 30 game minutes = 30 real seconds, so the 2.5 s
+    //        toast always fits inside it even if triggered on the last frame;
+    //    the midnight wrap above re-arms the latch, so each night warns
+    //    exactly once, inside the window. ──
+    if (!nightWarned_ && timeOfDay_ >= MC_DUSK_WARN_T &&
+        timeOfDay_ < MC_DUSK_WARN_END_T) {
         nightWarned_ = true;
         toast_ = lang_ == Lang::ZH ? "夜幕将至,建议撤回避难中心"
                                    : "Nightfall soon — head for shelter";

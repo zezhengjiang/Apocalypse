@@ -335,11 +335,14 @@ private:
     //    dead frames freeze it naturally) ──
     float timeOfDay_ = 0.f; // wraps [0,1); 0 = midnight (1.0 = next midnight)
     int   days_      = 1;   // survival-days counter, ticks at midnight (the wrap)
-    // Tonight's dusk hint (from MC_DUSK_WARN_T = 20:30) already shown?
+    // Tonight's dusk hint (MC_DUSK_WARN_T..MC_DUSK_WARN_END_T =
+    // 20:30..21:00) already shown?
     // The one day/night latch that IS serialized (save format v3 `warn`,
-    // see SaveState::nightWarned): armed false, set by updateClock when the
-    // clock reaches dusk, re-armed at the midnight wrap — without the save
-    // a load at 21:05 would re-pop the toast the player read at 20:30.
+    // see SaveState::nightWarned): armed false, set by updateClock while
+    // the clock sits INSIDE the dusk window, re-armed at the midnight wrap
+    // — without the save a load at 20:40 would re-pop the hint the player
+    // read at 20:31, and with the end bound a load past 21:00 never
+    // re-hints at all ("夜幕将至" would be false once it IS night).
     bool  nightWarned_ = false;
     // Eased night factor in [0,1] — smoothstep ramps at 06:00/21:00, night
     // floor with a midnight swell, wrap-around at midnight. Pure, no side

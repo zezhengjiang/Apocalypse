@@ -195,9 +195,81 @@ int Game::nightSelfTest() {
           "dusk safe-heal is the linear midpoint");
     check(hMid < hNoon, "heals FASTER at night than at noon");
 
+    // ── 5. Dusk-hint window: MC_DUSK_WARN_T .. MC_DUSK_WARN_END_T ──
+    // Drives the SAME two sub-steps a real frame runs, in the SAME order
+    // (updateClock advances the clock/latch, updateHudTimers ages the
+    // toast) — no gameplay frame, no input. The hint may fire only INSIDE
+    // 20:30..21:00, exactly once per night (the latch the v3 `warn` bit
+    // exists to preserve across a load), and the midnight wrap re-arms it.
+    // A re-pop is detected as an INCREASE of toastTimer_ after its first
+    // decay: only a fresh toast can raise it back to DUSK_TOAST_SEC.
+    {
+        const float minute = 1.f / 1440.f; // one game minute in tod units
+        const auto frame = [&](int n) {     // one updateGame tick, two sub-steps
+            for (int i = 0; i < n; ++i) {
+                updateClock(kDt);
+                updateHudTimers(kDt);
+            }
+        };
+        const auto resetAt = [&](float from) {
+            nightWarned_ = false;
+            toastTimer_ = 0.f;
+            timeOfDay_ = from;
+        };
+
+        // Before the window: silent, latch untouched.
+        resetAt(MC_DUSK_WARN_T - minute);
+        frame(3);
+        check(toastTimer_ <= 0.f && !nightWarned_, "no hint before 20:30");
+
+        // Inside the window: fires (toast raised) and latches.
+        resetAt(MC_DUSK_WARN_T + 1e-5f);
+        frame(1);
+        check(toastTimer_ > 0.f && nightWarned_,
+              "hint fires inside the 20:30..21:00 window");
+
+        // …and NEVER again this night: 300 frames (5 real s > the 2.5 s
+        // toast) with monotonic decay — any re-pop would show as an increase.
+        bool repopped = false;
+        float prev = toastTimer_;
+        for (int i = 0; i < 300; ++i) {
+            updateClock(kDt);
+            updateHudTimers(kDt);
+            if (toastTimer_ > prev + 1e-4f)
+                repopped = true;
+            prev = toastTimer_;
+        }
+        check(!repopped && nightWarned_ && toastTimer_ <= 0.f,
+              "exactly one hint per night (latch never re-pops in-window)");
+
+        // At/after 21:00: silent forever — the night HAS begun, so
+        // "夜幕将至" would be false; this is also what keeps a load deep in
+        // the night (or an old v1/v2 save past 21:00) quiet.
+        resetAt(MC_DUSK_WARN_END_T + 1e-5f);
+        frame(3);
+        check(toastTimer_ <= 0.f && !nightWarned_,
+              "no hint at/after 21:00 (the night HAS begun, hint would lie)");
+
+        // Midnight wrap re-arms the latch for the NEXT night, without
+        // firing one on the way through (23:59 is far outside the window).
+        timeOfDay_ = 1.f - 0.5f * minute; // ~30 frames from the wrap at 60 Hz
+        nightWarned_ = true;
+        toastTimer_ = 0.f;
+        const int dayBefore = days_;
+        frame(60); // crosses midnight: wrap, ++days_, latch cleared
+        check(!nightWarned_ && days_ == dayBefore + 1 && toastTimer_ <= 0.f,
+              "midnight wrap re-arms the latch (and fires nothing)");
+
+        // The freshly armed day stays silent until the next 20:30.
+        frame(600); // tod ≈ 00:00 → still far from dusk
+        check(toastTimer_ <= 0.f,
+              "no hint in the hours after midnight (window is dusk-only)");
+    }
+
     if (fails == 0)
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
-                    "safe-heal asserted at noon, dusk and midnight)\n");
+                    "safe-heal/dusk-hint-window asserted at noon, dusk and "
+                    "midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);
     window_.close();

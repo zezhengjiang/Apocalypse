@@ -93,12 +93,18 @@ constexpr float POST_AMBIENT = 0.16f;
 constexpr float MC_DAY_START_T   = MC_DAY_START_HOUR   / 24.f; // 0.25000 → 06:00
 constexpr float MC_NIGHT_START_T = MC_NIGHT_START_HOUR / 24.f; // 0.87500 → 21:00
 constexpr float MC_RAMP_T        = MC_TRANSITION_HOURS / 24.f; // 0.02083 → 30 min
-// 20:30 = the dusk ramp's leading edge — one HUD toast "night is coming",
-// at most once per night (latch in Game::nightWarned_, serialized so a
-// load can never re-pop it). Derived from the same two numbers as the
-// ramp, so moving the ramp moves the warning with it.
-constexpr float MC_DUSK_WARN_T   = MC_NIGHT_START_T - MC_RAMP_T; // 0.85417 → 20:30
-constexpr float DUSK_TOAST_SEC   = 2.5f;  // seconds the dusk hint stays on screen
+// 20:30..21:00 = the dusk ramp's leading edge to its end — one HUD toast
+// "night is coming", at most once per night (latch in Game::nightWarned_,
+// serialized so a load can't re-pop it). The END bound is deliberate: after
+// 21:00 the night HAS begun and "夜幕将至" would be a lie, so a load at
+// 22:00 (or a v1/v2 upgrade whose clock sits deep in the night) stays
+// silent and the hint can never appear outside its window. Both bounds are
+// derived from the same two numbers as the ramp, so moving the ramp moves
+// the hint window with it; the window (30 game minutes = 30 real seconds)
+// always fits the 2.5 s toast even when it fires on the last frame.
+constexpr float MC_DUSK_WARN_T     = MC_NIGHT_START_T - MC_RAMP_T; // 0.85417 → 20:30
+constexpr float MC_DUSK_WARN_END_T = MC_NIGHT_START_T;             // 0.87500 → 21:00
+constexpr float DUSK_TOAST_SEC     = 2.5f;  // seconds the dusk hint stays on screen
 
 // ── Night gameplay (all lerp on Game::darkness() ∈ [0,1]) ─────────────────
 // The pacing rules behind "scavenge by day, hide by night". Every multiplier

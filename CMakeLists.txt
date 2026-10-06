@@ -34,6 +34,7 @@ add_executable(Apocalypse
     src/game_save.cpp      # SaveState ⇄ run bridge + slot store wrappers
     src/game_selftest.cpp  # APOC_* self-test harnesses (see tests below)
     src/game_selftest_night.cpp # APOC_NIGHT_TEST harness
+    src/game_selftest_slots.cpp # APOC_SLOTS_TEST harness
     src/audio.cpp
     src/player.cpp
     src/player_sprites.cpp
