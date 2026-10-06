@@ -2699,6 +2699,31 @@ int Game::run() {
     if (const char* sT = std::getenv("APOC_SLOTS_TEST"); sT && *sT && *sT != '0')
         return slotsSelfTest();
 
+    // ── Cross-build save round-trip (APOC_LOAD_TEST=<slot.apoc>): parse the
+    //    given slot (parse-only half), apply it to the run, re-snapshot and
+    //    write a NEW slot, print its path and exit. Two builds fed the SAME
+    //    input file must produce byte-equal payloads — the READ half of save
+    //    compatibility across a refactor (the WRITE half is the deterministic
+    //    spawn checkpoint: two runs of the same binary yield byte-equal
+    //    payloads too, filenames aside). Isolated harness: uses the normal
+    //    slot store beside the executable, one slot in → exactly one out.
+    //    Validation only, established APOC_* pattern; without the env var
+    //    not one line of this runs.
+    if (const char* lt = std::getenv("APOC_LOAD_TEST"); lt && *lt) {
+        if (!loadSlot(lt)) {
+            std::printf("[loadtest] FAIL: could not load %s\n", lt);
+            return 1;
+        }
+        clearAllSaves();
+        const std::filesystem::path out = slots::write(savesDir(), makeSaveState());
+        if (out.empty()) {
+            std::printf("[loadtest] FAIL: could not re-write slot\n");
+            return 1;
+        }
+        std::printf("[loadtest] OK %s\n", out.generic_string().c_str());
+        return 0;
+    }
+
     // APOC_AUTOSTART=1: skip the menu (perf profiling wants the GAME state,
     // where update/draw/pickup all run — menu state measures almost nothing).
     if (std::getenv("APOC_AUTOSTART"))
