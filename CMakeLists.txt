@@ -47,7 +47,8 @@ add_executable(Apocalypse
     src/save.cpp
     src/resources.cpp
     src/display_check.cpp
-    src/ui.cpp
+    src/ui.cpp           # menus/browser/confirm + shared UI helpers
+    src/ui_hud.cpp        # HUD layer split out of ui.cpp (see ui.hpp file map)
     src/postfx.cpp
     src/sprite_selftest.cpp
 )
