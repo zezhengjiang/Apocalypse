@@ -396,6 +396,32 @@ bool Game::ensureSceneRT() {
     return true;
 }
 
+// ── Lantern pool radius (task 3e) — PURE: window-less, Game-state-free ──
+// The night stop flips between the plain pool and the torch pool; darkness()
+// still owns the lerp, so 06:00..21:00 ramps are the SAME curves as before
+// and only a LIT torch widens the island after dark. APOC_TORCH_TEST calls
+// both directly.
+float Game::lanternTargetRadius(float dark, bool torch) {
+    const float nightStop = torch ? LIGHT_RADIUS_TORCH_NIGHT
+                                  : LANTERN_RADIUS_NIGHT;
+    return LANTERN_RADIUS_DAY + dark * (nightStop - LANTERN_RADIUS_DAY);
+}
+
+float Game::stepLightRadius(float cur, float target) {
+    const float d = target - cur;
+    if (d > LIGHT_R_SMOOTH_STEP)
+        return cur + LIGHT_R_SMOOTH_STEP;
+    if (d < -LIGHT_R_SMOOTH_STEP)
+        return cur - LIGHT_R_SMOOTH_STEP;
+    return target; // inside one step: land exactly (never crawl)
+}
+
+bool Game::torchHeld() const {
+    return inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS &&
+           inv_.slots[inv_.selected].count > 0 &&
+           inv_.slots[inv_.selected].type == ItemType::Torch;
+}
+
 void Game::renderGameAndPause(float dt) {
     window_.clear(sf::Color(20, 20, 30));
     // ── fxTime_ advances by a FIXED 1/60 per frame, not by wall-clock dt ──
@@ -475,14 +501,27 @@ void Game::renderGameAndPause(float dt) {
         f.light     = {psx / static_cast<float>(WIN_W),
                        (psy + sprites_.drawHeight() * 0.5f) /
                            static_cast<float>(WIN_H)}; // player centre, uv
+        // Lantern pool radius, torch-aware (task 3e): the TARGET comes from
+        // the pure helper (selected torch → LIGHT_RADIUS_TORCH_NIGHT, else
+        // LANTERN_RADIUS_NIGHT — both lerped on darkness(), day == DAY for
+        // either hand), and the radius EASES toward it at LIGHT_R_SMOOTH_STEP
+        // per frame so flipping the hotbar can never pop the pool. Purely
+        // visual: lightROut_ never reaches the save; < 0 = not settled yet
+        // (first frame snaps, and APOC_TORCH re-snaps after handing itself
+        // a torch so its screenshot shows the settled island, not frame 1).
+        const float lightTarget =
+            lanternTargetRadius(dark, torchHeld());
+        if (lightROut_ < 0.f)
+            lightROut_ = lightTarget;
+        else
+            lightROut_ = stepLightRadius(lightROut_, lightTarget);
         // Lantern pool radius: LANTERN_RADIUS_DAY → LANTERN_RADIUS_NIGHT on
         // the same darkness() the night overlay uses, so the light island
         // tightens smoothly as the night deepens (no 21:00 step). Shader
         // path ONLY — the APOC_NO_SHADER VertexArray overlay below never
         // reads lightR, so the plain path keeps its original full-window
         // gradient exactly as shipped.
-        f.lightR    = LANTERN_RADIUS_DAY +
-                      dark * (LANTERN_RADIUS_NIGHT - LANTERN_RADIUS_DAY);
+        f.lightR    = lightROut_; // eased, torch-aware target (above)
         f.hurt      = std::clamp(hurtFlash_ / PLAYER_HURT_FLASH, 0.f, 1.f);
         f.camera    = {camera_.cx, camera_.cy};
         f.ambient   = POST_AMBIENT;

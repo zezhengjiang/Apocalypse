@@ -137,6 +137,26 @@ constexpr float NIGHT_SAFE_HEAL_MULT   = 0.7f; // SAFE_HEAL_INTERVAL × …
 // original full-window VertexArray overlay untouched — no radius there.
 constexpr float LANTERN_RADIUS_DAY  = 0.45f; // pool radius at dusk (view frac)
 constexpr float LANTERN_RADIUS_NIGHT = 0.22f; // …at midnight (≈176 px)
+// ── Torch in hand (task 3e): night pool radius while the SELECTED hotbar ──
+// slot holds a torch. Same view-fraction units as uLightR. 0.38 = night
+// radius × 1.727 → +73% (inside the spec's 60–80% band, pinned by the
+// static_assert below). The torch ONLY scales the NIGHT stop — daylight is
+// untouched because lanternTargetRadius() multiplies it by darkness():
+// at dark = 0 both torch and bare hands read LANTERN_RADIUS_DAY exactly.
+// Purely visual: category stays Material, E still refuses it, nothing here
+// touches the save (see the skip note for "burning" in the report).
+constexpr float LIGHT_RADIUS_TORCH_NIGHT = 0.38f; // ≈1.73× LANTERN_RADIUS_NIGHT (+73%)
+static_assert(LIGHT_RADIUS_TORCH_NIGHT >= LANTERN_RADIUS_NIGHT * 1.60f &&
+                  LIGHT_RADIUS_TORCH_NIGHT <= LANTERN_RADIUS_NIGHT * 1.80f,
+              "torch pool must sit inside the spec's +60..80% band");
+// ── Slot-switch smoothing (pure visual, NEVER serialized) ──────────────
+// The eased radius moves at most this much PER FRAME (fixed 1/60 frame —
+// the same determinism policy as fxTime_: a wall-clock dt would make the
+// shader path frame-index-dependent AGAIN). The largest switch (day 0.45 →
+// torch-night 0.38, Δ=0.07) settles in ⌈0.07/0.012⌉ ≈ 6 frames ≈ 0.1 s:
+// fast enough to read as instant, slow enough that flipping 1..9 never
+// pops the pool.
+constexpr float LIGHT_R_SMOOTH_STEP = 0.012f; // view-frac per 1/60 s frame
 
 // ── HUD display scale ───────────────────────────────────────────────
 // The three bars read 0..100 on screen while the MC model above keeps its

@@ -138,6 +138,7 @@ private:
     int  audioSelfTest();   // APOC_AUDIO_TEST harness; 0 = pass
     int  collisionSelfTest(); // APOC_COLLISION_TEST harness; 0 = pass
     int  nightSelfTest();     // APOC_NIGHT_TEST harness; 0 = pass
+    int  torchSelfTest();     // APOC_TORCH_TEST harness (3e); 0 = pass
     int  itemsSelfTest();     // APOC_ITEMS_TEST harness (step B); 0 = pass
 
     // ── Save-system UI (browser + return-to-title confirm) ─────────────
@@ -220,6 +221,26 @@ private:
     // enemy already flashing BEFORE the swing can only come from a save
     // loaded within ENEMY_HIT_FLASH, and must not spawn a phantom impact.
     std::vector<unsigned char> fxFlashBefore_;
+
+    // ── Lantern pool radius (task 3e) — both helpers PURE, no window or
+    //    Game state, so APOC_TORCH_TEST drives them directly. ──
+    // Target radius (view frac) for a given darkness(): night stop is the
+    // TORCH radius when `torch` (selected slot holds a torch), else the
+    // plain night radius; the lerp runs on darkness() exactly like before,
+    // so dark = 0 collapses BOTH to LANTERN_RADIUS_DAY bit-for-bit and the
+    // day frames stay identical.
+    static float lanternTargetRadius(float dark, bool torch);
+    // One smoothing frame: ease `cur` toward `target` by at most
+    // LIGHT_R_SMOOTH_STEP, landing exactly inside one step (no overshoot,
+    // no asymptotic crawl). Fixed-frame step → reproducible shader shots.
+    static float stepLightRadius(float cur, float target);
+    // True ⇔ the selected hotbar slot holds a torch (count > 0).
+    bool torchHeld() const;
+
+    // Visual-only eased pool radius fed to uLightR; < 0 = "not settled
+    // yet" (snap to the target on the next render, no boot sweep).
+    // Pure presentation — never serialized, like slashT_/fxSeed_.
+    float lightROut_ = -1.f;
 
     // (Re)size the scene texture to the letterboxed viewport in DEVICE
     // pixels so the graded composite is 1:1 with the window at any size.

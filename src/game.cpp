@@ -239,6 +239,11 @@ int Game::run() {
     if (const char* nt = std::getenv("APOC_NIGHT_TEST"); nt && *nt && *nt != '0')
         return nightSelfTest();
 
+    // Torch pool (task 3e, APOC_TORCH_TEST=1): the two pure radius helpers
+    // + the selector — runs BEFORE the window loop like every APOC_* harness.
+    if (const char* tt = std::getenv("APOC_TORCH_TEST"); tt && *tt && *tt != '0')
+        return torchSelfTest();
+
     // Item/loot contracts (APOC_ITEMS_TEST=1): material drop placement by
     // district flavour (determinism + legacy Safe/General rules), the
     // non-consumable E gate, and a save-format-v4 round-trip.
@@ -281,6 +286,29 @@ int Game::run() {
     if (std::getenv("APOC_AUTOSTART"))
         startRun();
 
+    // APOC_TORCH: hand the run a torch and SELECT it before frame 0 — MUST
+    // sit AFTER the AUTOSTART startRun() above, or the fresh-run reset wipes
+    // the torch before the first frame., so the
+    // pool target is the torch radius from the FIRST render (lightROut_ is
+    // still -1 there → it snaps to the settled value, no boot sweep). The
+    // smoothing itself is asserted in APOC_TORCH_TEST; this only arms the
+    // A/B screenshot (torch vs bare hands at the same APOC_TOD).
+    if (const char* th = std::getenv("APOC_TORCH"); th && *th && *th != '0') {
+        if (state_ != GameState::Game)
+            startRun(); // works with or without APOC_AUTOSTART
+        if (inv_.add(ItemType::Torch))
+            for (int i = 0; i < HOTBAR_SLOTS; ++i)
+                if (inv_.slots[i].count > 0 &&
+                    inv_.slots[i].type == ItemType::Torch) {
+                    inv_.selected = i; // selecting IS holding (step C rule)
+                    break;
+                }
+        std::cout << "[torch] equipped, selected slot " << inv_.selected
+                  << ", lightROut_ settles to the torch radius at frame 0"
+                  << std::endl;
+    }
+
+
     // APOC_PERF=1: per-stage frame timing, averaged over 300 frames, printed
     // to stderr. Splits CPU cost into events/update/render/display so the
     // stutter source is a number, not a guess.
@@ -295,11 +323,22 @@ int Game::run() {
 
     // ── Validation hooks (established APOC_* pattern, validation only) ──
     // APOC_TOD=<0..1> pins the day/night clock so a dump can capture a
-    // specific moment (0.95 = 22:48, deep night).
+    // specific moment (0.95 = 22:48, deep night). Parsed ONCE here, then
+    // RE-APPLIED every frame inside the loop (below) while the variable is
+    // set: timeOfDay_ otherwise advances on wall-clock dt, so one-once
+    // pinning still drifted by frame 90 — and at night, where darkness() >
+    // 0, that drift moved pixels (two same-env runs of a midnight shot
+    // differed). With the per-frame pin, tod is a constant of the run, the
+    // night grade reproduces exactly, and the hook's own promise ("pins …
+    // so a dump can capture a specific moment") finally holds. The day
+    // frames never showed it because dark ≡ 0 collapses the grade there.
+    float todPin = -1.f;
     if (const char* tv = std::getenv("APOC_TOD"); tv && *tv) {
         const float t = std::strtof(tv, nullptr);
-        if (t >= 0.f && t < 1.f)
-            timeOfDay_ = t;
+        if (t >= 0.f && t < 1.f) {
+            todPin   = t;
+            timeOfDay_ = t; // also effective outside Game (menu shots)
+        }
     }
     // APOC_LANG=en|zh: start in the other language so the localized UI can
     // be photographed — the 语言 row is interactive and there is no input
@@ -431,6 +470,12 @@ int Game::run() {
         if (uiEnv && std::strcmp(uiEnv, "load") == 0 &&
             frameIdx == uiN + 30 && uiMode_ == UiModal::Browser)
             loadBrowserSlot(); // Enter-equivalent on the selected row
+
+        // APOC_TOD per-frame re-pin: BEFORE updateGame (which advances the
+        // clock), while the variable is set — validation-only, zero effect
+        // on a normal run.
+        if (todPin >= 0.f)
+            timeOfDay_ = todPin;
 
         if (state_ == GameState::Game)
             updateGame(dt);
