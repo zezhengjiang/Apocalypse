@@ -28,7 +28,8 @@ add_executable(Apocalypse
     src/game_assets.cpp    # item artwork + Water's load-time bg strip
     src/game_input.cpp     # handleEvents / onKeyPressed / modal keys+clicks
     src/game_update.cpp    # updateGame and its ordered sub-steps
-    src/game_render.cpp    # world draws, day/night, scene RT, HUD frame
+    src/game_render.cpp       # world draws: drawWorld/GroundItems/Entities
+    src/game_world_night.cpp # day/night helpers + RT + lantern + renderGameAndPause
     src/game_ui.cpp        # menus, slot browser, confirm dialog, badge
     src/game_fx.cpp        # attack VFX art load + spawn / update / draw
     src/game_save.cpp      # SaveState ⇄ run bridge + slot store wrappers
