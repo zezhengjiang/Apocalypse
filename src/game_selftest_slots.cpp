@@ -366,6 +366,48 @@ int Game::slotsSelfTest() {
                   "v4 slot naming a step-C weapon (Bat=8) rejected");
         }
 
+        // v5 → current: 4-FIELD slot lines parse (dur field is v5's), the
+        // warn latch survives, and a weapon-value slot is legal HERE (the
+        // v5 gate (≤Knife) names Bat — the round-trip fixture's type is
+        // legacy Water, but its dur column proves the field was read).
+        const std::filesystem::path v5Path = upgDir / "old_v5.apoc";
+        {
+            std::ofstream o(v5Path, std::ios::binary | std::ios::trunc);
+            o << strip(5);
+        }
+        SaveState v5s;
+        check(saveRead(v5Path, v5s), "v5 file parses under the current SAVE_VERSION");
+        check(v5s.nightWarned && v5s.days == 42 && v5s.playerX == wantX,
+              "v5→current: warn latch + clock + payload all intact");
+
+        // …BUT a v5 file naming a CRAFTED RESULT (Bandage = 11, step D's
+        // type) must be REFUSED: v5 predates crafting, and silently mapping
+        // bandage onto bread would feed the player instead of healing them.
+        {
+            std::istringstream is(strip(5));
+            std::string rewritten, l2;
+            while (std::getline(is, l2)) {
+                if (l2.rfind("slot 0 ", 0) == 0) {
+                    std::istringstream ls(l2);
+                    std::string kw;
+                    int a0 = 0, c0 = 0, d0 = 0;
+                    ls >> kw >> a0 >> c0 >> d0;
+                    rewritten += "slot " + std::to_string(a0) + " 11 " +
+                                 std::to_string(c0) + " " + std::to_string(d0) + "\n";
+                } else {
+                    rewritten += l2 + '\n';
+                }
+            }
+            const std::filesystem::path bad5 = upgDir / "v5_with_bandage.apoc";
+            {
+                std::ofstream o(bad5, std::ios::binary | std::ios::trunc);
+                o << rewritten;
+            }
+            SaveState badb;
+            check(!saveRead(bad5, badb),
+                  "v5 slot naming a crafted result (Bandage=11) rejected");
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -387,7 +429,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v4…v1 upgrades + item-type value gate, "
+                    "v5/v4…v1 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

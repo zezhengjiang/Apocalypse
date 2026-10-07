@@ -407,6 +407,18 @@ int Game::run() {
                     pauseSel_ = PAUSE_LOAD;
                 }
                 openBrowser();
+            } else if (std::strcmp(uiEnv, "craft") == 0) {
+                // Craft panel over the live run: stock ONE recipe's
+                // materials so the screenshot shows ROWS (not the
+                // empty-state line) — arm → shot is 3 frames of updateGame,
+                // exactly the browser/confirm cadence.
+                startRun();
+                inv_.add(ItemType::Cloth);
+                inv_.add(ItemType::Cloth);
+                inv_.add(ItemType::Alcohol);
+                openCraftModal();
+                std::cout << "[ui] craft panel armed (visible recipes: "
+                          << recipeVisibleCount(inv_) << ")" << std::endl;
             } else if (std::strcmp(uiEnv, "confirm") == 0) {
                 state_      = GameState::Pause;
                 pauseSel_   = PAUSE_MAIN_MENU;

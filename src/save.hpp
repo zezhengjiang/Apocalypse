@@ -28,6 +28,10 @@
 //        (Bat/IronPipe/Knife). Readers of v≤4 see 3-field slot lines and
 //        default dur=0 — legal there, because their type gate stops before
 //        any weapon value exists (≤7), so a 0-dur weapon is impossible.
+//   v6 — step D crafted results: the value gate widens to ≤12 (Bandage,
+//        Torch) so a save holding craft output round-trips. No new lines —
+//        the craft PANEL is transient UI like the browser's cursor (never
+//        serialized): what matters on disk is the ITEMS it produced.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -119,7 +123,7 @@ struct SaveState {
 // Format version written by this build. Readers accept every version from
 // 1 up to this one (per-version upgrade path, see the format history
 // above); any other version fails gracefully.
-inline constexpr int SAVE_VERSION = 5;
+inline constexpr int SAVE_VERSION = 6;
 
 // Rolling store bound: every successful write prunes the oldest slot pair
 // until at most this many remain. Pure rolling — no slot class is exempt.

@@ -41,7 +41,7 @@ enum PauseMenuEntry {
 // new GameStates: the frame keeps rendering whatever is behind them and
 // onKeyPressed routes ALL keys here first while one is open (focus trap —
 // the pause entries underneath must not react).
-enum class UiModal { None, Browser, Confirm };
+enum class UiModal { None, Browser, Confirm, Craft };
 
 // One browser row: a SaveMeta localized ONCE when the browser opens, so
 // drawing a frame costs no parsing, no formatting and no string building
@@ -100,6 +100,34 @@ inline int browserRowAt(float x, float y) {
         return -1;
     return r;
 }
+// ── Craft panel rows (step D): hit-test shaped exactly like the browser's ─
+// Pitch-hit (the 6 px gap still belongs to the row ABOVE it) — hover,
+// keyboard selection and click all route through THIS so the highlight can
+// never point at a different recipe than Enter crafts. The caller clamps the
+// returned row against recipeVisibleCount(inv) (the panel only lists what
+// is craftable — an index into ALL recipes would be a lie).
+inline int craftRowAt(float y) {
+    if (y < CL_ROW_Y0 || y >= CL_ROW_Y0 + CL_ROWS * CL_ROW_H)
+        return -1;
+    return static_cast<int>((y - CL_ROW_Y0) / CL_ROW_H);
+}
+inline int craftRowAt(float x, float y) {
+    const int r = craftRowAt(y);
+    if (r < 0 || x < CL_ROW_X || x >= CL_ROW_X + CL_ROW_W)
+        return -1;
+    return r;
+}
+
+// ── Craft panel (step D; modal over the frozen run) ──────────────────
+// Only craftable recipes are listed (canCraftRecipe), `sel` is the keyboard
+// cursor and `hover` the row under the mouse (-1 = none) — both VISIBLE-row
+// indices, same contract as the browser. Empty inventory state draws the
+// "materials missing" line instead of rows; the footer hint is the only
+// always-on text (mouse/keyboard both documented, like every other modal).
+void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
+                    bool fontOk, Lang lang, const Inventory& inv,
+                    int sel, int hover);
+
 // Confirm-dialog button under a point: 0 = 确认, 1 = 取消, -1 = neither.
 inline int confirmButtonAt(float x, float y) {
     if (y < CF_BTN_Y || y >= CF_BTN_Y + CF_BTN_H)

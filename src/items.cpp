@@ -55,6 +55,9 @@ constexpr ItemDef kItemDefs[] = {
     {"木棍",  "Bat",         ItemCategory::Weapon,      sf::Color(150, 112,  64), 0.f,   0.f,   0.f, 0.f,  0.f,  8.f,  110.f, 0.60f, 40},
     {"铁管",  "Iron Pipe",   ItemCategory::Weapon,      sf::Color(130, 136, 146), 0.f,   0.f,   0.f, 0.f,  0.f, 10.f,  120.f, 0.65f, 70},
     {"小刀",  "Knife",       ItemCategory::Weapon,      sf::Color(176, 182, 192), 0.f,   0.f,   0.f, 0.f,  0.f, 13.f,   95.f, 0.45f, 55},
+    // ── step D crafted results — produced ONLY by kRecipes (no world drops) ──
+    {"绷带",  "Bandage",     ItemCategory::Consumable,  sf::Color(236, 232, 222), 0.f,   0.f,   0.f, 0.f,  6.f,  0.f,   0.f,  0.f,   0},
+    {"火把",  "Torch",       ItemCategory::Material,    sf::Color(240, 170,  60), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0}, // spec placeholder: effect intentionally empty
 };
 static_assert(kItemDefs[static_cast<int>(ItemType::Bat)].damage >
                   PLAYER_ATTACK_DMG,
@@ -82,6 +85,26 @@ static_assert(kItemDefs[0].category == ItemCategory::Consumable &&
                   kItemDefs[3].category == ItemCategory::Consumable &&
                   kItemDefs[3].heal == 10.f,
               "legacy consumable rows must keep their pre-refactor numbers");
+
+// ── The recipe table (step D) — fixed shapes, no free placement ───────────
+// inputs (type, count)×2 — a count of 0 = "no second ingredient" (the Bat
+// recipe) — and one output. Every input is obtainable from ≥2 flavours
+// (cloth: Mall/Shelter/Wild; planks: Industrial/Mall/Wild; metal:
+// Industrial/Mall/Wild; alcohol: Shelter/Mall/Wild), so no recipe needs one
+// lucky district. Balance vs material drop rates: the Bat is the cheap
+// FIRST craft (pure planks, teaches the loop), Bandage closes the survival
+// loop (Safe-zone stock → field heal that doesn't eat a medkit slot), Knife
+// is the cheap speed gate, Iron Pipe the priciest Industrial payoff —
+// Torch is the spec's placeholder output (empty effect, Material so E
+// refuses it).
+constexpr Recipe kRecipes[] = {
+    {{{ItemType::Cloth, 2}, {ItemType::Alcohol, 1}}, ItemType::Bandage, 1},
+    {{{ItemType::Plank, 1}, {ItemType::Cloth, 1}}, ItemType::Torch, 1},
+    {{{ItemType::Plank, 2}, {ItemType::MetalParts, 2}}, ItemType::IronPipe, 1},
+    {{{ItemType::Plank, 2}, {ItemType::Medkit, 0}}, ItemType::Bat, 1}, // 1 input
+    {{{ItemType::MetalParts, 1}, {ItemType::Cloth, 1}}, ItemType::Knife, 1},
+};
+
 
 } // namespace
 
@@ -175,6 +198,122 @@ bool useSelected(Inventory& inv, Survival& s) {
 
     --st.count;
     return true;
+}
+
+int recipeCount() {
+    return static_cast<int>(sizeof(kRecipes) / sizeof(*kRecipes));
+}
+
+const Recipe& recipeAt(int idx) {
+    return kRecipes[idx]; // panel/tests only ever ask for visible rows
+}
+
+bool canCraftRecipe(const Inventory& inv, const Recipe& r) {
+    // Per ingredient: count==0 marks the absent slot. A full hotbar does
+    // NOT make a recipe un-craftable here — the panel should still offer it
+    // and let craftRecipe's output-fit check explain the failure (its toast
+    // covers the "背包已满 / Inventory full" case); this predicate is the
+    // ingredients-only view the panel lists BY.
+    for (const RecipeInput& in : r.in) {
+        if (in.count <= 0)
+            continue;
+        int have = 0;
+        for (const ItemStack& st : inv.slots)
+            if (st.count > 0 && st.type == in.type)
+                have += st.count;
+        if (have < in.count)
+            return false;
+    }
+    return true;
+}
+
+bool craftRecipe(Inventory& inv, const Recipe& r) {
+    if (!canCraftRecipe(inv, r))
+        return false; // stale selection / materials spent elsewhere
+
+    const ItemDef& od = itemDef(r.out);
+    const int need = std::max(1, r.outCount);
+    // Weapons never merge (durability lives on the instance, add()'s rule)
+    // — a crafted second pipe is a second SLOT, never count 2 on the first.
+    const bool mergeable = od.category != ItemCategory::Weapon;
+
+    // ── 1. FIT CHECK BEFORE ANY CONSUMPTION: find where the output lands
+    //    (merge into the item's own partial stack if legal, else the first
+    //    free slot). No home ⇒ return false with every input intact — a
+    //    full hotbar can never half-craft. The slot found here is recorded
+    //    BEFORE the inputs are eaten: consuming can only EMPTy slots, never
+    //    fill one, so `place` stays valid (and no recipe crafts an item it
+    //    also consumes — output types are disjoint from inputs in the
+    //    table, so the merge target can't shrink under us). ──
+    int place = -1;
+    if (mergeable) {
+        for (int i = 0; i < HOTBAR_SLOTS; ++i) {
+            const ItemStack& st = inv.slots[i];
+            if (st.count > 0 && st.type == r.out && st.count + need <= STACK_MAX) {
+                place = i;
+                break;
+            }
+        }
+    }
+    if (place < 0) {
+        for (int i = 0; i < HOTBAR_SLOTS; ++i)
+            if (inv.slots[i].count == 0) {
+                place = i;
+                break;
+            }
+    }
+    if (place < 0)
+        return false; // no home (hotbar full) — inputs untouched
+
+    // ── 2. CONSUME. canCraftRecipe already proved sufficiency; the loop
+    //    counts down so two inputs of the SAME type can't double-spend. ──
+    for (const RecipeInput& in : r.in) {
+        if (in.count <= 0)
+            continue;
+        int left = in.count;
+        for (int i = 0; i < HOTBAR_SLOTS && left > 0; ++i) {
+            ItemStack& st = inv.slots[i];
+            if (st.count <= 0 || st.type != in.type)
+                continue;
+            const int take = std::min(st.count, left);
+            st.count -= take;
+            left -= take;
+        }
+        if (left > 0)
+            return false; // unreachable (proven above) — belt and braces
+    }
+
+    // ── 3. PRODUCE into the reserved home. Re-validate the merge case (it
+    //    can only be `our type, non-empty` — consumption never fills) and
+    //    fall back to an empty slot otherwise: consuming an input may have
+    //    FREED a slot, so a first-free re-scan can only succeed where the
+    //    fit check already allowed it. ──
+    if (mergeable && inv.slots[place].count > 0 && inv.slots[place].type == r.out)
+        inv.slots[place].count += need;
+    else
+        inv.slots[place] = ItemStack{r.out, need, od.durability}; // full life on craft
+    return true;
+}
+int recipeVisibleCount(const Inventory& inv) {
+    int n = 0;
+    for (int i = 0; i < recipeCount(); ++i)
+        if (canCraftRecipe(inv, recipeAt(i)))
+            ++n;
+    return n;
+}
+
+int recipeVisibleNth(const Inventory& inv, int nth) {
+    if (nth < 0)
+        return -1;
+    int seen = 0;
+    for (int i = 0; i < recipeCount(); ++i) {
+        if (!canCraftRecipe(inv, recipeAt(i)))
+            continue;
+        if (seen == nth)
+            return i;
+        ++seen;
+    }
+    return -1;
 }
 
 bool pickupOverlap(float px, float py, float halfW, float drawH,

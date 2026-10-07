@@ -54,7 +54,8 @@ int maxTypeFor(int version) {
     if (version <= 3) return static_cast<int>(ItemType::Medkit);  // legacy consumables
     if (version <= 4) return static_cast<int>(ItemType::Alcohol);  // step B materials
     if (version <= 5) return static_cast<int>(ItemType::Knife);    // step C weapons
-    return static_cast<int>(ItemType::Count) - 1; // steps D appends here
+    if (version <= 6) return static_cast<int>(ItemType::Torch);   // step D results
+    return static_cast<int>(ItemType::Count) - 1; // next step appends here
 }
 
 template <class... Fs>

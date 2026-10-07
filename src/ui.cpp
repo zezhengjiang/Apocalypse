@@ -431,3 +431,87 @@ void drawConfirmDialog(sf::RenderWindow& window, const sf::Font& font,
                : "Enter: confirm   Esc: cancel   ←/→: choose",
             14, sf::Color(150, 150, 150), WIN_W * 0.5f, 478.f);
 }
+
+// ── Craft panel (step D) ───────────────────────────────────────────────────
+// Modal over the FROZEN run (state flips to Pause on open — same contract as
+// the save browser: the world stops, this is the only live surface). Lists
+// ONLY craftable recipes; `sel`/`hover` are VISIBLE-row indices — the same
+// two-integer selection model every other modal uses, fed by the same
+// CL_* geometry the hit-test in ui.hpp shares, so pixels and mouse agree.
+void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
+                    bool fontOk, Lang lang, const Inventory& inv,
+                    int sel, int hover) {
+    modalDim(window, 195); // darker than a pause dim — nothing behind matters
+    if (!fontOk)
+        return;
+    const bool zh = (lang == Lang::ZH);
+
+    // Panel chrome: shadow + board (CF_ family — gold outline = live).
+    sf::RectangleShape shadow({CL_W, CL_H});
+    shadow.setPosition({CL_X + 4.f, CL_Y + 4.f});
+    shadow.setFillColor(sf::Color(0, 0, 0, 150));
+    window.draw(shadow);
+    sf::RectangleShape panel({CL_W, CL_H});
+    panel.setPosition({CL_X, CL_Y});
+    panel.setFillColor(sf::Color(18, 18, 26, 246));
+    panel.setOutlineThickness(2.f);
+    panel.setOutlineColor(sf::Color(240, 200, 80));
+    window.draw(panel);
+
+    textMid(window, font, zh ? "制作" : "CRAFTING", 30,
+            sf::Color(240, 200, 80), WIN_W * 0.5f, 252.f);
+    textMid(window, font,
+            zh ? "材料足够时显示 · 制作消耗材料"
+               : "shown when you have the materials - crafting spends them",
+            14, sf::Color(170, 170, 185), WIN_W * 0.5f, 288.f);
+
+    const int avail = recipeVisibleCount(inv);
+    if (avail == 0)
+        textMid(window, font,
+                zh ? "没有可制作的配方（材料不足）"
+                   : "No recipe is craftable (need more materials)",
+                20, sf::Color(200, 200, 200), WIN_W * 0.5f, CL_ROW_Y0 + 24.f);
+    const int shown = std::min(avail, CL_ROWS);
+    for (int nth = 0; nth < shown; ++nth) {
+        const Recipe& r = recipeAt(recipeVisibleNth(inv, nth));
+        const float y = CL_ROW_Y0 + static_cast<float>(nth) * CL_ROW_H;
+        const bool on = (nth == sel) || (nth == hover);
+        sf::RectangleShape row({CL_ROW_W, CL_ROW_BOX});
+        row.setPosition({CL_ROW_X, y});
+        row.setFillColor(on ? sf::Color(240, 200, 80, 235)
+                            : sf::Color(34, 34, 46, 240));
+        row.setOutlineThickness(on ? 2.f : 1.f);
+        row.setOutlineColor(on ? sf::Color(255, 236, 170)
+                               : sf::Color(110, 110, 124));
+        window.draw(row);
+
+        // "> out ×N   <- in0×n + in1×n" (count 0 = no second ingredient)
+        const ItemDef& od = itemDef(r.out);
+        const ItemDef& i0 = itemDef(r.in[0].type);
+        const ItemDef& i1 = itemDef(r.in[1].type);
+        std::string line = on ? "> " : "  ";
+        line += zh ? od.nameZh : od.nameEn;
+        line += " ×" + std::to_string(r.outCount);
+        line += zh ? "   ←  " : "   <-  ";
+        line += zh ? i0.nameZh : i0.nameEn;
+        if (r.in[0].count > 0)
+            line += "×" + std::to_string(r.in[0].count);
+        if (r.in[1].count > 0) {
+            line += " + ";
+            line += zh ? i1.nameZh : i1.nameEn;
+            line += "×" + std::to_string(r.in[1].count);
+        }
+        textLeft(window, font, line, 18,
+                 on ? sf::Color(20, 20, 26) : sf::Color(232, 232, 238),
+                 CL_ROW_X + 12.f, y + 12.f);
+    }
+    if (avail > CL_ROWS)
+        textMid(window, font, zh ? "…… 还有更多" : "... more below", 13,
+                sf::Color(150, 150, 160), WIN_W * 0.5f,
+                CL_ROW_Y0 + CL_ROWS * CL_ROW_H + 4.f);
+
+    textMid(window, font,
+            zh ? "↑↓ 选择   回车制作   Esc 关闭"
+               : "Up/Down: select   Enter: craft   Esc: close",
+            14, sf::Color(150, 150, 150), WIN_W * 0.5f, CL_HINT_Y);
+}

@@ -13,6 +13,13 @@
 #include <vector>
 
 int Game::itemsSelfTest() {
+    const auto have = [](const Inventory& iv, ItemType t) {
+        int n = 0;
+        for (const ItemStack& st : iv.slots)
+            if (st.count > 0 && st.type == t)
+                n += st.count;
+        return n;
+    };
     int fails = 0;
     const auto check = [&fails](bool ok, const char* what) {
         std::printf("[items] %-4s %s\n", ok ? "OK" : "FAIL", what);
@@ -303,10 +310,200 @@ int Game::itemsSelfTest() {
         clearAllSaves();
     }
 
+    // ── 8. Step D — crafting: consume/produce, refusals stay atomic ─────
+    {
+        check(recipeCount() >= 4, "at least 4 recipes (spec floor)");
+        bool anyFromEmpty = false;
+        for (int i = 0; i < recipeCount(); ++i) {
+            const Recipe& r = recipeAt(i);
+            anyFromEmpty = anyFromEmpty || canCraftRecipe(Inventory{}, r);
+            // The invariant craftRecipe's consume-then-produce relies on:
+            // an output never EQUALS a live input (else consumption could
+            // shrink the merge target under it). Sentinels (count 0) exempt.
+            bool disjoint = r.outCount >= 1;
+            for (const RecipeInput& in : r.in)
+                if (in.count > 0 && in.type == r.out)
+                    disjoint = false;
+            check(disjoint, "output is in-range and never a live input");
+        }
+        check(!anyFromEmpty, "no recipe crafts from an empty inventory");
+
+        // (a) the bandage recipe, exactly: cloth 2 + alcohol 1 -> bandage
+        //     1, and only that recipe becomes visible first.
+        {
+            inv_ = Inventory{};
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth);
+            inv_.add(ItemType::Alcohol);
+            const Recipe& band = recipeAt(0);
+            check(itemDef(band.out).category == ItemCategory::Consumable &&
+                      band.in[0].type == ItemType::Cloth &&
+                      band.in[1].type == ItemType::Alcohol,
+                  "recipe 0 is 绷带 = 布×2 + 酒精×1");
+            check(canCraftRecipe(inv_, band), "materials present -> craftable");
+            check(recipeVisibleCount(inv_) >= 1 &&
+                      recipeVisibleNth(inv_, 0) == 0,
+                  "visible views agree (first craftable row = recipe 0)");
+            check(craftRecipe(inv_, band), "craft succeeds");
+            check(have(inv_, ItemType::Cloth) == 0 &&
+                      have(inv_, ItemType::Alcohol) == 0,
+                  "inputs consumed EXACTLY (cloth 2->0, alcohol 1->0)");
+            check(have(inv_, ItemType::Bandage) == 1,
+                  "output produced EXACTLY (bandage 0->1)");
+        }
+
+        // (b) INSUFFICIENT materials: false, and nothing moves (belt).
+        {
+            inv_ = Inventory{};
+            inv_.add(ItemType::Cloth); // 1 of the 2 needed
+            const Recipe& band = recipeAt(0);
+            const bool made = craftRecipe(inv_, band);
+            check(!made && have(inv_, ItemType::Cloth) == 1 &&
+                      have(inv_, ItemType::Bandage) == 0,
+                  "short materials: refused, cloth 1 stays 1, no output");
+        }
+
+        // (c) FULL hotbar: refused with EVERY input intact (the fit check
+        //     runs before consumption — no half-craft ever).
+        {
+            inv_ = Inventory{};
+            const ItemType fill[9] = {ItemType::Bread, ItemType::CannedFood,
+                    ItemType::Water, ItemType::Medkit, ItemType::Cloth,
+                    ItemType::Plank, ItemType::MetalParts, ItemType::Alcohol,
+                    ItemType::Torch};
+            for (ItemType t : fill) inv_.add(t); // one per slot, all full
+            int freeSlots = 0;
+            for (const ItemStack& st : inv_.slots)
+                if (st.count == 0) ++freeSlots;
+            check(freeSlots == 0, "hotbar filled to 0 free slots");
+            const Recipe& band = recipeAt(0);
+            const int c0 = have(inv_, ItemType::Cloth);
+            const int a0 = have(inv_, ItemType::Alcohol);
+            const bool made = craftRecipe(inv_, band);
+            check(!made && have(inv_, ItemType::Cloth) == c0 &&
+                      have(inv_, ItemType::Alcohol) == a0 &&
+                      have(inv_, ItemType::Bandage) == 0,
+                  "full hotbar: refused, inputs untouched (no half-craft)");
+        }
+
+        // (d) the single-input (count 0 sentinel) recipe and the WEAPON
+        //     output rule: crafting a SECOND bat yields a second COUNT-1
+        //     stack, never count 2 on one slot (durability instance rule).
+        {
+            inv_ = Inventory{};
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Plank);
+            const Recipe& batR = recipeAt(3);
+            check(itemDef(batR.out).category == ItemCategory::Weapon &&
+                      batR.in[1].count == 0,
+                  "recipe 3 is 木棍 = 木板×2 (single input, sentinel 0)");
+            check(craftRecipe(inv_, batR), "bat crafts from 2 planks");
+            check(have(inv_, ItemType::Plank) == 0,
+                  "bat recipe consumed exactly its planks");
+            int batSlots = 0, batMax = 0;
+            for (const ItemStack& st : inv_.slots)
+                if (st.type == ItemType::Bat && st.count > 0) {
+                    ++batSlots;
+                    batMax = std::max(batMax, st.count);
+                    if (st.durability != itemDef(ItemType::Bat).durability)
+                        batMax = -1; // craft must grant full life
+                }
+            check(batSlots == 1 && batMax == 1,
+                  "crafted weapon: one slot, count 1, full durability");
+            // craft a SECOND bat into the same inventory
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Plank);
+            check(craftRecipe(inv_, batR), "second bat crafts too");
+            batSlots = 0;
+            int counts = 0;
+            for (const ItemStack& st : inv_.slots)
+                if (st.type == ItemType::Bat && st.count > 0) {
+                    ++batSlots;
+                    counts += st.count;
+                }
+            check(batSlots == 2 && counts == 2,
+                  "weapon output never merges: 2 slots, never count 2");
+        }
+
+        // (e) result items behave as their categories say through E:
+        //     bandage HEALS (Consumable with heal), torch is refused
+        //     (Material — placeholder effect per spec).
+        {
+            inv_ = Inventory{};
+            inv_.add(ItemType::Bandage);
+            inv_.selected = 0;
+            survival_.health = 3.f;
+            const bool used = useSelected(inv_, survival_);
+            check(used && survival_.health ==
+                      std::min(MC_HP_MAX, 3.f + itemDef(ItemType::Bandage).heal),
+                  "bandage usable with E: heals its ItemDef heal (6)");
+            inv_ = Inventory{};
+            inv_.add(ItemType::Torch);
+            inv_.selected = 0;
+            survival_.hunger.level = 5.f;
+            const bool tUsed = useSelected(inv_, survival_);
+            check(!tUsed && inv_.slots[0].count == 1,
+                  "torch refused by E (Material placeholder, count intact)");
+        }
+
+        // (f) SAVE v6: a crafted result in the slot round-trips.
+        inv_ = Inventory{};
+        inv_.add(ItemType::Bandage);
+        inv_.add(ItemType::Torch);
+        if (!writeNewSlot())
+            check(false, "v6 slot written");
+        inv_ = Inventory{};
+        const bool loaded6 = loadRun();
+        check(loaded6, "v6 slot loads");
+        if (loaded6)
+            check(have(inv_, ItemType::Bandage) == 1 &&
+                      have(inv_, ItemType::Torch) == 1,
+                  "crafted results round-trip through the slot lines");
+        clearAllSaves();
+    }
+
+    // ── 9. Craft modal wiring — the REAL Game paths, driven directly ─────
+    // (no window loop needed: these are the same methods C/Enter/Esc call.)
+    {
+        using K = sf::Keyboard::Key;
+        inv_ = Inventory{};
+        for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth);
+        inv_.add(ItemType::Alcohol);
+        inv_.selected = 4; // somewhere the focus trap must PRESERVE
+        state_ = GameState::Game;
+
+        openCraftModal();
+        check(uiMode_ == UiModal::Craft && state_ == GameState::Pause,
+              "C opens the panel and freezes the world (Pause) behind it");
+
+        // Focus trap: a hotbar key inside the modal must NOT move selection.
+        handleModalKey(K::Num5);
+        handleModalKey(K::Num1);
+        check(inv_.selected == 4, "hotbar keys swallowed while Craft is up");
+
+        // Enter crafts the visible-row-0 recipe (bandage), and an empty
+        // result list auto-closes back to the field.
+        handleModalKey(K::Enter);
+        check(have(inv_, ItemType::Bandage) == 1 &&
+                  have(inv_, ItemType::Cloth) == 0,
+              "Enter crafts the highlighted row (inputs spent, bandage out)");
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "empty craftable list auto-closes back to Game");
+
+        // Esc path: reopen with nothing craftable, leave via Esc only.
+        inv_ = Inventory{};
+        openCraftModal();
+        check(uiMode_ == UiModal::Craft, "panel reopens even when empty");
+        handleModalKey(K::Enter); // nothing to craft: Fail, stays up
+        check(uiMode_ == UiModal::Craft,
+              "Enter on an empty list plays Fail and keeps the panel");
+        handleModalKey(K::Escape);
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "Esc returns to the live Game state");
+        audio_.setMuted(false); // leave the device as the tests found it
+    }
+
     if (fails == 0)
         std::printf("[items] PASS (determinism, flavour placement, Safe rule, "
-                    "spawn kit, E-gate, v4 round-trip, weapons: no-merge/"
-                    "durability/equip/v5)\n");
+                    "spawn kit, E-gate, weapons, craft+modal: consume/"
+                    "produce/atomic-refuse/wiring/v6)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
     window_.close();

@@ -197,6 +197,12 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             // One swing per press (KeyPressed never auto-repeats here);
             // the cooldown gate lives in updateGame so this stays a flag.
             attackNow_ = true;
+        } else if (key == K::C) {
+            // Step D: the craft panel. state flips to Pause inside, so this
+            // is the freeze point — same as opening the save browser from
+            // the pause list, just one keystroke closer to the action.
+            openCraftModal();
+            audio_.play(Sfx::MenuMove);
         } else if (key == K::E) {
             if (pickupIdx_ >= 0) {
                 // Standing on loot: the polled pickup in updateGame owns E

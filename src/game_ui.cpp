@@ -157,6 +157,60 @@ void Game::openBrowser() {
               << (uiFromPause_ ? "pause" : "menu") << std::endl;
 }
 
+// ── Craft panel lifecycle (step D) ─────────────────────────────────────────
+// Opens ONLY from the live run (state → Pause freezes the world behind the
+// panel — same pattern as the browser over the pause list, so a zombie can't
+// bite you while you're reading a recipe). Esc returns to Game; closing via
+// craftSelected's own success keeps the panel OPEN (batch crafting is a
+// single visit — you craft, the list re-filters, you craft again) and only
+// Esc/empty selection ever returns to the field.
+void Game::openCraftModal() {
+    if (uiMode_ != UiModal::None)
+        return; // focus trap: one modal at a time
+    state_   = GameState::Pause;
+    uiMode_  = UiModal::Craft;
+    craftSel_ = 0; // first craftable row
+}
+
+void Game::closeCraftModal() {
+    audio_.play(Sfx::MenuMove);
+    uiMode_  = UiModal::None;
+    state_   = GameState::Game; // back to the field, exactly where we froze
+}
+
+void Game::craftSelected(int nth) {
+    const int idx = recipeVisibleNth(inv_, nth);
+    if (idx < 0)
+        return; // stale row (materials spent) — panel re-filters next frame
+    const Recipe& r = recipeAt(idx);
+    if (craftRecipe(inv_, r)) {
+        audio_.play(Sfx::Confirm);
+        const ItemDef& od = itemDef(r.out);
+        const char* nm = lang_ == Lang::ZH ? od.nameZh : od.nameEn;
+        toast_ = (lang_ == Lang::ZH
+                      ? std::string("已制作 ") + nm
+                      : std::string("Crafted ") + nm);
+        toastTimer_ = CRAFT_TOAST_SEC;
+        // STAY open: craftSel_ clamps against the re-filtered list in the
+        // key handler, so a re-craft of the same row (now missing) steps to
+        // the next one instead of dead-air. The panel is the batch's unit.
+        const int avail = recipeVisibleCount(inv_);
+        if (craftSel_ >= avail)
+            craftSel_ = avail > 0 ? avail - 1 : 0;
+        if (avail == 0)
+            closeCraftModal(); // nothing left to make — the point is reached
+        return;
+    }
+    // Both failure reasons get their OWN bilingual line (spec: never a
+    // silent refusal). canCraftRecipe re-reads the inventory AFTER the
+    // failed attempt — inputs are untouched by design, so this is faithful.
+    audio_.play(Sfx::Fail);
+    const bool full = canCraftRecipe(inv_, r); // materials OK ⇒ the bar is full
+    toast_ = full ? (lang_ == Lang::ZH ? "背包已满" : "Inventory full")
+                  : (lang_ == Lang::ZH ? "材料不足" : "Need more materials");
+    toastTimer_ = 1.4f;
+}
+
 void Game::closeBrowser() {
     uiMode_ = UiModal::None;
     browser_.clear();
@@ -177,6 +231,12 @@ int Game::modalHover() const {
     if (uiMode_ == UiModal::Browser) {
         const int r = browserRowAt(p.x, p.y);
         if (r < 0 || r >= static_cast<int>(browser_.size()))
+            return -1;
+        return r;
+    }
+    if (uiMode_ == UiModal::Craft) {
+        const int r = craftRowAt(p.x, p.y);
+        if (r < 0 || r >= recipeVisibleCount(inv_))
             return -1;
         return r;
     }
@@ -231,6 +291,38 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return;
     }
 
+    // ── Craft panel: focus-trapped like every modal. Cursor arithmetic runs
+    //    over the VISIBLE (craftable) rows and clamps BEFORE use — crafting
+    //    re-filters the list under you, so a stale craftSel_ can't index a
+    //    row that vanished. ──
+    if (uiMode_ == UiModal::Craft) {
+        if (key == K::Escape) {
+            closeCraftModal();
+            return;
+        }
+        const int n = recipeVisibleCount(inv_);
+        if (n == 0) {
+            // Nothing craftable: keep the panel (its empty-state line is the
+            // feedback) and let only Esc leave.
+            if (key == K::Enter || key == K::Space)
+                audio_.play(Sfx::Fail);
+            return;
+        }
+        if (craftSel_ >= n)
+            craftSel_ = n - 1; // recipe vanished since the last craft
+        if (key == K::Up || key == K::W || key == K::Left || key == K::A) {
+            craftSel_ = (craftSel_ + n - 1) % n;
+            audio_.play(Sfx::MenuMove);
+        } else if (key == K::Down || key == K::S || key == K::Right ||
+                   key == K::D) {
+            craftSel_ = (craftSel_ + 1) % n;
+            audio_.play(Sfx::MenuMove);
+        } else if (key == K::Enter || key == K::Space) {
+            craftSelected(craftSel_);
+        }
+        return;
+    }
+
     if (uiMode_ == UiModal::Browser) {
         const int n = static_cast<int>(browser_.size());
         if (key == K::Escape) {
@@ -275,6 +367,20 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
     if (uiMode_ == UiModal::None || button != sf::Mouse::Button::Left)
         return; // plain gameplay clicks are untouched
     const sf::Vector2f p = window_.mapPixelToCoords(pos, baseView_);
+    if (uiMode_ == UiModal::Craft) {
+        // Mouse = keyboard: a click SELECTS the row; clicking the SELECTED
+        // row crafts it — so the panel is fully operable without arrow keys.
+        const int r = craftRowAt(p.x, p.y);
+        if (r < 0 || r >= recipeVisibleCount(inv_))
+            return; // outside the list / not craftable → no-op
+        if (r == craftSel_)
+            craftSelected(r);
+        else {
+            craftSel_ = r;
+            audio_.play(Sfx::MenuMove);
+        }
+        return;
+    }
     if (uiMode_ == UiModal::Confirm) {
         const int b = confirmButtonAt(p.x, p.y);
         if (b < 0)

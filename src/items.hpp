@@ -23,6 +23,8 @@ enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      Cloth, Plank, MetalParts, Alcohol,
                      // ── step C: melee weapons (append-only) ──
                      Bat, IronPipe, Knife,
+                     // ── step D: crafted results (append-only) ──
+                     Bandage, Torch,
                      Count };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables
@@ -114,6 +116,29 @@ void generateGroundItems(std::vector<GroundItem>& out);
 // no upstream code changed. Returns false if nothing was consumed (empty
 // slot, non-consumable, or already full).
 bool useSelected(Inventory& inv, Survival& s);
+
+// ── Crafting (step D) ─────────────────────────────────────────────────────
+// FIXED recipe table — no free placement: each recipe lists its inputs
+// (type, count)×2 — a count of 0 marks "no second ingredient" — and its
+// single output (type, count). The table lives in items.cpp beside the item
+// defs; this is only the query surface the panel and the tests consume.
+struct RecipeInput { ItemType type; int count; };
+struct Recipe { RecipeInput in[2]; ItemType out; int outCount; };
+
+int recipeCount();                    // number of recipes (kRecipes in .cpp)
+const Recipe& recipeAt(int idx);      // idx in [0, recipeCount())
+bool canCraftRecipe(const Inventory& inv, const Recipe& r); // enough materials?
+// Consume r's inputs from the hotbar and add the output. Returns false and
+// changes NOTHING when the materials aren't there (re-checked, so a stale
+// panel selection can never half-craft) or the hotbar can't fit the result
+// (the free-slot scan runs BEFORE any consumption → inputs never burn).
+bool craftRecipe(Inventory& inv, const Recipe& r);
+
+// "Enough materials" VIEWS the craft panel draws and navigates BY — the
+// single source for draw order, keyboard selection and click→row mapping,
+// so a highlight can never point at a different recipe than Enter crafts.
+int recipeVisibleCount(const Inventory& inv);
+int recipeVisibleNth(const Inventory& inv, int nth); // -1 past the end
 
 // Axis-aligned overlap of the player box and a ground item's box.
 bool pickupOverlap(float px, float py, float halfW, float drawH,

@@ -271,6 +271,22 @@ constexpr float CF_BTN_Y   = 410.f; // absolute y (panel spans 260..540)
 constexpr float CF_BTN_0X  = 238.f; // 确认 / Confirm  (left)
 constexpr float CF_BTN_1X  = 412.f; // 取消 / Cancel   (right)
 
+// ── Crafting panel geometry (step D; 800×800 logical view) ────────────────
+// Same contract as the browser's: drawn AND hit-tested from THIS one set of
+// numbers (drawCraftPanel + craftRowAt), so picture and mouse can't drift.
+// Opens from a LIVE run (state flips to Pause → the world freezes behind
+// it, exactly like the save browser over the pause list).
+constexpr float CL_W        = 560.f, CL_H = 420.f;
+constexpr float CL_X        = 120.f, CL_Y = 230.f; // panel 120..680 × 230..650
+constexpr float CL_ROW_Y0   = 310.f; // first recipe row, top (title block above)
+constexpr float CL_ROW_H    = 52.f;  // row pitch (46 box + 6 gap)
+constexpr float CL_ROW_BOX  = 46.f;
+constexpr float CL_ROW_X    = 140.f; // rows inset 20 px from the panel edge
+constexpr float CL_ROW_W    = 520.f;
+constexpr int   CL_ROWS      = 6;    // visible rows (the panel only LISTS craftable recipes; MORE crafts ⇒ a hint line instead of a scrollbar)
+constexpr float CL_HINT_Y   = 610.f; // footer hint line (inside the panel)
+constexpr float CRAFT_TOAST_SEC = 1.6f; // 已制作 / Crafted toast lifetime
+
 // ── Shared enums ───────────────────────────────────────────────────
 // Dir's numeric order MUST match PlayerSprites::kDirNames:
 // Down→"forward", Up→"backward", Left→"left", Right→"right".

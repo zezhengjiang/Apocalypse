@@ -566,8 +566,10 @@ void Game::renderGameAndPause(float dt) {
                            255.f * fadeIn * fadeOut);
     }
 
-    // Pause overlay on top of the (frozen) game frame
-    if (state_ == GameState::Pause)
+    // Pause overlay on top of the (frozen) game frame — suppressed while the
+    // craft panel is up (it owns its own dim and chrome; the pause LIST is
+    // not what you opened, so its rows must not compete with the recipes).
+    if (state_ == GameState::Pause && uiMode_ != UiModal::Craft)
         drawPauseOverlay(window_, uiFont_, uiFontOk_, lang_, pauseSel_,
                          anySaves());
 
@@ -581,6 +583,11 @@ void Game::renderGameAndPause(float dt) {
     } else if (uiMode_ == UiModal::Confirm) {
         drawConfirmDialog(window_, uiFont_, uiFontOk_, lang_, confirmSel_,
                           modalHover());
+    } else if (uiMode_ == UiModal::Craft) {
+        drawCraftPanel(window_, uiFont_, uiFontOk_, lang_, inv_, craftSel_,
+                       modalHover());
+        if (toastTimer_ > 0.f) // crafted / full / missing says so ON the panel
+            drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     }
 
     // Death overlay drawn last (after the banner, so both could coexist —

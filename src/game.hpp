@@ -149,6 +149,12 @@ private:
     // once per open — the draw path is pure.
     void openBrowser();  // build the row views (texts + thumbnails) + log
     void closeBrowser(); // drop them: frees all thumbnail textures
+    // Craft panel (step D): opens from the LIVE run (state → Pause freezes
+    // the world behind it), Esc closes and returns to Game — the panel is
+    // transient UI, never a GameState of its own.
+    void openCraftModal();
+    void closeCraftModal();
+    void craftSelected(int visibleRow); // Enter/click: craft or say why not
     void handleModalKey(sf::Keyboard::Key key);
     void onModalClick(sf::Mouse::Button button, sf::Vector2i pos);
     void activateConfirm(); // 确认 → title (no save, by design)
@@ -158,10 +164,11 @@ private:
     sf::Vector2f logicalMouse() const; // cursor → 800×800 view space
     void drawAutosaveBadge(); // bottom-left ring, both shader paths
 
-    UiModal uiMode_   = UiModal::None; // None | Browser | Confirm
+    UiModal uiMode_   = UiModal::None; // None | Browser | Confirm | Craft
     bool    uiFromPause_ = false;      // browser opened from Pause?
     int     browserSel_  = 0;          // keyboard selection into browser_
     int     confirmSel_  = 0;          // 0 = 确认, 1 = 取消
+    int     craftSel_    = 0;          // craft panel: VISIBLE-row cursor
     std::vector<BrowserSlot> browser_; // built on open, freed on close
     float   badgeTimer_ = 0.f;         // seconds left of the autosave badge
 
