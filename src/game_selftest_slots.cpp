@@ -234,8 +234,14 @@ int Game::slotsSelfTest() {
                 const bool dropClock = toVersion < 2 &&
                     (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);
                 const bool dropGround = toVersion < 4; // no materials before v4
+                const bool dropDur = toVersion < 5;    // `dur` is a v5 field
                 if (dropWarn || dropClock)
                     continue; // the lines this version predates
+                if (dropDur && l.rfind("slot ", 0) == 0) {
+                    const auto sp = l.rfind(' ');      // dur is always LAST
+                    out += l.substr(0, sp) + '\n';      // → 3-field v4 line
+                    continue;
+                }
                 if (dropGround) {
                     // A real v1–3 file's ground list holds ONLY legacy types —
                     // material drops didn't exist yet, and the v≤3 value gate
@@ -317,6 +323,49 @@ int Game::slotsSelfTest() {
                   "v3 slot naming a v4-only item type (Alcohol=7) rejected");
         }
 
+        // v4 → current: parses with 3-FIELD slot lines (dur defaults 0 —
+        // a v4 value gate (≤7) makes a weapon slot impossible there, so 0
+        // is the only honest default) and its warn latch survives.
+        const std::filesystem::path v4Path = upgDir / "old_v4.apoc";
+        {
+            std::ofstream o(v4Path, std::ios::binary | std::ios::trunc);
+            o << strip(4);
+        }
+        SaveState v4s;
+        check(saveRead(v4Path, v4s), "v4 file parses under the current SAVE_VERSION");
+        bool v4DurClean = v4s.nightWarned;
+        for (const ItemStack& st : v4s.inv.slots)
+            if (st.count > 0 && st.durability != 0) v4DurClean = false;
+        check(v4DurClean, "v4→current: warn latch kept, every slot dur == 0");
+
+        // …BUT the same v4 payload naming a WEAPON (Bat = 8) must be
+        // REFUSED: v4 predates weapons, and mapping Bat onto Bread would
+        // silently hand the player a free food stack.
+        {
+            std::istringstream is(strip(4));
+            std::string rewritten, l2;
+            while (std::getline(is, l2)) {
+                if (l2.rfind("slot 0 ", 0) == 0) {
+                    std::istringstream ls(l2);
+                    std::string kw;
+                    int a0 = 0, c0 = 0;
+                    ls >> kw >> a0 >> c0;      // drop the 4th (dur) too
+                    rewritten += "slot " + std::to_string(a0) + " 8 " +
+                                 std::to_string(c0) + "\n"; // 8 = Bat
+                } else {
+                    rewritten += l2 + '\n';
+                }
+            }
+            const std::filesystem::path bad4 = upgDir / "v4_with_weapon.apoc";
+            {
+                std::ofstream o(bad4, std::ios::binary | std::ios::trunc);
+                o << rewritten;
+            }
+            SaveState badw;
+            check(!saveRead(bad4, badw),
+                  "v4 slot naming a step-C weapon (Bat=8) rejected");
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -338,7 +387,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v3/v2/v1 upgrades + item-type value gate, "
+                    "v4…v1 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

@@ -186,10 +186,22 @@ void Game::updateCombat(float dt) {
     updateAttackFx(dt); // ages last swing's arc/burst/sparks; BEFORE the
                         // block below so a freshly spawned effect keeps its
                         // full life on the frame it is born
+    // ── Step C — equipped weapon = the SELECTED hotbar slot when it holds a
+    //    Weapon (the spec's "no separate equip UI: selecting it IS equipping
+    //    it"); anything else swings empty-handed at the PLAYER_ATTACK_* 7 /
+    //    110 px / 0.6 s defaults. Stats are read ONCE here so the cooldown,
+    //    reach and damage can never disagree about which weapon is in hand.
+    const ItemStack& hand =
+        (inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS)
+            ? inv_.slots[inv_.selected] : ItemStack{}; // empty-slot sentinel
+    const bool armed = hand.count > 0 &&
+        itemDef(hand.type).category == ItemCategory::Weapon;
+    const ItemDef& wd = armed ? itemDef(hand.type)
+                              : itemDef(ItemType::Bread); // unused when !armed
     if (attackNow_) {
         attackNow_ = false;
         if (attackCd_ <= 0.f) {
-            attackCd_    = PLAYER_ATTACK_CD;
+            attackCd_    = armed ? wd.cooldown  : PLAYER_ATTACK_CD;
             attackFlash_ = PLAYER_ATTACK_FLASH;
             audio_.play(Sfx::Swing); // the swing always whooshes …
             // … and connects only if at least one enemy took the hit.
@@ -201,8 +213,12 @@ void Game::updateCombat(float dt) {
             for (std::size_t i = 0; i < enemies_.size(); ++i)
                 fxFlashBefore_[i] = enemies_[i].hitFlash > 0.f ? 1u : 0u;
             spawnSlash(); // the arc belongs to the swing, hit or miss
-            if (playerAttack(enemies_, groundItems_, player_.x, player_.y,
-                             player_.dir, sprites_.drawHeight()) > 0) {
+            const int hits =
+                playerAttack(enemies_, groundItems_, player_.x, player_.y,
+                             player_.dir, sprites_.drawHeight(),
+                             armed ? wd.damage : PLAYER_ATTACK_DMG,
+                             armed ? wd.range   : ATTACK_RANGE);
+            if (hits > 0) {
                 // One burst per struck zombie (bigger on a kill), at the
                 // zombie's own centre — the connect is shown WHERE it landed.
                 bool killed = false;
@@ -217,6 +233,15 @@ void Game::updateCombat(float dt) {
                 // Killing blows get their own crunch; a plain connect keeps
                 // the existing hit. Either way SOMETHING plays on a hit.
                 audio_.play(killed ? Sfx::Kill : Sfx::Hit);
+                // ── Step C durability: only CONNECTED swings pay (a whiff
+                //    costs nothing), one point per enemy struck — and a
+                //    break frees the slot this frame and says so. Materials/
+                //    consumables in hand never reach here (armed gate). ──
+                if (armed && inv_.consumeDurability(inv_.selected, hits)) {
+                    audio_.play(Sfx::Fail);
+                    toast_ = lang_ == Lang::ZH ? "武器已损坏" : "Weapon broke!";
+                    toastTimer_ = 1.6f;
+                }
             }
         }
     }

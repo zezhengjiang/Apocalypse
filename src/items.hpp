@@ -21,6 +21,8 @@
 enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      // ── step B: crafting materials (append-only) ──
                      Cloth, Plank, MetalParts, Alcohol,
+                     // ── step C: melee weapons (append-only) ──
+                     Bat, IronPipe, Knife,
                      Count };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables
@@ -41,8 +43,10 @@ struct ItemDef {
     float heal;             // HP restored (Consumable)
     // ── Weapon stats (0 / not used for Consumable & Material) ──
     // damage per hit, melee range (px), swing cooldown (s), durability
-    // hits until the item breaks. All balance tuning lives in config.hpp's
-    // WEAPON_* defaults; per-weapon values live in the table in items.cpp.
+    // hits until the item breaks. Per-weapon balance lives HERE in the
+    // kItemDefs table (items.cpp), beside the consumable effects — the same
+    // data-driven spot; config.hpp only holds the SHARED knobs
+    // (WEAPON_DURABILITY_PER_HIT, and the empty-hand PLAYER_ATTACK_*).
     float damage;
     float range;
     float cooldown;
@@ -77,7 +81,17 @@ struct Inventory {
     // Stack into an existing partial pile of the same type, else the first
     // free slot. Returns false when the inventory can't take it (full) —
     // the caller must then leave the item on the ground.
+    // Step C: WEAPONS NEVER MERGE (one weapon = one slot = one instance,
+    // because durability lives on the stack) and enter at full durability.
     bool add(ItemType t);
+
+    // Step C: spend weapon durability after a connected swing.
+    // `hits` = enemies the swing struck (each pays
+    // WEAPON_DURABILITY_PER_HIT — the spec's "每次命中 -1"; a miss costs
+    // nothing). Returns true when the weapon BROKE (stack emptied); a
+    // non-weapon or empty slot is a no-op returning false — never touches
+    // consumables or materials.
+    bool consumeDurability(int slot, int hits);
 };
 
 struct GroundItem {

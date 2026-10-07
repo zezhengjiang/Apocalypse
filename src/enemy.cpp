@@ -282,11 +282,12 @@ float updateEnemies(std::vector<Enemy>& enemies,
 
 int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
                  float playerX, float playerY, Dir facing,
-                 float drawH) {
+                 float drawH,
+                 float dmg, float range) {
     const float pcx = playerX;
     const float pcy = playerY + drawH * 0.5f;
     const sf::Vector2f f = faceVec(facing);
-    const float range2 = ATTACK_RANGE * ATTACK_RANGE;
+    const float range2 = range * range;
     int hits = 0;
 
     for (Enemy& e : enemies) {
@@ -310,7 +311,7 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
         if (isWallAt((pcx + e.x) * 0.5f, (pcy + e.y + drawH * 0.5f) * 0.5f))
             continue;                                  // no hitting through walls
 
-        e.hp -= PLAYER_ATTACK_DMG;
+        e.hp -= dmg;
         e.hitFlash = ENEMY_HIT_FLASH;
         ++hits;
         if (e.hp <= 0.f) {

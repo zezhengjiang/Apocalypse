@@ -40,7 +40,33 @@ constexpr ItemDef kItemDefs[] = {
     {"木板",  "Plank",       ItemCategory::Material,    sf::Color(166, 124,  70), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
     {"金属零件","Metal Parts",ItemCategory::Material,    sf::Color(146, 152, 162), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
     {"酒精",  "Alcohol",     ItemCategory::Material,    sf::Color(214, 216, 232), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,  0.f,  0.f,   0},
+    // ── step C weapons — crafted only (never drop), stack cap 1 ───────────
+    // Empty hand = PLAYER_ATTACK_* (7 dmg / 110 px / 0.6 s / ∞) — every row
+    // below must feel like an UPGRADE over it or crafting is pointless, and
+    // none may exceed the night-sprint escape margin (its effective dps
+    // stays well under a zombie's bite at equal hp). TUNABLE (hand feel):
+    //   Bat     — the "why not" upgrade: +1 dmg over fists, same reach and
+    //             cadence, LONG uses (40): the safe first craft.
+    //   IronPipe— the workhorse: +3 dmg, +10 px reach (hits before it can
+    //             be hit), slower swing, LONGEST durability (70).
+    //   Knife   — the fast one: highest dps (13 @ 0.45 s) but SHORT reach
+    //             (95, shorter than fists' 110 — you must get close) and
+    //             middling durability (55): a duelist's tool, not a crutch.
+    {"木棍",  "Bat",         ItemCategory::Weapon,      sf::Color(150, 112,  64), 0.f,   0.f,   0.f, 0.f,  0.f,  8.f,  110.f, 0.60f, 40},
+    {"铁管",  "Iron Pipe",   ItemCategory::Weapon,      sf::Color(130, 136, 146), 0.f,   0.f,   0.f, 0.f,  0.f, 10.f,  120.f, 0.65f, 70},
+    {"小刀",  "Knife",       ItemCategory::Weapon,      sf::Color(176, 182, 192), 0.f,   0.f,   0.f, 0.f,  0.f, 13.f,   95.f, 0.45f, 55},
 };
+static_assert(kItemDefs[static_cast<int>(ItemType::Bat)].damage >
+                  PLAYER_ATTACK_DMG,
+              "Bat must beat the empty hand (7) or the craft is a trap");
+static_assert(kItemDefs[static_cast<int>(ItemType::IronPipe)].range >
+                  ATTACK_RANGE,
+              "Iron Pipe must out-reach the empty hand (110) or nobody will reach it");
+static_assert(kItemDefs[static_cast<int>(ItemType::Knife)].damage /
+                      kItemDefs[static_cast<int>(ItemType::Knife)].cooldown >
+                  kItemDefs[static_cast<int>(ItemType::Bat)].damage /
+                      kItemDefs[static_cast<int>(ItemType::Bat)].cooldown,
+              "Knife must own the dps slot (its whole identity)");
 static_assert(sizeof(kItemDefs) / sizeof(*kItemDefs) ==
                   static_cast<std::size_t>(ItemType::Count),
               "kItemDefs must cover every ItemType, in enum order");
@@ -64,7 +90,19 @@ const ItemDef& itemDef(ItemType t) {
 }
 
 bool Inventory::add(ItemType t) {
-    // 1) merge into an existing partial stack of the same type
+    const ItemDef& d = itemDef(t);
+    if (d.category == ItemCategory::Weapon) {
+        // Step C: weapons never merge — durability lives on the instance, so
+        // a second Bat is a SECOND slot at full durability, never +1 on the
+        // first (stack cap for weapons is 1, by construction here).
+        for (auto& s : slots)
+            if (s.count == 0) {
+                s = {t, 1, d.durability}; // full life on pickup/craft
+                return true;
+            }
+        return false; // no free slot (hotbar full)
+    }
+    // 1) merge into an existing partial pile of the same type
     for (auto& s : slots)
         if (s.count > 0 && s.type == t && s.count < STACK_MAX) {
             ++s.count;
@@ -73,10 +111,26 @@ bool Inventory::add(ItemType t) {
     // 2) otherwise the first empty slot
     for (auto& s : slots)
         if (s.count == 0) {
-            s = {t, 1};
+            s = {t, 1, d.durability}; // 0 for consumables/materials
             return true;
         }
     return false;
+}
+
+bool Inventory::consumeDurability(int slot, int hits) {
+    if (slot < 0 || slot >= HOTBAR_SLOTS)
+        return false;
+    ItemStack& st = slots[slot];
+    if (st.count <= 0)
+        return false;
+    if (itemDef(st.type).category != ItemCategory::Weapon || hits <= 0)
+        return false; // materials/consumables and whiffed swings: no-op
+    st.durability -= hits * WEAPON_DURABILITY_PER_HIT;
+    if (st.durability > 0)
+        return false; // still usable
+    st = ItemStack{}; // broke: the stack is GONE (count 0) — caller shows
+                      // the toast + the hotbar slot frees up this frame
+    return true;
 }
 
 bool useSelected(Inventory& inv, Survival& s) {

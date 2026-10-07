@@ -176,6 +176,13 @@ constexpr float ATTACK_RANGE         = 110.f; // px, facing half-plane only
 // distance, so a zombie pressed against you keeps biting every
 // ENEMY_ATTACK_CD (contact combat must not become harmless).
 constexpr float ENEMY_PLAYER_MAX_OVERLAP = 21.6f;
+// Weapon durability (step C): hits a weapon LOSES per enemy it lands on —
+// every swing that connects pays WEAPON_DURABILITY_PER_HIT × (enemies hit),
+// so a crowd chews a blade faster than a duel (the spec's "每次命中 -1").
+// 0 would make weapons unbreakable; keep it an int so the stack's remaining
+// hits stay a whole number of "uses". Per-weapon starting values live in
+// the kItemDefs table (items.cpp), beside the consumable effects.
+constexpr int   WEAPON_DURABILITY_PER_HIT = 1;
 // Point-blank melee: within ~39% of the body height centre-to-centre, the
 // two same-sized boxes coincide by ≥60% — the zombie IS inside your body,
 // so the facing half-plane is skipped (its dot product reads ~0 ≤ 0 and

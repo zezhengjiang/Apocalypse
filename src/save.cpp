@@ -51,9 +51,10 @@ bool inRange(int v, int lo, int hi) { return v >= lo && v <= hi; }
 // not Count-1, so when Count grows again the OLD branch still returns the
 // number that version's readers could actually handle.
 int maxTypeFor(int version) {
-    if (version <= 3) return static_cast<int>(ItemType::Medkit); // legacy consumables
-    if (version <= 4) return static_cast<int>(ItemType::Alcohol); // step B materials
-    return static_cast<int>(ItemType::Count) - 1; // steps C/D append here
+    if (version <= 3) return static_cast<int>(ItemType::Medkit);  // legacy consumables
+    if (version <= 4) return static_cast<int>(ItemType::Alcohol);  // step B materials
+    if (version <= 5) return static_cast<int>(ItemType::Knife);    // step C weapons
+    return static_cast<int>(ItemType::Count) - 1; // steps D appends here
 }
 
 template <class... Fs>
@@ -103,10 +104,14 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
         << s.survival.safeTimer << '\n';
 
     out << "inv " << s.inv.selected << '\n';
+    // v5: slot gains durability (weapons' whole state; 0 for everything
+    // else, which the reader verifies — a non-zero dur on a non-weapon is
+    // corrupt, not tolerated).
     for (int i = 0; i < HOTBAR_SLOTS; ++i)
         out << "slot " << i << ' '
             << static_cast<int>(s.inv.slots[i].type) << ' '
-            << s.inv.slots[i].count << '\n';
+            << s.inv.slots[i].count << ' '
+            << s.inv.slots[i].durability << '\n';
 
     out << "combat " << s.attackCd << ' ' << s.attackFlash << ' '
         << s.hurtFlash << ' ' << s.pickupTimer << ' ' << s.toastTimer << ' '
@@ -241,15 +246,33 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
     if (!inRange(s.inv.selected, 0, HOTBAR_SLOTS - 1))
         return false;
 
-    // slot <i> <type> <count>  (×9, i = 0..8 in order)
+    // slot <i> <type> <count> [dur]  (×9, i = 0..8 in order)
+    // v5 adds `dur`; v≤4 files stop after count (dur defaults 0 — see the
+    // value gate: their type bound (≤7) predates weapons, so no v≤4 file
+    // can legally name one and 0 is the only honest default).
     for (int i = 0; i < HOTBAR_SLOTS; ++i) {
-        int idx = -1, type = 0, count = 0;
-        if (!next() || !parseLine(line, "slot", idx, type, count))
+        int idx = -1, type = 0, count = 0, dur = 0;
+        if (version >= 5) {
+            if (!next() || !parseLine(line, "slot", idx, type, count, dur))
+                return false;
+        } else if (!next() || !parseLine(line, "slot", idx, type, count)) {
             return false;
+        }
         if (idx != i || !inRange(type, 0, maxTypeFor(version)) ||
             !inRange(count, 0, STACK_MAX))
             return false;
-        s.inv.slots[i] = {static_cast<ItemType>(type), count};
+        const ItemDef& d = itemDef(static_cast<ItemType>(type));
+        if (d.category == ItemCategory::Weapon) {
+            // A weapon is a one-count stack with a live lifetime: 1..max.
+            // count==0 would be an empty slot (dur must be 0 too).
+            if (count > 0 && (count != 1 || !inRange(dur, 1, d.durability)))
+                return false;
+            if (count == 0 && dur != 0)
+                return false;
+        } else if (dur != 0) {
+            return false; // durability on a non-weapon = corruption
+        }
+        s.inv.slots[i] = {static_cast<ItemType>(type), count, dur};
     }
 
     // combat <attackCd> <attackFlash> <hurtFlash> <pickupTimer> <toastTimer>

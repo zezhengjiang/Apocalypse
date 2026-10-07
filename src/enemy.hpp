@@ -116,6 +116,12 @@ float updateEnemies(std::vector<Enemy>& enemies,
 // the boxes coincide so deeply that any facing counts as "in front".
 // Kills (hp ≤ 0) become corpses and may drop loot at their position
 // (deterministic per enemy id). Returns the number of enemies hit this swing.
+// Step C: `dmg`/`range` are the EQUIPPED weapon's stats (the hotbar slot the
+// cursor is on when it holds a Weapon) — they default to the empty-hand
+// PLAYER_ATTACK_DMG / ATTACK_RANGE, so every pre-weapon call site (the
+// collision harness above all) keeps the exact old behaviour without edits.
 int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
                  float playerX, float playerY, Dir facing,
-                 float drawH);
+                 float drawH,
+                 float dmg = PLAYER_ATTACK_DMG,
+                 float range = ATTACK_RANGE);

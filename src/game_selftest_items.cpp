@@ -141,9 +141,172 @@ int Game::itemsSelfTest() {
     }
     clearAllSaves();
 
+    // ── 7. Step C — weapons ──────────────────────────────────────────────
+    {
+        // (a) never merge: two Bats = two full-durability slots, count 1 each
+        const bool w1 = inv_.add(ItemType::Bat);
+        const bool w2 = inv_.add(ItemType::Bat);
+        int batSlots = 0, batMaxDur = 0;
+        bool batNoMerge = true;
+        for (const ItemStack& st : inv_.slots)
+            if (st.type == ItemType::Bat && st.count > 0) {
+                ++batSlots;
+                batMaxDur = std::max(batMaxDur, st.durability);
+                if (st.count != 1) batNoMerge = false;
+            }
+        check(w1 && w2 && batNoMerge && batSlots == 2,
+              "weapons never stack: two Bats = two count-1 slots");
+        check(batMaxDur == itemDef(ItemType::Bat).durability,
+              "pickup grants FULL durability from the ItemDef table");
+
+        // (b) durability: pay per connected hit; miss (hits=0) is free;
+        //     non-weapons ignore the call; exhaustion CLEARS the stack.
+        int batSlot = -1;
+        for (int i = 0; i < HOTBAR_SLOTS; ++i)
+            if (inv_.slots[i].type == ItemType::Bat && inv_.slots[i].count > 0) {
+                batSlot = i;
+                break;
+            }
+        check(batSlot >= 0, "the first Bat is locatable");
+        if (batSlot >= 0) {
+            const int full = inv_.slots[batSlot].durability;
+            check(!inv_.consumeDurability(batSlot, 0) &&
+                      inv_.slots[batSlot].durability == full,
+                  "a whiffed swing (hits=0) costs no durability");
+            check(!inv_.consumeDurability(batSlot, 1) &&
+                      inv_.slots[batSlot].durability == full - 1,
+                  "one connected hit = -1 durability");
+            const bool broke = inv_.consumeDurability(batSlot, full); // overkill
+            check(broke && inv_.slots[batSlot].count == 0,
+                  "durability exhausted → stack gone (count 0)");
+        }
+        // (c) E must refuse a weapon exactly like a material (no ammo for
+        //     SPACE's business): count and meters untouched.
+        const bool gotPipe = inv_.add(ItemType::IronPipe);
+        int pipeSlot = -1;
+        for (int i = 0; i < HOTBAR_SLOTS; ++i)
+            if (inv_.slots[i].type == ItemType::IronPipe && inv_.slots[i].count > 0) {
+                pipeSlot = i;
+                break;
+            }
+        check(gotPipe && pipeSlot >= 0, "an Iron Pipe enters the hotbar");
+        if (pipeSlot >= 0) {
+            inv_.selected = pipeSlot;
+            survival_.hunger.level = 10.f;
+            survival_.health = 5.f;
+            const int pb = inv_.slots[pipeSlot].durability;
+            const bool used = useSelected(inv_, survival_);
+            check(!used && inv_.slots[pipeSlot].durability == pb &&
+                      inv_.slots[pipeSlot].count == 1 &&
+                      survival_.hunger.level == 10.f,
+                  "E on a weapon: refused, dur AND count AND meters untouched");
+        }
+
+        // (d) Equip-through-updateCombat: the SELECTED weapon slot drives
+        //     cooldown, reach and damage; a forced swing at the range only
+        //     the pipe grants must CONNECT (and pay durability).
+        //     Build the scene by hand — no run() needed (updateAttackFx and
+        //     audio are all updateCombat touches beyond the swing itself).
+        if (pipeSlot >= 0) {
+            attackCd_ = 0.f;
+            attackNow_ = true;
+            player_.x = 400.f;
+            player_.y = 400.f;      // room (0,0), the collision-harness lane
+            player_.dir = Dir::Right;
+            // A zombie 115 px away: inside the PIPE's 120, OUTSIDE fists' 110.
+            enemies_.assign(1, Enemy{});
+            Enemy& tgt = enemies_[0];
+            tgt.id = 0xC0FFEEu;
+            tgt.x = 400.f + 115.f;
+            tgt.y = 400.f;          // same y → facing Right is a clean hit
+            tgt.hp = ENEMY_HP * 100.f; // survives: we're counting damage, not kills
+            tgt.alive = true;
+            const int durBefore = inv_.slots[pipeSlot].durability;
+            updateCombat(1.f / 60.f); // one frame: the forced swing runs
+            check(attackCd_ > 0.f && attackCd_ <= itemDef(ItemType::IronPipe).cooldown,
+                  "equipped pipe's cooldown applied (not the empty-hand 0.6)");
+            check(!enemies_.empty() && enemies_[0].hitFlash > 0.f,
+                  "pipe connected at 115 px (empty hand's 110 would miss)");
+            check(!enemies_.empty() && enemies_[0].hp == ENEMY_HP * 100.f - itemDef(ItemType::IronPipe).damage,
+                  "damage came from the ITEMDEF table (10), not the fist 7");
+            check(inv_.slots[pipeSlot].durability == durBefore - 1,
+                  "connected swing paid exactly 1 durability (hit -1)");
+            enemies_.clear();
+        }
+        // Control: the same reach with NOTHING equipped must miss — proves
+        // the reach test really reads the equipped slot, not the distance.
+        // Pick a genuinely EMPTY slot (5 of 9 used above, so one exists) —
+        // never a hardcoded index, or a future add() order would arm it.
+        {
+            int empty = -1;
+            for (int i = 0; i < HOTBAR_SLOTS; ++i)
+                if (inv_.slots[i].count == 0) { empty = i; break; }
+            check(empty >= 0, "an empty slot exists for the fist control");
+            if (empty < 0) { window_.close(); return 1; }
+            attackCd_ = 0.f;
+            attackNow_ = true;
+            inv_.selected = empty;
+            enemies_.assign(1, Enemy{});
+            Enemy& t2 = enemies_[0];
+            t2.id = 0xC0FFEEu;
+            t2.x = 400.f + 115.f;
+            t2.y = 400.f;
+            t2.hp = ENEMY_HP * 100.f;
+            t2.alive = true;
+            updateCombat(1.f / 60.f);
+            check(!enemies_.empty() && enemies_[0].hitFlash <= 0.f,
+                  "fist control: 115 px is OUT of the empty hand's 110");
+            enemies_.clear();
+        }
+
+        // (e) the three weapons differ from the fist exactly as the table says
+        for (ItemType w : {ItemType::Bat, ItemType::IronPipe, ItemType::Knife}) {
+            const ItemDef& d = itemDef(w);
+            check(d.category == ItemCategory::Weapon &&
+                      d.damage > 0.f && d.range > 0.f && d.cooldown > 0.f &&
+                      d.durability > 0,
+                  "weapon row is fully populated (dmg/range/cd/dur > 0)");
+        }
+        check(itemDef(ItemType::Knife).range < ATTACK_RANGE,
+              "Knife is the short one (reach < 110 by design)");
+        check(itemDef(ItemType::Knife).cooldown < PLAYER_ATTACK_CD,
+              "Knife is the fast one (cd < 0.6 by design)");
+
+        // (f) SAVE v5: the durability value round-trips (and stays with the
+        //     weapon — a resaved bat at 37/40 comes back at 37/40).
+        // Wear the SECOND bat (the first was broke in (b)) to a fixed value.
+        int wornSlot = -1;
+        for (int i = 0; i < HOTBAR_SLOTS; ++i)
+            if (inv_.slots[i].type == ItemType::Bat && inv_.slots[i].count == 1) {
+                inv_.slots[i].durability = 37; // deterministic worn state
+                wornSlot = i;
+                break;
+            }
+        check(wornSlot >= 0, "a live Bat exists to save");
+        const std::size_t gN2 = groundItems_.size();
+        if (!writeNewSlot())
+            check(false, "v5 slot written");
+        inv_ = Inventory{};
+        const bool loaded5 = loadRun();
+        check(loaded5, "v5 slot loads");
+        if (loaded5) {
+            int wornBack = -1;
+            for (const ItemStack& st : inv_.slots)
+                if (st.count == 1 &&
+                    itemDef(st.type).category == ItemCategory::Weapon)
+                    wornBack = st.durability;
+            check(wornBack == 37,
+                  "weapon durability 37 round-trips through the slot line");
+            check(wornBack >= 0, "the worn Bat survives the round-trip");
+            check(groundItems_.size() == gN2, "ground list intact beside it");
+        }
+        clearAllSaves();
+    }
+
     if (fails == 0)
         std::printf("[items] PASS (determinism, flavour placement, Safe rule, "
-                    "spawn kit, E-gate, v4 round-trip)\n");
+                    "spawn kit, E-gate, v4 round-trip, weapons: no-merge/"
+                    "durability/equip/v5)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
     window_.close();

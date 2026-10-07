@@ -771,6 +771,34 @@ void drawHotbar(sf::RenderWindow& window, const sf::Font& font,
                 window.draw(sq);
             }
 
+            // ── Step C durability strip: thin bar on the slot's bottom
+            //    inner edge, only for WEAPONS (everything else keeps dur 0
+            //    and draws nothing). Shape-only — works without the font —
+            //    green/amber/red at 50/25% so a glance reads "almost dead".
+            //    Weapons never stack (count 1), so the corner count above
+            //    can't collide with this bar.
+            if (itemDef(st.type).category == ItemCategory::Weapon) {
+                const float maxDur =
+                    static_cast<float>(std::max(1, itemDef(st.type).durability));
+                const float frac =
+                    std::clamp(static_cast<float>(st.durability) / maxDur, 0.f, 1.f);
+                constexpr float BAR_W_D = SIZE - 16.f;
+                constexpr float BAR_H_D = 4.f;
+                const float by = y0 + SIZE - 10.f;
+                sf::RectangleShape bgw({BAR_W_D, BAR_H_D});
+                bgw.setPosition({x + 8.f, by});
+                bgw.setFillColor(A(sf::Color(0, 0, 0, 160)));
+                window.draw(bgw);
+                if (frac > 0.f) {
+                    sf::RectangleShape bar({BAR_W_D * frac, BAR_H_D});
+                    bar.setPosition({x + 8.f, by});
+                    bar.setFillColor(A(frac > 0.50f ? sf::Color(110, 200, 110)
+                                      : frac > 0.25f ? sf::Color(240, 200, 80)
+                                                    : sf::Color(224, 64, 56)));
+                    window.draw(bar);
+                }
+            }
+
             if (fontOk && st.count > 1) {
                 char num[8];
                 std::snprintf(num, sizeof num, "%d", st.count);
