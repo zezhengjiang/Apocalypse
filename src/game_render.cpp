@@ -398,7 +398,20 @@ bool Game::ensureSceneRT() {
 
 void Game::renderGameAndPause(float dt) {
     window_.clear(sf::Color(20, 20, 30));
-    fxTime_ += dt;
+    // ── fxTime_ advances by a FIXED 1/60 per frame, not by wall-clock dt ──
+    // It feeds exactly two consumers, both pure decoration: the shader's
+    // grain phase (fract(uTime), postfx.frag §6) and the autosave badge's
+    // ring rotation (game_ui.cpp). With dt, fract(Σ wall-clock deltas)
+    // jittered with machine load, so two runs of the SAME input produced
+    // two different grain fields — shader-path screenshots were never
+    // reproducible (rule 1 violation: deterministic output per frame idx).
+    // Fixed-step keeps the grain animating (a full phase cycle every 60
+    // frames) and the badge spinning, while every frame index maps to ONE
+    // phase forever. Game logic never reads fxTime_ — timing fields
+    // (attackCd_, toastTimer_, day/night) all advance from updateGame's own
+    // dt, untouched here. Proof: 3 same-env APOC_UI=confirm captures give
+    // one hash on BOTH paths after this change (they differed before).
+    fxTime_ += 1.f / 60.f;
 
     // Perf: stage-split the render path (APOC_PERF prints these).
     const auto tick = std::chrono::steady_clock::now;
