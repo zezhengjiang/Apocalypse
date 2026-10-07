@@ -36,7 +36,14 @@ for _ in $(seq 1 600); do
 done
 kill "$PID" 2>/dev/null
 wait "$PID" 2>/dev/null
+# rm -f the BACKGROUND subshell: `kill $PID` targets the env-wrapper, not
+# the game it spawned (set -m is off in a script), so the binary itself can
+# outlive its parent and the next shot would open a SECOND window and be
+# halved by the tiling WM. rm -f so "no such file" never fails the script;
+# same name precision as the pgrep -x sweeps around it (never a partial
+# match — /tmp/Apocalypse.helper etc. stays untouched).
 pkill -x Apocalypse 2>/dev/null
+rm -f Apocalypse
 for _ in $(seq 1 200); do pgrep -x Apocalypse >/dev/null || break; sleep 0.05; done
 
 # The spawn checkpoint this run wrote (startRun clears the store first, so

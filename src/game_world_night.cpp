@@ -266,6 +266,25 @@ void Game::renderGameAndPause(float dt) {
     //    bars, hotbar, banner and menus stay un-dimmed — they're drawn
     //    after this. ──
     const float dark = darkness();
+    // Lantern pool radius, torch-aware (task 3e) — OUTSIDE the post/NO_SHADER
+    // branch on purpose (audit fix): the ease used to live inside `if (post)`,
+    // so a hot APOC_NO_SHADER=1 — validation's whole point, measured by
+    // DIFFING the two paths — froze lightROut_ at its last shader-path value
+    // and switching back eased in from that stale radius instead of the
+    // current target. Stepping every frame keeps the state a function of the
+    // target; the no-post path below simply never reads it (no pool by
+    // design), and a dead target only costs idle step-toward-target math.
+    // The TARGET comes from the pure helper (selected torch →
+    // LIGHT_RADIUS_TORCH_NIGHT, else LANTERN_RADIUS_NIGHT — both lerped on
+    // darkness(), day == DAY for either hand) and the radius eases toward it
+    // at LIGHT_R_SMOOTH_STEP per frame so flipping the hotbar never pops the
+    // pool. Purely visual: lightROut_ never reaches the save; < 0 = not
+    // settled yet (first frame snaps).
+    const float lightTarget = lanternTargetRadius(dark, torchHeld());
+    if (lightROut_ < 0.f)
+        lightROut_ = lightTarget;
+    else
+        lightROut_ = stepLightRadius(lightROut_, lightTarget);
     if (post) {
         sceneRT_.display();
         // The RT now holds a REAL game frame (world + entities, no HUD) —
@@ -286,20 +305,6 @@ void Game::renderGameAndPause(float dt) {
         f.light     = {psx / static_cast<float>(WIN_W),
                        (psy + sprites_.drawHeight() * 0.5f) /
                            static_cast<float>(WIN_H)}; // player centre, uv
-        // Lantern pool radius, torch-aware (task 3e): the TARGET comes from
-        // the pure helper (selected torch → LIGHT_RADIUS_TORCH_NIGHT, else
-        // LANTERN_RADIUS_NIGHT — both lerped on darkness(), day == DAY for
-        // either hand), and the radius EASES toward it at LIGHT_R_SMOOTH_STEP
-        // per frame so flipping the hotbar can never pop the pool. Purely
-        // visual: lightROut_ never reaches the save; < 0 = not settled yet
-        // (first frame snaps, and APOC_TORCH re-snaps after handing itself
-        // a torch so its screenshot shows the settled island, not frame 1).
-        const float lightTarget =
-            lanternTargetRadius(dark, torchHeld());
-        if (lightROut_ < 0.f)
-            lightROut_ = lightTarget;
-        else
-            lightROut_ = stepLightRadius(lightROut_, lightTarget);
         // Lantern pool radius: LANTERN_RADIUS_DAY → LANTERN_RADIUS_NIGHT on
         // the same darkness() the night overlay uses, so the light island
         // tightens smoothly as the night deepens (no 21:00 step). Shader

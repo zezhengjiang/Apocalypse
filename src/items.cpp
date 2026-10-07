@@ -377,7 +377,9 @@ ItemType rollLoot(const LootRow (&table)[N], int roll) {
 }
 
 // The flavour's table. `roll` must be the room's (h1 >> 8) % 100.
-ItemType lootTypeFor(LootFlavor f, int roll) {
+// static: file-local like the kLoot*/rollLoot cluster it belongs to —
+// -Wmissing-declarations flagged the accidental external linkage.
+static ItemType lootTypeFor(LootFlavor f, int roll) {
     switch (f) {
         case LootFlavor::Industrial: return rollLoot(kLootIndustrial, roll);
         case LootFlavor::Mall:       return rollLoot(kLootMall, roll);

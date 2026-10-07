@@ -88,7 +88,11 @@ int Game::nightSelfTest() {
           "midnight: step x NIGHT_ENEMY_SPEED_MULT");
     check(inRange(dHalf, base * kHalf),
           "dusk: speed is the linear midpoint (no 21:00 cliff)");
-    check(base * kNight <= MC_SPRINT_FACTOR * MOVE_SPEED,
+    // SPEED vs speed (audit fix): the old left side was base·kNight — a
+    // 0.75 s DISPLACEMENT compared against a per-second speed, which is true
+    // for any sane multiplier and so proved nothing. Assert the real claim:
+    // the midnight zombie's SPEED stays under the sprint's effective speed.
+    check(ENEMY_SPEED * kNight <= MC_SPRINT_FACTOR * MOVE_SPEED,
           "night speed still below the player sprint (escape stays possible)");
 
     // ── 2. Alert semantics are NIGHT-INVARIANT (spec item 2: confirm only) ──

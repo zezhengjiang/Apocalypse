@@ -191,7 +191,12 @@ void Game::applySaveState(SaveState&& s) {
     nightWarned_ = s.nightWarned; // v3 latch; v1/v2 keep false = "never warned"
 
     // Not saved → back to their startup values:
-    pickupIdx_ = -1;      // recomputed on the first frame
+    pickupIdx_ = -1;      // SEED only — recomputed below at the RESTORED
+                          // position, like the alert mirror: events run
+                          // BEFORE the first update, so leaving -1 would let
+                          // a frame-0 E press BOTH burn an item (pickupIdx_
+                          // fresh) and eat from the ground pile (updatePickup
+                          // recomputing under the cursor) in one press.
     attackNow_ = false;   // no phantom swing on resume
     pauseSel_ = PAUSE_CONTINUE;
     // Room-entry alert: no phantom alert on Continue — seed the mirror at
@@ -200,6 +205,16 @@ void Game::applySaveState(SaveState&& s) {
     // enemies vector survives a load; slots never carry `alerted`).
     lastRoomR_ = std::clamp(static_cast<int>(player_.y / ROOM_PX), 0, ROOMS_N - 1);
     lastRoomC_ = std::clamp(static_cast<int>(player_.x / ROOM_PX), 0, ROOMS_N - 1);
+    // Pickup cursor seeded the same way (coords now world-gated by saveRead,
+    // so this conversion is defined): standing on loot after Continue shows
+    // the highlight AND routes E through the pickup branch — never through
+    // useSelected as well, in either event order.
+    for (int i = 0; i < static_cast<int>(groundItems_.size()); ++i)
+        if (pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
+                          sprites_.drawHeight(), groundItems_[i])) {
+            pickupIdx_ = i;
+            break;
+        }
     for (Enemy& e : enemies_)
         e.alerted = false;
     // Audio mirror of the restored walk cycle — no phantom footstep on the

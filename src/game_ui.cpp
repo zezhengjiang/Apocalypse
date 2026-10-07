@@ -61,7 +61,11 @@ void Game::renderMenu(float dt) {
 // source region each destination pixel covers keeps it readable. Raw
 // getPixelsPtr() reads (no per-pixel bounds checks) — this runs once per
 // slot at open.
-sf::Image boxDownscale(const sf::Image& src, unsigned maxEdge) {
+// static: used ONLY inside this TU (one call site below) — internal linkage
+// states that intent and silences -Wmissing-declarations (external linkage
+// with no prior declaration was an ODR/undefined-ref trap waiting for a
+// second TU to spell it differently).
+static sf::Image boxDownscale(const sf::Image& src, unsigned maxEdge) {
     const sf::Vector2u sz = src.getSize();
     if (sz.x == 0 || sz.y == 0 ||
         (sz.x <= maxEdge && sz.y <= maxEdge))
@@ -298,6 +302,24 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
     if (uiMode_ == UiModal::Craft) {
         if (key == K::Escape) {
             closeCraftModal();
+            return;
+        }
+        // Craft with Space TOO (Enter stays primary): the input layer
+        // already treats Space as Enter-equivalent on every other surface
+        // (menus, pause, browser), so here it must not slip through to the
+        // out-of-modal chain and fire a blind swing at the frozen world
+        // the very frame the panel closes. Craft success → panel
+        // (auto-closes when empty); fail → the panel stays and Space is
+        // consumed like any other key.
+        if (key == K::Space) {
+            const int nSp = recipeVisibleCount(inv_);
+            if (nSp == 0) {
+                audio_.play(Sfx::Fail);
+                return;
+            }
+            if (craftSel_ >= nSp)
+                craftSel_ = nSp - 1;
+            craftSelected(craftSel_);
             return;
         }
         const int n = recipeVisibleCount(inv_);

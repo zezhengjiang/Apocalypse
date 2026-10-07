@@ -353,8 +353,14 @@ int Game::run() {
     // dump so the red edge vignette can be photographed.
     const char* shotDir = std::getenv("APOC_SHOTS");
     unsigned    shotN   = 90;
-    if (const char* v = std::getenv("APOC_SHOTS_N"); v && *v)
-        shotN = static_cast<unsigned>(std::atoi(v));
+    if (const char* v = std::getenv("APOC_SHOTS_N"); v && *v) {
+        // Validate before the cast: atoi("junk")→0 makes `frameIdx+1 ==
+        // shotN` true at frame −1…i.e. never for unsigned BUT a literal
+        // "0" makes the dump arm at frame 0 (−1 wrap), and "-5" becomes a
+        // ~4-billion-frame wait that can never fire. Out-of-range → default.
+        const long n = std::strtol(v, nullptr, 10);
+        shotN = (n >= 1 && n <= 1000000) ? static_cast<unsigned>(n) : 90u;
+    }
     unsigned frameIdx = 0;
 
     // APOC_SWING=1: force exactly ONE real swing a few frames before the
@@ -450,8 +456,13 @@ int Game::run() {
                 // Craft panel over the live run: stock ONE recipe's
                 // materials so the screenshot shows ROWS (not the
                 // empty-state line) — arm → shot is 3 frames of updateGame,
-                // exactly the browser/confirm cadence.
-                startRun();
+                // exactly the browser/confirm cadence. startRun ONLY when
+                // something else didn't already open one (APOC_AUTOSTART
+                // above), or the fresh-run reset would wipe THIS hook's
+                // stocked materials too — the hook-eats-hook race the
+                // TORCH hook was bitten by first.
+                if (state_ != GameState::Game)
+                    startRun();
                 inv_.add(ItemType::Cloth);
                 inv_.add(ItemType::Cloth);
                 inv_.add(ItemType::Alcohol);

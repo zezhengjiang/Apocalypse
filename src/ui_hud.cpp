@@ -223,8 +223,14 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
         window.draw(rule);
 
         char day[48];
-        const char* fmt = zh ? "第 %d 天" : "Day %d";
-        std::snprintf(day, sizeof day, fmt, p.days);
+        // Two literal format strings instead of a `fmt` variable: -Wformat=2
+        // (-Wformat-nonliteral) can't verify a runtime format, and splicing
+        // the words around %s would silently re-space the line — each branch
+        // keeps its original literal, output is byte-identical.
+        if (zh)
+            std::snprintf(day, sizeof day, "第 %d 天", p.days);
+        else
+            std::snprintf(day, sizeof day, "Day %d", p.days);
         CachedText ct = cachedText(font, std::string_view(day), DAY_SIZE);
         ct.text.setFillColor(A(sf::Color(240, 200, 80)));
         // Anchor the INK top (bounds.position.y is the layout offset), so

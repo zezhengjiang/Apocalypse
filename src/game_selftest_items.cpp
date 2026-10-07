@@ -364,6 +364,11 @@ int Game::itemsSelfTest() {
 
         // (c) FULL hotbar: refused with EVERY input intact (the fit check
         //     runs before consumption — no half-craft ever).
+        //     FIXED (audit): the old fill put Cloth in as 1 OF 2 required,
+        //     so canCraft failed at the ingredient gate and the fit branch
+        //     NEVER RAN — the "full hotbar" claim passed vacuously. Now the
+        //     materials are provably sufficient FIRST, so craftRecipe must
+        //     die at the output-fit scan, exactly what this block promises.
         {
             inv_ = Inventory{};
             const ItemType fill[9] = {ItemType::Bread, ItemType::CannedFood,
@@ -371,18 +376,22 @@ int Game::itemsSelfTest() {
                     ItemType::Plank, ItemType::MetalParts, ItemType::Alcohol,
                     ItemType::Torch};
             for (ItemType t : fill) inv_.add(t); // one per slot, all full
+            for (int i = 0; i < 2; ++i)
+                inv_.add(ItemType::Cloth); // merge into the Cloth slot → 3 ≥ 2
             int freeSlots = 0;
             for (const ItemStack& st : inv_.slots)
                 if (st.count == 0) ++freeSlots;
             check(freeSlots == 0, "hotbar filled to 0 free slots");
             const Recipe& band = recipeAt(0);
+            check(canCraftRecipe(inv_, band),
+                  "materials SUFFICIENT while the hotbar is full (precondition)");
             const int c0 = have(inv_, ItemType::Cloth);
             const int a0 = have(inv_, ItemType::Alcohol);
             const bool made = craftRecipe(inv_, band);
             check(!made && have(inv_, ItemType::Cloth) == c0 &&
                       have(inv_, ItemType::Alcohol) == a0 &&
                       have(inv_, ItemType::Bandage) == 0,
-                  "full hotbar: refused, inputs untouched (no half-craft)");
+                  "full hotbar: fit-check refuses, inputs untouched (no half-craft)");
         }
 
         // (d) the single-input (count 0 sentinel) recipe and the WEAPON

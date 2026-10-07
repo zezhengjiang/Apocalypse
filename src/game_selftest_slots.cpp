@@ -408,6 +408,31 @@ int Game::slotsSelfTest() {
                   "v5 slot naming a crafted result (Bandage=11) rejected");
         }
 
+        // Coordinate domain gate: a finite-but-impossible playerX was the
+        // one save field that reached a float→int room conversion UB
+        // (static_cast<int>(9e9/800) overflows before ANY clamp — see
+        // inWorld() in save.cpp). The file must be refused like any other
+        // corruption, on every legacy shape (they share the player line).
+        for (int ver : {1, 2, 3}) {
+            std::string bad = strip(ver);
+            const auto pl = bad.find("player ");
+            const auto pe = bad.find('\n', pl);
+            check(pl != std::string::npos && pe != std::string::npos,
+                  "stripped fixture has a player line to corrupt");
+            if (pl == std::string::npos || pe == std::string::npos)
+                continue;
+            const auto sp1 = bad.find(' ', pl + 7);
+            bad.replace(sp1 + 1, bad.find(' ', sp1 + 1) - (sp1 + 1), "9e9");
+            const std::filesystem::path far = upgDir / ("v" + std::to_string(ver) + "_far.apoc");
+            {
+                std::ofstream o(far, std::ios::binary | std::ios::trunc);
+                o << bad;
+            }
+            SaveState fs;
+            check(!saveRead(far, fs),
+                  "finite but out-of-world playerX rejected (no room-cast UB)");
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {

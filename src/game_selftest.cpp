@@ -209,7 +209,7 @@ int Game::audioSelfTest() {
     for (int i = 0; i < want; ++i)
         audio_.play(static_cast<Audio::Sfx>(i));
 
-    std::printf("[audiotest] %d/%d buffers, device present, playback and "
+    std::printf("[audiotest] PASS %d/%d buffers, device present, playback and "
                 "mute gating OK\n",
                 audio_.loadedCount(), want);
     audio_.setMuted(false); // leave the flag clean, whatever happened above

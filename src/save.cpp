@@ -63,6 +63,19 @@ bool allFinite(const Fs&... v) {
     return (std::isfinite(v) && ...);
 }
 
+// in-range for a WORLD coordinate — and therefore inside the table the room
+// math indexes. The writer clamps live player positions to [0, WORLD_PX)
+// (player.cpp movePlayer) and places loot/enemies inside the world, so every
+// honest save passes; only a hand-edited file can fail this. It runs BEFORE
+// any float→int room conversion (static_cast<int>(x / ROOM_PX)): a 9e9 parsed
+// as "finite" would still be UB at that cast — UB the district() clamp, the
+// isWallAt() early-out and every other downstream guard CANNOT prevent,
+// because each converts FIRST and clamps after. Reject, don't reinterpret:
+// the same contract the item-type value gate uses.
+bool inWorld(float v) {
+    return std::isfinite(v) && v >= 0.f && v < WORLD_PX;
+}
+
 } // namespace
 
 bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
@@ -211,7 +224,8 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
                               s.animTimer, pStep))
         return false;
     if (!inRange(pDir, 0, 3) || !inRange(pFrame, 0, 2) || !inRange(pStep, 0, 1) ||
-        !allFinite(s.playerX, s.playerY, s.animTimer))
+        !allFinite(s.playerX, s.playerY, s.animTimer) ||
+        !inWorld(s.playerX) || !inWorld(s.playerY)) // before any room cast
         return false;
     s.lastDirC = lastDirC;
     s.lastDirR = lastDirR;
@@ -310,7 +324,12 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         float x = 0.f, y = 0.f;
         if (!next() || !parseLine(line, "gitem", type, x, y))
             return false;
-        if (!inRange(type, 0, maxTypeFor(version)) || !allFinite(x, y))
+        // Same world gate as player/erec: consistent "reject, don't
+        // reinterpret" for every coordinate in the file (no int-cast here,
+        // but loot placed outside the world would teleport and pickup-index
+        // math would churn on it — inWorld() documents the single rule).
+        if (!inRange(type, 0, maxTypeFor(version)) || !allFinite(x, y) ||
+            !inWorld(x) || !inWorld(y))
             return false;
         s.groundItems.push_back({static_cast<ItemType>(type), x, y});
     }
@@ -337,7 +356,8 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
             !inRange(moving, 0, 1))
             return false;
         if (!allFinite(e.x, e.y, e.hp, e.animTimer, e.attackCd, e.hitFlash,
-                       e.wanderTimer))
+                       e.wanderTimer) ||
+            !inWorld(e.x) || !inWorld(e.y)) // before any room cast
             return false;
         e.id = id;
         e.alive = alive != 0;
