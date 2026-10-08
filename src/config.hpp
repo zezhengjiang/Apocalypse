@@ -166,14 +166,13 @@ constexpr float LIGHT_R_SMOOTH_STEP = 0.012f; // view-frac per 1/60 s frame
 // (torchBurnTimer_/Cd_ in Game, like bitOnce/nightWarned's companions):
 // dur itself is the truth and IS saved — a save mid-burn resumes mid-burn.
 //
-// TOTAL LIFETIME ≈ 3m20s of *burning*: TORCH_START_DUR ticks ×
-// TORCH_BURN_TICK_SEC, and only the night hours (darkness > DARK_MIN)
-// while the torch is the SELECTED slot pay — across one real night
-// (~15 game minutes at 1 s = 1 game minute, ≈ 8.6 min of darkness inside
-// 21:00–05:30 after the ramps) that's ≈ 2 burn-outs: the 3–4 minute spec
-// window measured as "how long can I hold it straight", two-to-three trips
-// per crafted stack. TUNABLE (hand feel): dur up for lazier nights, TICK
-// down for urgency.
+// TOTAL LIFETIME ≈ 3m20s of *burning* per stick: TORCH_START_DUR points ×
+// TORCH_BURN_TICK_SEC, paid ONLY in the night hours (darkness > DARK_MIN)
+// while the torch is the SELECTED slot — across one real night (≈ 8.6 min
+// of darkness inside 21:00–05:30 after the ramps) that's ≈ 2 burn-outs:
+// the spec's 3–4 minute window read as "how long can I hold it straight",
+// two-to-three trips per crafted stack. TUNABLE (hand feel): dur up for
+// lazier nights, TICK down for urgency.
 constexpr float TORCH_BURN_TICK_SEC = 0.5f; // one dur point per half-second
 constexpr float TORCH_BURN_DARK_MIN = 0.05f; // darkness() above this = night
                                              // (0 exactly between 06:00–20:30)

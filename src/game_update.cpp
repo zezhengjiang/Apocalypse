@@ -376,8 +376,8 @@ void Game::updatePickup() {
 void Game::updateTorchBurn(float dt) {
     if (!torchHeld(inv_) || darkness() <= TORCH_BURN_DARK_MIN)
         return; // daylight or a different item selected: never spend fuel
-    torchBurnTimer_ += dt;
-    torchBurnCd_    += dt;
+    torchBurnCd_ += dt; // the ONLY burn accumulator (one Cd_, no ghost
+                        // timer — see game.hpp's note)
     while (torchBurnCd_ >= TORCH_BURN_TICK_SEC) {
         torchBurnCd_ -= TORCH_BURN_TICK_SEC; // keep the overshoot: no drift
         burnDur(inv_, inv_.selected, lang_, audio_, toast_, toastTimer_);

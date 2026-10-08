@@ -375,10 +375,11 @@ private:
     // read at 20:31, and with the end bound a load past 21:00 never
     // re-hints at all ("夜幕将至" would be false once it IS night).
     bool  nightWarned_ = false;
-    // Torch fuel timers (task 4): runtime-only accumulators — dur on the
-    // STACK is the serialized truth (save v7); these reset in startRun like
-    // every other transient and never reach a file.
-    float torchBurnTimer_ = 0.f; // burns one dur point every TICK (cosmetic)
+    // Torch fuel timer (task 4): runtime-only accumulator — dur on the
+    // STACK is the serialized truth (save v7); this resets in startRun like
+    // every other transient and never reaches a file. ONE counter: the tick
+    // lives entirely in Cd_ (a second "elapsed" timer was written and never
+    // read — dead state, removed in the same batch's self-audit).
     float torchBurnCd_    = 0.f; // -> 0 at the tick boundary (subtracts the
                                  // TICK, keeps the overshoot: no drift
     // Eased night factor in [0,1] — smoothstep ramps at 06:00/21:00, night
