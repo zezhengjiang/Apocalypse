@@ -89,6 +89,11 @@ private:
     // never cached in members, so the simulation cannot diverge.
     void updateAutosave(float dt);      // FIRST: the ONLY autoSaveTimer_ advance
     void updateClock(float dt);         // the ONLY timeOfDay_/days_ advance
+    // Task 4: torch fuel — burns while darkness() > TORCH_BURN_DARK_MIN and
+    // the SELECTED slot holds a torch; one TORCH_BURN_TICK_SEC of fixed-dt
+    // (same determinism policy as the timers around it) spends one dur.
+    // Runs after updateClock so this frame's darkness decides.
+    void updateTorchBurn(float dt);
     std::tuple<int, int> updateInput(); // (dirR, dirC); no diagonal; focus-gated
     std::tuple<int, int, bool> updateDistrictAndRoom(float dt); // (rr, rc, roomChanged)
     std::tuple<sf::Vector2f, bool> updateSprint(int dirR, int dirC, float dt);
@@ -234,9 +239,6 @@ private:
     // LIGHT_R_SMOOTH_STEP, landing exactly inside one step (no overshoot,
     // no asymptotic crawl). Fixed-frame step → reproducible shader shots.
     static float stepLightRadius(float cur, float target);
-    // True ⇔ the selected hotbar slot holds a torch (count > 0).
-    bool torchHeld() const;
-
     // Visual-only eased pool radius fed to uLightR; < 0 = "not settled
     // yet" (snap to the target on the next render, no boot sweep).
     // Pure presentation — never serialized, like slashT_/fxSeed_.
@@ -373,6 +375,12 @@ private:
     // read at 20:31, and with the end bound a load past 21:00 never
     // re-hints at all ("夜幕将至" would be false once it IS night).
     bool  nightWarned_ = false;
+    // Torch fuel timers (task 4): runtime-only accumulators — dur on the
+    // STACK is the serialized truth (save v7); these reset in startRun like
+    // every other transient and never reach a file.
+    float torchBurnTimer_ = 0.f; // burns one dur point every TICK (cosmetic)
+    float torchBurnCd_    = 0.f; // -> 0 at the tick boundary (subtracts the
+                                 // TICK, keeps the overshoot: no drift
     // Eased night factor in [0,1] — smoothstep ramps at 06:00/21:00, night
     // floor with a midnight swell, wrap-around at midnight. Pure, no side
     // effects; the ramp and the overlay palette live together next to the
@@ -382,3 +390,13 @@ private:
     // ── Sound effects (one fixed Audio; sounds/ beside models/ and fonts/) ──
     Audio audio_;
 };
+
+// ── Task 4 burn primitive — FREE so APOC_TORCH_TEST drives it directly ──
+// Spends ONE dur on `slot`'s torch: part 1 counts the FRONT stick down,
+// part 2 pops it at 0 and hands the burn to a fresh stick (TORCH_START_DUR
+// — one fresh stick per stick, never a fuelless one), part 3 (last stick)
+// empties the slot and raises the burn-out toast through the caller's toast
+// lane (single-slot rule: it overwrites, like every other toast here).
+// Returns true only on the LAST stick's burn-out. Non-torch/empty → no-op.
+bool burnDur(Inventory& inv, int slot, Lang lang, Audio& audio,
+             std::string& toast, float& toastTimer);

@@ -51,6 +51,7 @@ int maxTypeFor(int version) {
     if (version <= 4) return static_cast<int>(ItemType::Alcohol);  // step B materials
     if (version <= 5) return static_cast<int>(ItemType::Knife);    // step C weapons
     if (version <= 6) return static_cast<int>(ItemType::Torch);   // step D results
+    if (version <= 7) return static_cast<int>(ItemType::Torch);   // task 4: gate untouched
     return static_cast<int>(ItemType::Count) - 1; // next step appends here
 }
 
@@ -275,13 +276,27 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         const ItemDef& d = itemDef(static_cast<ItemType>(type));
         if (d.category == ItemCategory::Weapon) {
             // A weapon is a one-count stack with a live lifetime: 1..max.
-            // count==0 would be an empty slot (dur must be 0 too).
+            // count==0 would be an empty slot (dur must be 0 too). Same rule
+            // on EVERY version that can name a weapon (v5 value gate).
             if (count > 0 && (count != 1 || !inRange(dur, 1, d.durability)))
                 return false;
             if (count == 0 && dur != 0)
                 return false;
+        } else if (version >= 7 && d.durability > 0) {
+            // v7+ lifetime item (the torch): fuel IS the stack's meaning, so
+            // count>0 ⇔ dur ∈ 1..max and an empty slot ⇔ dur 0. A v7 file
+            // with a 0-fuel live torch is corruption (the apply-side upgrade
+            // fill only exists for PRE-v7 shapes) → reject, never spawn a
+            // torch that reads as already burnt out.
+            if (count > 0 && !inRange(dur, 1, d.durability))
+                return false;
+            if (count == 0 && dur != 0)
+                return false;
         } else if (dur != 0) {
-            return false; // durability on a non-weapon = corruption
+            // Pre-v7 files (torches were fuel-less there: dur 0 default) and
+            // every non-lifetime item on any version: dur must be 0 — the
+            // original corruption rule, unchanged for those shapes.
+            return false;
         }
         s.inv.slots[i] = {static_cast<ItemType>(type), count, dur};
     }

@@ -57,7 +57,12 @@ constexpr ItemDef kItemDefs[] = {
     {"小刀",  "Knife",       ItemCategory::Weapon,      sf::Color(176, 182, 192), 0.f,   0.f,   0.f, 0.f,  0.f, 13.f,   95.f, 0.45f, 55},
     // ── step D crafted results — produced ONLY by kRecipes (no world drops) ──
     {"绷带",  "Bandage",     ItemCategory::Consumable,  sf::Color(236, 232, 222), 0.f,   0.f,   0.f, 0.f,  6.f,  0.f,   0.f,  0.f,   0},
-    {"火把",  "Torch",       ItemCategory::Material,    sf::Color(240, 170,  60), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0}, // spec placeholder: effect intentionally empty
+    // Torch: still Material (E refuses — the hand-off is the craft panel's),
+    // but durability = TORCH_START_DUR makes it a LIFETIME item (save v7's
+    // slot `dur` rules): burns while held at night, stacks do NOT share fuel
+    // — one torch at a time, full fuel when a fresh one reaches the front.
+    // "Placeholder effect" now means "glow, not heat": the lantern, task 3e.
+    {"火把",  "Torch",       ItemCategory::Material,    sf::Color(240, 170,  60), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   TORCH_START_DUR},
 };
 static_assert(kItemDefs[static_cast<int>(ItemType::Bat)].damage >
                   PLAYER_ATTACK_DMG,
@@ -314,6 +319,15 @@ int recipeVisibleNth(const Inventory& inv, int nth) {
         ++seen;
     }
     return -1;
+}
+
+bool torchHeld(const Inventory& inv) {
+    // The selected slot holds at least one torch — count 0 (emptied by a
+    // burn-out the same frame) reads as "not held", so the lantern target
+    // drops the moment the last stick is gone.
+    return inv.selected >= 0 && inv.selected < HOTBAR_SLOTS &&
+           inv.slots[inv.selected].count > 0 &&
+           inv.slots[inv.selected].type == ItemType::Torch;
 }
 
 bool pickupOverlap(float px, float py, float halfW, float drawH,

@@ -360,6 +360,60 @@ void Game::updatePickup() {
     }
 }
 
+// ── Task 4: torch fuel ─────────────────────────────────────────────────────
+// One dur point per TORCH_BURN_TICK_SEC WHILE (a) darkness() > threshold
+// — a real night, ramps included, never below it — AND (b) the SELECTED
+// slot holds a torch: an unselected torch in the bag is dormant (the point
+// of "held = burning"), daylight never costs fuel. The burn only shows in
+// the hotbar; the lantern radius does its own darkness() lerp every frame,
+// so this function feeds NO renderer state.
+//
+// Fuel lives on the STACK (`dur`, save v7): this block only spends it and
+// is deliberately skipped under APOC_TORCH_TEST — the harness drives
+// burnDur() directly with synthetic dt, so wall-vs-fixed timing questions
+// can't flake its ±2-frame windows (the same wall-dt reason updateHudTimers'
+// toast asserts avoid it).
+void Game::updateTorchBurn(float dt) {
+    if (!torchHeld(inv_) || darkness() <= TORCH_BURN_DARK_MIN)
+        return; // daylight or a different item selected: never spend fuel
+    torchBurnTimer_ += dt;
+    torchBurnCd_    += dt;
+    while (torchBurnCd_ >= TORCH_BURN_TICK_SEC) {
+        torchBurnCd_ -= TORCH_BURN_TICK_SEC; // keep the overshoot: no drift
+        burnDur(inv_, inv_.selected, lang_, audio_, toast_, toastTimer_);
+    }
+}
+
+// Spend ONE dur point on `slot`'s torch and run the empty-stack protocol
+// (free function next to its fuel so the harness APOC_TORCH_TEST calls it
+// directly). Fuel lives on the FRONT member of the stack — an unselected
+// torch in the bag is dormant, only the selected one burns. Non-torch slot
+// or daylight... callers gate; here: no-op returning false.
+//   part 1  count>1 → dur −1, front's fuel spent;
+//   part 2  front hits 0 → pop it (count−1) and the NEW front starts fresh
+//           (TORCH_START_DUR) — a fresh stick per stick, never fuelless;
+//   part 3  last stick (count==1) gone → slot EMPTY + the burn-out toast.
+bool burnDur(Inventory& inv, int slot, Lang lang, Audio& audio,
+             std::string& toast, float& toastTimer) {
+    if (slot < 0 || slot >= HOTBAR_SLOTS)
+        return false;
+    ItemStack& st = inv.slots[slot];
+    if (st.count <= 0 || st.type != ItemType::Torch || st.durability <= 0)
+        return false;
+    if (--st.durability > 0)
+        return false; // front stick still has fuel
+    --st.count;
+    if (st.count > 0) {
+        st.durability = TORCH_START_DUR; // fresh stick takes over the burn
+        return false;
+    }
+    st = ItemStack{}; // last stick gone → slot frees (recomputed by pickup)
+    audio.play(Audio::Sfx::Fail);
+    toast = lang == Lang::ZH ? "火把烧尽了" : "The torch burned out";
+    toastTimer = TORCH_BURN_TOAST_SEC;
+    return true;
+}
+
 void Game::updateHudTimers(float dt) {
     if (toastTimer_ > 0.f)
         toastTimer_ = std::max(0.f, toastTimer_ - dt);

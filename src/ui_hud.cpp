@@ -350,13 +350,17 @@ void drawHotbar(sf::RenderWindow& window, const sf::Font& font,
                 window.draw(sq);
             }
 
-            // ── Step C durability strip: thin bar on the slot's bottom
-            //    inner edge, only for WEAPONS (everything else keeps dur 0
-            //    and draws nothing). Shape-only — works without the font —
-            //    green/amber/red at 50/25% so a glance reads "almost dead".
-            //    Weapons never stack (count 1), so the corner count above
-            //    can't collide with this bar.
-            if (itemDef(st.type).category == ItemCategory::Weapon) {
+            // ── Durability/lifetime strip: thin bar on the slot's bottom
+            //    inner edge, for anything with a REAL lifetime (weapons'
+            //    hits-left; the torch's fuel since task 4) — everything else
+            //    keeps dur 0 and draws nothing. Shape-only, works without
+            //    the font; green/amber/red at 50/25% so a glance reads
+            //    "almost dead". Weapons never stack (count 1), so the corner
+            //    count can't collide with the bar; the TORCH may stack — the
+            //    bar is the FRONT stick's fuel and the count (drawn when >1)
+            //    is the remaining sticks.
+            if (itemDef(st.type).category == ItemCategory::Weapon ||
+                itemDef(st.type).durability > 0) {
                 const float maxDur =
                     static_cast<float>(std::max(1, itemDef(st.type).durability));
                 const float frac =

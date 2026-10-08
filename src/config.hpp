@@ -143,8 +143,9 @@ constexpr float LANTERN_RADIUS_NIGHT = 0.22f; // …at midnight (≈176 px)
 // static_assert below). The torch ONLY scales the NIGHT stop — daylight is
 // untouched because lanternTargetRadius() multiplies it by darkness():
 // at dark = 0 both torch and bare hands read LANTERN_RADIUS_DAY exactly.
-// Purely visual: category stays Material, E still refuses it, nothing here
-// touches the save (see the skip note for "burning" in the report).
+// Category stays Material, E still refuses it (the hand-off lives in the
+// craft panel, task 4). The burn fuel below DOES touch the save: the slot's
+// existing `dur` field, versioned at SAVE_VERSION 7.
 constexpr float LIGHT_RADIUS_TORCH_NIGHT = 0.38f; // ≈1.73× LANTERN_RADIUS_NIGHT (+73%)
 static_assert(LIGHT_RADIUS_TORCH_NIGHT >= LANTERN_RADIUS_NIGHT * 1.60f &&
                   LIGHT_RADIUS_TORCH_NIGHT <= LANTERN_RADIUS_NIGHT * 1.80f,
@@ -157,6 +158,30 @@ static_assert(LIGHT_RADIUS_TORCH_NIGHT >= LANTERN_RADIUS_NIGHT * 1.60f &&
 // fast enough to read as instant, slow enough that flipping 1..9 never
 // pops the pool.
 constexpr float LIGHT_R_SMOOTH_STEP = 0.012f; // view-frac per 1/60 s frame
+
+// ── Torch burning (task 4) ─────────────────────────────────────────────
+// Fuel lives on the stack's `dur` field (save v7; weapons already use it),
+// so "the torch" in hand depletes and the loop closes: loot → craft → night
+// light → burn out → loot again. The burn TIMER is runtime-only state
+// (torchBurnTimer_/Cd_ in Game, like bitOnce/nightWarned's companions):
+// dur itself is the truth and IS saved — a save mid-burn resumes mid-burn.
+//
+// TOTAL LIFETIME ≈ 3m20s of *burning*: TORCH_START_DUR ticks ×
+// TORCH_BURN_TICK_SEC, and only the night hours (darkness > DARK_MIN)
+// while the torch is the SELECTED slot pay — across one real night
+// (~15 game minutes at 1 s = 1 game minute, ≈ 8.6 min of darkness inside
+// 21:00–05:30 after the ramps) that's ≈ 2 burn-outs: the 3–4 minute spec
+// window measured as "how long can I hold it straight", two-to-three trips
+// per crafted stack. TUNABLE (hand feel): dur up for lazier nights, TICK
+// down for urgency.
+constexpr float TORCH_BURN_TICK_SEC = 0.5f; // one dur point per half-second
+constexpr float TORCH_BURN_DARK_MIN = 0.05f; // darkness() above this = night
+                                             // (0 exactly between 06:00–20:30)
+constexpr int   TORCH_START_DUR     = 240;   // = 120 s of fuel per fresh torch
+constexpr float TORCH_BURN_TOAST_SEC = 2.0f; // 火把烧尽了 / The torch burned out
+static_assert(TORCH_BURN_TICK_SEC > 0.f && TORCH_BURN_DARK_MIN >= 0.f &&
+                  TORCH_BURN_DARK_MIN < 1.f && TORCH_START_DUR > 0,
+              "burn constants must describe a real, finite lifetime");
 
 // ── HUD display scale ───────────────────────────────────────────────
 // The three bars read 0..100 on screen while the MC model above keeps its

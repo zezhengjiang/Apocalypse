@@ -49,6 +49,9 @@ struct ItemDef {
     // kItemDefs table (items.cpp), beside the consumable effects — the same
     // data-driven spot; config.hpp only holds the SHARED knobs
     // (WEAPON_DURABILITY_PER_HIT, and the empty-hand PLAYER_ATTACK_*).
+    // Task 4: durability > 0 also means LIFETIME — the torch reuses the
+    // same field as burn fuel (TORCH_START_DUR, save v7's slot `dur` rules;
+    // recipe outputs at kItemDefs durability = fresh fuel on craft).
     float damage;
     float range;
     float cooldown;
@@ -116,6 +119,11 @@ void generateGroundItems(std::vector<GroundItem>& out);
 // no upstream code changed. Returns false if nothing was consumed (empty
 // slot, non-consumable, or already full).
 bool useSelected(Inventory& inv, Survival& s);
+
+// True ⇔ the SELECTED hotbar slot holds a torch (the 3e lantern pick and
+// task 4's burn gate). A free function, not a Game member: both the render
+// path and the window-less APOC_* harnesses call it.
+bool torchHeld(const Inventory& inv);
 
 // ── Crafting (step D) ─────────────────────────────────────────────────────
 // FIXED recipe table — no free placement: each recipe lists its inputs

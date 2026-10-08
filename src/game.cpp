@@ -179,6 +179,7 @@ void Game::startRun() {
 void Game::updateGame(float dt) {
     updateAutosave(dt);
     updateClock(dt);
+    updateTorchBurn(dt); // Task 4: this frame's darkness decides the burn
     const auto [dirR, dirC] = updateInput();
     const auto [rr, rc, roomChanged] = updateDistrictAndRoom(dt);
     const auto [before, sprint] = updateSprint(dirR, dirC, dt);

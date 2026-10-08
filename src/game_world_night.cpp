@@ -201,12 +201,6 @@ float Game::stepLightRadius(float cur, float target) {
     return target; // inside one step: land exactly (never crawl)
 }
 
-bool Game::torchHeld() const {
-    return inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS &&
-           inv_.slots[inv_.selected].count > 0 &&
-           inv_.slots[inv_.selected].type == ItemType::Torch;
-}
-
 void Game::renderGameAndPause(float dt) {
     window_.clear(sf::Color(20, 20, 30));
     // ── fxTime_ advances by a FIXED 1/60 per frame, not by wall-clock dt ──
@@ -280,7 +274,7 @@ void Game::renderGameAndPause(float dt) {
     // at LIGHT_R_SMOOTH_STEP per frame so flipping the hotbar never pops the
     // pool. Purely visual: lightROut_ never reaches the save; < 0 = not
     // settled yet (first frame snaps).
-    const float lightTarget = lanternTargetRadius(dark, torchHeld());
+    const float lightTarget = lanternTargetRadius(dark, torchHeld(inv_));
     if (lightROut_ < 0.f)
         lightROut_ = lightTarget;
     else

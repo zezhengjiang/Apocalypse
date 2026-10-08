@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <fstream> // v6 slot surgery + writeNewSlot inspect (task 4)
 #include <vector>
 
 int Game::itemsSelfTest() {
@@ -449,7 +450,7 @@ int Game::itemsSelfTest() {
             survival_.hunger.level = 5.f;
             const bool tUsed = useSelected(inv_, survival_);
             check(!tUsed && inv_.slots[0].count == 1,
-                  "torch refused by E (Material placeholder, count intact)");
+                  "torch refused by E (Material — hand-off is the craft panel; count intact)");
         }
 
         // (f) SAVE v6: a crafted result in the slot round-trips.
@@ -465,6 +466,67 @@ int Game::itemsSelfTest() {
             check(have(inv_, ItemType::Bandage) == 1 &&
                       have(inv_, ItemType::Torch) == 1,
                   "crafted results round-trip through the slot lines");
+
+        // (g) Task 4: the v6→v7 UPGRADE through the REAL load path — a
+        // fuel-less torch (v6 world) arrives with FULL fuel via the apply
+        // bridge, and a v7 round-trip keeps mid-burn fuel byte-exact.
+        clearAllSaves();
+        {
+            const ItemType fill[9] = {ItemType::Bread, ItemType::CannedFood,
+                    ItemType::Water, ItemType::Medkit, ItemType::Cloth,
+                    ItemType::Plank, ItemType::MetalParts, ItemType::Alcohol,
+                    ItemType::Torch};
+            inv_ = Inventory{};
+            for (ItemType t : fill) inv_.add(t); // slot 8 = one torch, dur 240
+            check(writeNewSlot(), "v7 slot written (surgery source)");
+            // v6 surgery = the REAL v6 world: slot lines were ALREADY
+            // 4-field (v5 added the token; v6 only widened the value gate),
+            // so a v6 torch row is `slot 8 12 1 0` — present column, zero
+            // fuel. NOT a 3-field row: parseLine() rejects leftovers, so
+            // downgrading the column count was a FALSE v6 (the fixture bug
+            // this block's first run exposed). Faithful downgrade = stamp
+            // the header + zero the torch's dur token; every other row's
+            // dur is already 0 (non-lifetime items wrote 0 under v6 too).
+            const std::string slot0 = listSaves().front().slotPath;
+            {
+                std::ifstream in(slot0, std::ios::binary);
+                std::string text((std::istreambuf_iterator<char>(in)),
+                                 std::istreambuf_iterator<char>{});
+                const auto hd = text.find("apoc-save ");
+                const auto he = text.find('\n', hd);
+                check(hd != std::string::npos && he != std::string::npos,
+                      "slot header found for v6 stamp");
+                text.replace(hd, he - hd, "apoc-save 6");
+                const auto sl = text.rfind("slot 8 "); // the torch row
+                check(sl != std::string::npos, "slot 8 found for v6 surgery");
+                if (sl != std::string::npos) {
+                    const auto nl = text.find('\n', sl);
+                    const auto last = text.find_last_of(' ', nl); // dur token
+                    text.replace(last + 1, nl - (last + 1), "0");  // 240 -> 0
+                    std::ofstream o(slot0, std::ios::binary | std::ios::trunc);
+                    o << text;
+                }
+            }
+            check(loadSlot(slot0), "v6 fuel-less torch slot loads");
+            int tor = 0, dur = -1;
+            for (const ItemStack& st : inv_.slots)
+                if (st.count > 0 && st.type == ItemType::Torch) {
+                    tor = st.count;
+                    dur = st.durability;
+                }
+            check(tor == 1 && dur == TORCH_START_DUR,
+                  "v6→v7 apply-fill: fuel-less torch arrives FULL (upgrade, no format change)");
+            // Fresh v7 write → byte-stable re-read of the same fuel.
+            if (writeNewSlot()) {
+                const std::string p = listSaves().front().slotPath;
+                SaveState a, b;
+                check(saveRead(p, a) && saveRead(p, b) &&
+                          a.inv.slots[8].durability == TORCH_START_DUR &&
+                          b.inv.slots[8].durability == TORCH_START_DUR,
+                      "v7 round-trips TORCH_START_DUR exactly");
+            }
+            clearAllSaves();
+        }
         clearAllSaves();
     }
 
@@ -493,6 +555,10 @@ int Game::itemsSelfTest() {
         check(have(inv_, ItemType::Bandage) == 1 &&
                   have(inv_, ItemType::Cloth) == 0,
               "Enter crafts the highlighted row (inputs spent, bandage out)");
+        check(inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS &&
+                  inv_.slots[inv_.selected].count > 0 &&
+                  inv_.slots[inv_.selected].type == ItemType::Bandage,
+              "hand-off: cursor lands on the fresh output (held the moment it exists)");
         check(uiMode_ == UiModal::None && state_ == GameState::Game,
               "empty craftable list auto-closes back to Game");
 
@@ -512,7 +578,7 @@ int Game::itemsSelfTest() {
     if (fails == 0)
         std::printf("[items] PASS (determinism, flavour placement, Safe rule, "
                     "spawn kit, E-gate, weapons, craft+modal: consume/"
-                    "produce/atomic-refuse/wiring/v6)\n");
+                    "produce/atomic-refuse/wiring, v6->v7 fuel upgrade)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
     window_.close();

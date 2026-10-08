@@ -32,6 +32,14 @@
 //        Torch) so a save holding craft output round-trips. No new lines —
 //        the craft PANEL is transient UI like the browser's cursor (never
 //        serialized): what matters on disk is the ITEMS it produced.
+//   v7 — task 4: no new lines; the slot `dur` RULES widen — an ItemDef with
+//        a real lifetime (durability > 0: weapons AND the burning torch)
+//        may carry dur ∈ 1..max while count > 0 (count stays 1 for weapons,
+//        the torch stacks so ONE member burns at a time). v≤6 files still
+//        load: a pre-burn torch arrives with dur 0 and is filled to
+//        TORCH_START_DUR on APPLY (updateSave bridge), i.e. exactly the
+//        full torch those builds shipped. Non-lifetime items keep dur == 0
+//        on every version.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -123,7 +131,7 @@ struct SaveState {
 // Format version written by this build. Readers accept every version from
 // 1 up to this one (per-version upgrade path, see the format history
 // above); any other version fails gracefully.
-inline constexpr int SAVE_VERSION = 6;
+inline constexpr int SAVE_VERSION = 7;
 
 // Rolling store bound: every successful write prunes the oldest slot pair
 // until at most this many remain. Pure rolling — no slot class is exempt.

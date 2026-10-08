@@ -195,6 +195,16 @@ void Game::craftSelected(int nth) {
                       ? std::string("已制作 ") + nm
                       : std::string("Crafted ") + nm);
         toastTimer_ = CRAFT_TOAST_SEC;
+        // HAND-OFF (task 4): the cursor lands on the fresh output, so a
+        // crafted torch is SELECTED the instant it exists — in hand, ready
+        // for tonight (and for its first burn tick), instead of hunting it
+        // in slots 5..9. For every other output the cursor simply parks on
+        // the new item: harmless, and the same rule in both cases.
+        for (int i = 0; i < HOTBAR_SLOTS; ++i)
+            if (inv_.slots[i].count > 0 && inv_.slots[i].type == r.out) {
+                inv_.selected = i;
+                break;
+            }
         // STAY open: craftSel_ clamps against the re-filtered list in the
         // key handler, so a re-craft of the same row (now missing) steps to
         // the next one instead of dead-air. The panel is the batch's unit.

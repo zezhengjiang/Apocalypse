@@ -172,6 +172,20 @@ void Game::applySaveState(SaveState&& s) {
 
     survival_ = s.survival;
     inv_ = s.inv;
+    // ── Task 4 free upgrade v6 → v7 fuel fill: a PRE-BURN save carries the
+    //    torch's `dur 0` (v6 parsed that column but had no fuel semantics).
+    //    Detection is STATE-based, not version-based (SaveState doesn't
+    //    carry the version): count>0 && dur==0 && the ItemDef has a real
+    //    lifetime. A v7 file can NEVER produce that state — saveRead rejects
+    //    it — and weapons are unreachable here (their count==1 + dur∈1..max
+    //    rule applies on every version since v5, so a parsed weapon stack is
+    //    always already fuel-valid). Result: old save loads, torch arrives
+    //    FULL (exactly the endless torch those builds shipped), next write
+    //    stamps it a v7 file — the upgrade completes, no format change.
+    for (ItemStack& st : inv_.slots)
+        if (st.count > 0 && st.durability == 0 &&
+            itemDef(st.type).durability > 0)
+            st.durability = itemDef(st.type).durability; // = TORCH_START_DUR
 
     attackCd_ = s.attackCd;
     attackFlash_ = s.attackFlash;

@@ -433,6 +433,58 @@ int Game::slotsSelfTest() {
                   "finite but out-of-world playerX rejected (no room-cast UB)");
         }
 
+        // v6 → v7 (task 4): a fuel-less torch slot parses with dur 0 (the
+        // v6 world had no burn fuel — exactly what strip(6) fabricates),
+        // and the APPLY side is the upgrade: fresh TORCH_START_DUR fuel on
+        // load. Plus the v7 rules' negatives: a live torch with dur 0 is
+        // corruption, and a non-lifetime item with dur != 0 still is.
+        {
+            std::string s6 = strip(6);
+            bool patched = false;
+            std::istringstream is(s6);
+            std::string out, l;
+            while (std::getline(is, l)) {
+                if (l.rfind("slot 0 ", 0) == 0) {
+                    std::istringstream ls(l);
+                    std::string kw;
+                    int a0 = 0, c0 = 0;
+                    ls >> kw >> a0 >> c0; // 4-field line → take first 3
+                    out += "slot 0 12 2 " + std::to_string(0) + "\n"; // Torch ×2, fuel-less
+                    patched = true;
+                } else {
+                    out += l + '\n';
+                }
+            }
+            const std::filesystem::path v6Path = upgDir / "v6_fuelless_torch.apoc";
+            {
+                std::ofstream o(v6Path, std::ios::binary | std::ios::trunc);
+                o << out;
+            }
+            SaveState sv6;
+            check(patched && saveRead(v6Path, sv6),
+                  "v6 fuel-less torch parses (dur 0 = pre-burn world)");
+            if (saveRead(v6Path, sv6)) {
+                check(sv6.inv.slots[0].type == ItemType::Torch &&
+                          sv6.inv.slots[0].count == 2 &&
+                          sv6.inv.slots[0].durability == 0,
+                      "v6→v7: type+count kept, dur defaults to 0 (upgrade fill comes later)");
+            }
+
+            // Same file at v7: a live torch MUST carry fuel → rejected.
+            std::string bad = out;
+            const auto hd = bad.find("apoc-save ");
+            const auto he = bad.find('\n', hd);
+            bad.replace(hd, he - hd, "apoc-save " + std::to_string(SAVE_VERSION));
+            const std::filesystem::path v7Path = upgDir / "v7_fuelless_torch.apoc";
+            {
+                std::ofstream o(v7Path, std::ios::binary | std::ios::trunc);
+                o << bad;
+            }
+            SaveState sv7;
+            check(!saveRead(v7Path, sv7),
+                  "v7 live torch with dur 0 REJECTED (fuel is meaning, v7)");
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -454,7 +506,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v5/v4…v1 upgrades + item-type value gate, "
+                    "v7..v1 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

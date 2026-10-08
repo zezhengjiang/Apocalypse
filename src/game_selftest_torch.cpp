@@ -1,7 +1,7 @@
 // ── APOC_TORCH_TEST harness (its own file: one harness, one file) ──────────
 // Task 3e contracts: the torch widens ONLY the night pool, daylight is
 // bit-identical with or without a torch, the switch eases instead of
-// popping, and torchHeld() reads the right slot. Everything drives the two
+// popping, and torchHeld(inv_) reads the right slot. Everything drives the two
 // PURE helpers (lanternTargetRadius / stepLightRadius) — no window, no
 // render loop; the headless skip is main's usual exit 77.
 
@@ -131,28 +131,100 @@ int Game::torchSelfTest() {
                     maxFrames);
     }
 
-    // ── torchHeld(): the selector itself ──
+    // ── torchHeld(inv_): the selector itself ──
     {
         // (The harness never ran a game; slots are their value-init 0 ⇒
-        // empty ⇒ torchHeld() must be false.) Then hand ourselves a torch
+        // empty ⇒ torchHeld(inv_) must be false.) Then hand ourselves a torch
         // in slot 0 and select it.
-        check(!torchHeld(), "empty hotbar: nothing held");
+        check(!torchHeld(inv_), "empty hotbar: nothing held");
         inv_.selected = 3;
         inv_.slots[3] = {ItemType::Cloth, 2, 0}; // a MATERIAL in the slot
-        check(!torchHeld(), "cloth in the selected slot is NOT a torch");
+        check(!torchHeld(inv_), "cloth in the selected slot is NOT a torch");
         inv_.selected = 0;
         inv_.slots[0] = {ItemType::Torch, 1, 0};
-        check(torchHeld(), "selected torch → held (count 1, dur 0 fine)");
+        check(torchHeld(inv_), "selected torch → held (count 1, dur 0 fine)");
         inv_.selected = 1; // cursor elsewhere: the torch exists but isn't held
-        check(!torchHeld(), "cursor moved off → not held");
+        check(!torchHeld(inv_), "cursor moved off → not held");
         inv_.selected = 0;
         inv_.slots[0] = {ItemType::Torch, 0, 0}; // wiped slot (count 0)
-        check(!torchHeld(), "count 0 in the selected slot → not held");
+        check(!torchHeld(inv_), "count 0 in the selected slot → not held");
+    }
+
+    // ── BURN (task 4): burnDur is the free primitive — the darkness gate
+    //    around it lives in updateTorchBurn (production; the harness runs
+    //    before the loop and dispatch returns first), so everything below
+    //    drives the fuel protocol with exact counts. No wall-clock anywhere:
+    //    synthetic dt, dur decrements, toast timers.
+    {
+        const auto burn = [&](int n) {
+            int emptied = 0;
+            for (int i = 0; i < n; ++i)
+                if (burnDur(inv_, inv_.selected, lang_, audio_, toast_,
+                            toastTimer_))
+                    ++emptied;
+            return emptied;
+        };
+
+        // (i) SINGLE stick: one dur per call, the LAST tick empties the
+        //     slot AND raises the burn-out toast (part 3, the only path
+        //     that returns true for a lone torch).
+        inv_ = Inventory{};
+        inv_.add(ItemType::Torch);
+        inv_.selected = 0;
+        check(inv_.slots[0].durability == TORCH_START_DUR &&
+                  inv_.slots[0].count == 1,
+              "fresh torch starts at TORCH_START_DUR, count 1");
+        check(burn(TORCH_START_DUR - 1) == 0 &&
+                  inv_.slots[0].durability == 1 && inv_.slots[0].count == 1,
+              "dur-- per call down to the last point, stick still held");
+        toastTimer_ = 0.f;
+        toast_.clear();
+        check(burn(1) == 1 && inv_.slots[0].count == 0,
+              "last tick empties the slot (burn-out)");
+        check(toastTimer_ == TORCH_BURN_TOAST_SEC &&
+                  (lang_ == Lang::ZH ? toast_ == "火把烧尽了"
+                                     : toast_ == "The torch burned out"),
+              "burn-out toast raised (bilingual, current language)");
+
+        // (ii) STACK: the front stick pops at 0 and a FRESH stick takes the
+        //      burn (TORCH_START_DUR, part 2) — fuel never hands over empty.
+        inv_ = Inventory{};
+        inv_.add(ItemType::Torch);
+        inv_.add(ItemType::Torch);
+        inv_.selected = 0;
+        toastTimer_ = 0.f;
+        toast_.clear();
+        check(inv_.slots[0].count == 2, "second torch stacks onto one slot");
+        check(burn(TORCH_START_DUR) == 0 &&
+                  inv_.slots[0].count == 1 &&
+                  inv_.slots[0].durability == TORCH_START_DUR,
+              "front pops at 0, NEXT stick starts at full fuel");
+        check(toastTimer_ <= 0.f && toast_.empty(),
+              "no burn-out toast between sticks (a stick, not the stack)");
+        check(burn(TORCH_START_DUR) == 1 && inv_.slots[0].count == 0,
+              "second stick burns out → slot empty, one toast total");
+        check(toastTimer_ > 0.f, "stack end still raises the toast");
+
+        // (iii) Inert guards: wrong type / empty / out-of-range must not
+        //       touch anything or count as an event.
+        inv_ = Inventory{};
+        inv_.add(ItemType::Bread);
+        inv_.selected = 0;
+        const std::string keep = toast_;
+        check(!burnDur(inv_, 0, lang_, audio_, toast_, toastTimer_),
+              "non-torch slot: burnDur is a no-op");
+        check(!burnDur(inv_, HOTBAR_SLOTS, lang_, audio_, toast_, toastTimer_) &&
+                  !burnDur(inv_, -1, lang_, audio_, toast_, toastTimer_),
+              "slot out of range: no-op, no OOB write");
+        inv_.selected = 0;
+        check(!burnDur(inv_, 0, lang_, audio_, toast_, toastTimer_),
+              "empty slot: no-op");
+        toast_ = keep; // leave the lane as we found it for later blocks
     }
 
     if (fails == 0)
         std::printf("[torch] PASS (day bit-equal, night stops, lerp ladder, "
-                    "bounded easing, torchHeld selector)\n");
+                    "bounded easing, selector, burn: tick/stack/toast/guards)\n");
     else
         std::printf("[torch] FAIL (%d check(s) failed)\n", fails);
     window_.close();
