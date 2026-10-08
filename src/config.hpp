@@ -162,9 +162,9 @@ constexpr float LIGHT_R_SMOOTH_STEP = 0.012f; // view-frac per 1/60 s frame
 // ── Torch burning (task 4) ─────────────────────────────────────────────
 // Fuel lives on the stack's `dur` field (save v7; weapons already use it),
 // so "the torch" in hand depletes and the loop closes: loot → craft → night
-// light → burn out → loot again. The burn TIMER is runtime-only state
-// (torchBurnTimer_/Cd_ in Game, like bitOnce/nightWarned's companions):
-// dur itself is the truth and IS saved — a save mid-burn resumes mid-burn.
+// light → burn out → loot again. The tick accumulator is runtime-only state
+// (torchBurnCd_ in Game — ONE counter, no second ghost timer): dur itself
+// is the truth and IS saved — a save mid-burn resumes mid-burn.
 //
 // TOTAL LIFETIME ≈ 3m20s of *burning* per stick: TORCH_START_DUR points ×
 // TORCH_BURN_TICK_SEC, paid ONLY in the night hours (darkness > DARK_MIN)
