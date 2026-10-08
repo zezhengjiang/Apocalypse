@@ -11,8 +11,8 @@
 #include <vector>
 
 // ── Save / continue ─────────────────────────────────────────────────
-// Rolling slot store (8 max), versioned UTF-8 text files (layout in
-// save.cpp).
+// Rolling slot store (8 max), versioned UTF-8 text files (payload layout
+// in save.cpp, slot-store mechanics in save_store.cpp).
 //
 // Format history:
 //   v1 — original fields only (no day/night clock).
