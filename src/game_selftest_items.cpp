@@ -535,6 +535,8 @@ int Game::itemsSelfTest() {
     {
         using K = sf::Keyboard::Key;
         inv_ = Inventory{};
+        check(recipeVisibleCount(inv_) == 0,
+              "empty bag -> panel lists ZERO rows (empty state, no unaffordable greens)");
         for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth);
         inv_.add(ItemType::Alcohol);
         inv_.selected = 4; // somewhere the focus trap must PRESERVE

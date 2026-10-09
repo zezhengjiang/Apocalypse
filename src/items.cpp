@@ -330,6 +330,12 @@ bool torchHeld(const Inventory& inv) {
            inv.slots[inv.selected].type == ItemType::Torch;
 }
 
+bool burnGate(float darkness, bool held) {
+    // Strict > at the floor: TORCH_BURN_DARK_MIN is the OFF side (day is
+    // exactly 0 → daylight can never spend fuel, asserted edge-exact).
+    return held && darkness > TORCH_BURN_DARK_MIN;
+}
+
 bool pickupOverlap(float px, float py, float halfW, float drawH,
                    const GroundItem& it) {
     const float l = px - halfW, t = py, r = px + halfW, b = py + drawH;

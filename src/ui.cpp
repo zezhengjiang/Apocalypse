@@ -181,9 +181,12 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
             zh ? "↑↓ 选择   回车确认" : "Up/Down: select   Enter: confirm",
             18, sf::Color(150, 150, 150), 560.f);
 
+    // Controls row: C had NO in-game mention anywhere (task 5: the craft
+    // panel is unreachable knowledge without this line — the only surface
+    // that lists every action).
     textRow(window, font,
-            zh ? "WASD 移动  Ctrl 疾跑  E 拾取/使用  1-9 选物  空格 攻击"
-               : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit",
+            zh ? "WASD 移动  Ctrl 疾跑  E 拾取/使用  1-9 选物  空格 攻击  C 制作"
+               : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit  C craft",
             18, sf::Color(150, 150, 150), 596.f);
 }
 

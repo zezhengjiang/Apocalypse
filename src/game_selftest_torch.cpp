@@ -174,9 +174,25 @@ int Game::torchSelfTest() {
         check(inv_.slots[0].durability == TORCH_START_DUR &&
                   inv_.slots[0].count == 1,
               "fresh torch starts at TORCH_START_DUR, count 1");
-        check(burn(TORCH_START_DUR - 1) == 0 &&
+        // Walk down to the threshold: silent above it …
+        toastTimer_ = 0.f;
+        toast_.clear();
+        check(burn(TORCH_START_DUR - TORCH_LOW_FUEL_WARN - 1) == 0 &&
+                  inv_.slots[0].durability == TORCH_LOW_FUEL_WARN + 1 &&
+                  toastTimer_ <= 0.f,
+              "fuel above the threshold: silent (no early ping)");
+        // … ping fires exactly ON the crossing, once per stick (task 5) …
+        check(burn(1) == 0 && inv_.slots[0].durability == TORCH_LOW_FUEL_WARN &&
+                  toastTimer_ == TORCH_BURN_TOAST_SEC &&
+                  (lang_ == Lang::ZH ? toast_ == "火把燃料不足"
+                                     : toast_ == "Torch fuel low"),
+              "LOW-FUEL ping exactly at TORCH_LOW_FUEL_WARN (once per stick)");
+        // … then cadence continues silently to the last point.
+        toastTimer_ = 0.f;
+        toast_.clear();
+        check(burn(TORCH_LOW_FUEL_WARN - 1) == 0 &&
                   inv_.slots[0].durability == 1 && inv_.slots[0].count == 1,
-              "dur-- per call down to the last point, stick still held");
+              "after the ping it keeps burning silently to the last point");
         toastTimer_ = 0.f;
         toast_.clear();
         check(burn(1) == 1 && inv_.slots[0].count == 0,
@@ -199,11 +215,16 @@ int Game::torchSelfTest() {
                   inv_.slots[0].count == 1 &&
                   inv_.slots[0].durability == TORCH_START_DUR,
               "front pops at 0, NEXT stick starts at full fuel");
-        check(toastTimer_ <= 0.f && toast_.empty(),
-              "no burn-out toast between sticks (a stick, not the stack)");
+        check(toastTimer_ > 0.f &&
+                  (lang_ == Lang::ZH ? toast_ == "火把燃料不足"
+                                     : toast_ == "Torch fuel low"),
+              "stick 1 ended on its LOW-FUEL ping — never the burn-out line");
         check(burn(TORCH_START_DUR) == 1 && inv_.slots[0].count == 0,
-              "second stick burns out → slot empty, one toast total");
-        check(toastTimer_ > 0.f, "stack end still raises the toast");
+              "second stick burns out -> slot empty");
+        check(toastTimer_ > 0.f &&
+                  (lang_ == Lang::ZH ? toast_ == "火把烧尽了"
+                                     : toast_ == "The torch burned out"),
+              "final line is the burn-out (overwrote the ping, single lane)");
 
         // (iii) Inert guards: wrong type / empty / out-of-range must not
         //       touch anything or count as an event.
@@ -220,11 +241,26 @@ int Game::torchSelfTest() {
         check(!burnDur(inv_, 0, lang_, audio_, toast_, toastTimer_),
               "empty slot: no-op");
         toast_ = keep; // leave the lane as we found it for later blocks
+
+        // (iv) GATE quadrants (task 5): the whole burn condition as a pure
+        //      predicate — edge-exact at the floor, day NEVER burns even
+        //      when held, night never burns when something else is held.
+        check(!burnGate(0.f, true),
+              "day + held: off (daylight can never spend fuel)");
+        check(!burnGate(0.f, false), "day + unheld: off");
+        check(!burnGate(TORCH_BURN_DARK_MIN, true),
+              "AT the floor: off (strict >, boundary is the OFF side)");
+        check(burnGate(TORCH_BURN_DARK_MIN + 1e-6f, true),
+              "just above the floor: ON (boundary is edge-exact)");
+        check(!burnGate(1.f, false),
+              "deep night + unheld: dormant (bag torch is free)");
+        check(burnGate(1.f, true), "deep night + held: burning");
     }
 
     if (fails == 0)
         std::printf("[torch] PASS (day bit-equal, night stops, lerp ladder, "
-                    "bounded easing, selector, burn: tick/stack/toast/guards)\n");
+                    "bounded easing, selector, burn: tick/ping/stack/toast/"
+                    "guards/gate-quadrants)\n");
     else
         std::printf("[torch] FAIL (%d check(s) failed)\n", fails);
     window_.close();

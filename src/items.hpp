@@ -125,6 +125,12 @@ bool useSelected(Inventory& inv, Survival& s);
 // path and the window-less APOC_* harnesses call it.
 bool torchHeld(const Inventory& inv);
 
+// Task 5: the ENTIRE burn condition as a pure predicate — night (darkness
+// strictly above the floor) AND selected. Extracted so APOC_TORCH_TEST can
+// assert the four quadrants without updateTorchBurn()'s dt loop (the wall-dt
+// accumulation is exactly what a fixed-window harness must not drive).
+bool burnGate(float darkness, bool held);
+
 // ── Crafting (step D) ─────────────────────────────────────────────────────
 // FIXED recipe table — no free placement: each recipe lists its inputs
 // (type, count)×2 — a count of 0 marks "no second ingredient" — and its

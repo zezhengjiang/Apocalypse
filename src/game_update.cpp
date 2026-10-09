@@ -360,22 +360,21 @@ void Game::updatePickup() {
     }
 }
 
-// ── Task 4: torch fuel ─────────────────────────────────────────────────────
-// One dur point per TORCH_BURN_TICK_SEC WHILE (a) darkness() > threshold
-// — a real night, ramps included, never below it — AND (b) the SELECTED
-// slot holds a torch: an unselected torch in the bag is dormant (the point
-// of "held = burning"), daylight never costs fuel. The burn only shows in
-// the hotbar; the lantern radius does its own darkness() lerp every frame,
-// so this function feeds NO renderer state.
-//
-// Fuel lives on the STACK (`dur`, save v7): this block only spends it and
-// is deliberately skipped under APOC_TORCH_TEST — the harness drives
-// burnDur() directly with synthetic dt, so wall-vs-fixed timing questions
-// can't flake its ±2-frame windows (the same wall-dt reason updateHudTimers'
-// toast asserts avoid it).
+// ── Task 4/5: torch fuel ───────────────────────────────────────────────────
+// One dur point per TORCH_BURN_TICK_SEC, gated by items.cpp's PURE
+// burnGate(darkness, held) — "night (strictly past the floor) AND the
+// SELECTED slot holds a torch": an unselected torch in the bag is dormant
+// (held = burning), daylight never costs fuel. The predicate itself is what
+// APOC_TORCH_TEST asserts (all four quadrants, edge-exact) — THIS member
+// stays out of the harness on purpose: its wall-dt accumulation would flake
+// fixed-window checks, so burnDur() carries the protocol asserts instead
+// (the gate no longer needs a skip: calling it is one pure function).
+// The burn shows only in the hotbar strip/toasts; the lantern radius does
+// its own darkness() lerp every frame — this feeds NO renderer state.
+// Fuel lives on the STACK (`dur`, save v7): this block only spends it.
 void Game::updateTorchBurn(float dt) {
-    if (!torchHeld(inv_) || darkness() <= TORCH_BURN_DARK_MIN)
-        return; // daylight or a different item selected: never spend fuel
+    if (!burnGate(darkness(), torchHeld(inv_)))
+        return; // pure gate: daylight / unselected → free fuel
     torchBurnCd_ += dt; // the ONLY burn accumulator (one Cd_, no ghost
                         // timer — see game.hpp's note)
     while (torchBurnCd_ >= TORCH_BURN_TICK_SEC) {
@@ -400,8 +399,20 @@ bool burnDur(Inventory& inv, int slot, Lang lang, Audio& audio,
     ItemStack& st = inv.slots[slot];
     if (st.count <= 0 || st.type != ItemType::Torch || st.durability <= 0)
         return false;
-    if (--st.durability > 0)
+    if (--st.durability > 0) {
+        // Task 5 low-fuel ping: fires EXACTLY on the crossing (dur == the
+        // threshold), so once per stick by construction — no latch state,
+        // nothing to serialize; a stack pings one stick at a time. Same
+        // voice & lifetime as the burn-out line (they share the single
+        // toast lane and the same 2 s — the burn-out always comes later
+        // in a sequence and overwrites it, which is the correct order).
+        if (st.durability == TORCH_LOW_FUEL_WARN) {
+            audio.play(Audio::Sfx::Fail); // quiet attention cue
+            toast = lang == Lang::ZH ? "火把燃料不足" : "Torch fuel low";
+            toastTimer = TORCH_BURN_TOAST_SEC;
+        }
         return false; // front stick still has fuel
+    }
     --st.count;
     if (st.count > 0) {
         st.durability = TORCH_START_DUR; // fresh stick takes over the burn

@@ -397,7 +397,9 @@ private:
 // part 2 pops it at 0 and hands the burn to a fresh stick (TORCH_START_DUR
 // — one fresh stick per stick, never a fuelless one), part 3 (last stick)
 // empties the slot and raises the burn-out toast through the caller's toast
-// lane (single-slot rule: it overwrites, like every other toast here).
-// Returns true only on the LAST stick's burn-out. Non-torch/empty → no-op.
+// lane (single-slot rule: it overwrites, like every other toast here) and,
+// task 5, a LOW-FUEL ping on the exact dur == TORCH_LOW_FUEL_WARN crossing
+// (once per stick, no state). Returns true only on the LAST stick's
+// burn-out. Non-torch/empty → no-op.
 bool burnDur(Inventory& inv, int slot, Lang lang, Audio& audio,
              std::string& toast, float& toastTimer);

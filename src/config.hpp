@@ -178,8 +178,14 @@ constexpr float TORCH_BURN_DARK_MIN = 0.05f; // darkness() above this = night
                                              // (0 exactly between 06:00–20:30)
 constexpr int   TORCH_START_DUR     = 240;   // = 120 s of fuel per fresh torch
 constexpr float TORCH_BURN_TOAST_SEC = 2.0f; // 火把烧尽了 / The torch burned out
+// Task 5: one "get to the next craft" ping per stick when fuel crosses this
+// (= 25% of a fresh torch) — fires on the EXACT crossing inside burnDur
+// (dur == threshold), so it needs no latch state and nothing serialized;
+// without it the next event after a green bar is the slot vanishing.
+constexpr int   TORCH_LOW_FUEL_WARN = 60;   // = TORCH_START_DUR / 4 ticks
 static_assert(TORCH_BURN_TICK_SEC > 0.f && TORCH_BURN_DARK_MIN >= 0.f &&
-                  TORCH_BURN_DARK_MIN < 1.f && TORCH_START_DUR > 0,
+                  TORCH_BURN_DARK_MIN < 1.f && TORCH_START_DUR > 0 &&
+                  TORCH_LOW_FUEL_WARN > 0 && TORCH_LOW_FUEL_WARN < TORCH_START_DUR,
               "burn constants must describe a real, finite lifetime");
 
 // ── HUD display scale ───────────────────────────────────────────────
