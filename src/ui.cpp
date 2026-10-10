@@ -474,10 +474,16 @@ void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
                 zh ? "没有可制作的配方（材料不足）"
                    : "No recipe is craftable (need more materials)",
                 20, sf::Color(200, 200, 200), WIN_W * 0.5f, CL_ROW_Y0 + 24.f);
-    const int shown = std::min(avail, CL_ROWS);
-    for (int nth = 0; nth < shown; ++nth) {
+    // Sliding window (see craftRowFirst): paint ABSOLUTE rows
+    // [first, first+CL_ROWS) clipped to `avail`, each on its screen row —
+    // `sel` thus can never live outside the picture, however many recipes
+    // exist (the old implicit first=0 painted only the head page).
+    const int first = craftRowFirst(sel, avail);
+    for (int nth = first;
+         nth < avail && nth < first + CL_ROWS; ++nth) {
         const Recipe& r = recipeAt(recipeVisibleNth(inv, nth));
-        const float y = CL_ROW_Y0 + static_cast<float>(nth) * CL_ROW_H;
+        const float y = CL_ROW_Y0 +
+            static_cast<float>(nth - first) * CL_ROW_H;
         const bool on = (nth == sel) || (nth == hover);
         sf::RectangleShape row({CL_ROW_W, CL_ROW_BOX});
         row.setPosition({CL_ROW_X, y});
@@ -508,7 +514,10 @@ void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
                  on ? sf::Color(20, 20, 26) : sf::Color(232, 232, 238),
                  CL_ROW_X + 12.f, y + 12.f);
     }
-    if (avail > CL_ROWS)
+    // "more" = anything below the CURRENT window (old condition compared
+    // against avail only, so a bottom-anchored window would have claimed
+    // nothing remained while rows scrolled off the top).
+    if (avail > first + CL_ROWS)
         textMid(window, font, zh ? "…… 还有更多" : "... more below", 13,
                 sf::Color(150, 150, 160), WIN_W * 0.5f,
                 CL_ROW_Y0 + CL_ROWS * CL_ROW_H + 4.f);

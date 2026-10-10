@@ -101,11 +101,36 @@ inline int browserRowAt(float x, float y) {
     return r;
 }
 // ── Craft panel rows (step D): hit-test shaped exactly like the browser's ─
-// Pitch-hit (the 6 px gap still belongs to the row ABOVE it) — hover,
-// keyboard selection and click all route through THIS so the highlight can
-// never point at a different recipe than Enter crafts. The caller clamps the
-// returned row against recipeVisibleCount(inv) (the panel only lists what
-// is craftable — an index into ALL recipes would be a lie).
+// Pitch-hit (the 6 px gap still belongs to the row ABOVE it): returns the
+// SCREEN-ROW (0..CL_ROWS-1); the caller converts with
+// `craftRowFirst(sel, avail) + screenRow` and clamps against
+// recipeVisibleCount(inv) — hover, keyboard selection and click all derive
+// from that sum, so the highlight can never point at a different recipe
+// than Enter crafts (and a windowed bottom row maps to its ABSOLUTE index,
+// not to `bottom + 0`).
+// First VISIBLE row for a given cursor — the craft panel's sliding window
+// (content batch fixes the latent >CL_ROWS bug this rule kills): the window
+// FOLLOWS craftSel_ (bottom-anchored once the cursor leaves the first page),
+// so the selected row is ALWAYS drawn — before, `first` was implicitly 0,
+// the keyboard could sit on row 7 of a 7-row list that painted only 6, and
+// Enter crafted a row nobody could see while hovering that same pixel
+// resolved to a DIFFERENT recipe (draw mapped nth, hit-test mapped
+// screen-row + 0). Pure: draw, hover, click and the key hint all take
+// `first` from this ONE function, so they can never disagree.
+//   sel < CL_ROWS  → 0        (first page, nothing to scroll)
+//   sel ≥ CL_ROWS  → sel-CL_ROWS+1 (the cursor lands on the LAST visual row)
+// …then CLAMPED so the window never aims past the last page (a stale sel
+// beyond a shrunken avail lands on the tail page instead of an empty one).
+inline int craftRowFirst(int sel, int avail) {
+    if (sel < 0 || avail <= CL_ROWS)
+        return avail <= 0 ? 0 : (avail <= CL_ROWS ? 0 : 0); // ≤1 page ⇒ no scroll
+    const int first = sel - CL_ROWS + 1;
+    const int maxFirst = avail - CL_ROWS; // tail-anchored
+    if (first < 0)
+        return 0;
+    return first > maxFirst ? maxFirst : first;
+}
+
 inline int craftRowAt(float y) {
     if (y < CL_ROW_Y0 || y >= CL_ROW_Y0 + CL_ROWS * CL_ROW_H)
         return -1;

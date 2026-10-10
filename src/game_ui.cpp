@@ -249,10 +249,15 @@ int Game::modalHover() const {
         return r;
     }
     if (uiMode_ == UiModal::Craft) {
+        // Screen-row + THE SAME window the drawer used → absolute visible
+        // index (hit-testing and pixels share craftRowFirst, so a hovered
+        // line is always the recipe drawn there — the >CL_ROWS mismatch).
         const int r = craftRowAt(p.x, p.y);
-        if (r < 0 || r >= recipeVisibleCount(inv_))
+        const int n = recipeVisibleCount(inv_);
+        if (r < 0)
             return -1;
-        return r;
+        const int abs = craftRowFirst(craftSel_, n) + r;
+        return abs < n ? abs : -1;
     }
     return confirmButtonAt(p.x, p.y);
 }
@@ -402,9 +407,14 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
     if (uiMode_ == UiModal::Craft) {
         // Mouse = keyboard: a click SELECTS the row; clicking the SELECTED
         // row crafts it — so the panel is fully operable without arrow keys.
-        const int r = craftRowAt(p.x, p.y);
-        if (r < 0 || r >= recipeVisibleCount(inv_))
-            return; // outside the list / not craftable → no-op
+        // Same window → absolute mapping as modalHover (one rule, one sum).
+        const int scr = craftRowAt(p.x, p.y);
+        const int n = recipeVisibleCount(inv_);
+        if (scr < 0)
+            return; // outside the list
+        const int r = craftRowFirst(craftSel_, n) + scr;
+        if (r >= n)
+            return; // below the last recipe (short last page) → no-op
         if (r == craftSel_)
             craftSelected(r);
         else {

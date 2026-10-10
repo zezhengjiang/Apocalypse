@@ -537,6 +537,16 @@ int Game::itemsSelfTest() {
         inv_ = Inventory{};
         check(recipeVisibleCount(inv_) == 0,
               "empty bag -> panel lists ZERO rows (empty state, no unaffordable greens)");
+        // Window rule, pinned as numbers (draw/hover/click all read it):
+        // 0 until the cursor LEAVES the first page, then it follows it.
+        check(craftRowFirst(0, 7) == 0 && craftRowFirst(CL_ROWS - 1, 7) == 0,
+              "one page or first page: window starts at 0 (no scroll)");
+        check(craftRowFirst(CL_ROWS, CL_ROWS * 2 + 1) == 1,
+              "cursor on row 7 scrolls ONCE (old bug: first stayed 0)");
+        check(craftRowFirst(CL_ROWS + 1, CL_ROWS * 2 + 1) == 2,
+              "window follows the cursor step by step");
+        check(craftRowFirst(CL_ROWS * 9, CL_ROWS + 1) == 1,
+              "stale/overshoot sel: window tail-anchors on the LAST page");
         for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth);
         inv_.add(ItemType::Alcohol);
         inv_.selected = 4; // somewhere the focus trap must PRESERVE
