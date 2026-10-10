@@ -45,15 +45,21 @@ void Game::handleEvents() {
         if (const auto* rs = event->getIf<sf::Event::Resized>())
             fitView({rs->size.x, rs->size.y});
 
+        // APOC_SHOTS runs mute INPUT (not this event loop): resize/close
+        // must still work, but a key or click during a screenshot run can
+        // only ever be noise from whatever else shares the seat — see
+        // Game::inputMuted_ for the measured baseline poisoning this kills.
         if (const auto* kp = event->getIf<sf::Event::KeyPressed>())
-            onKeyPressed(kp->code);
+            if (!inputMuted_)
+                onKeyPressed(kp->code);
 
         // Mouse: wired ONLY for the save-system modals — there were no
         // clickable surfaces anywhere before this batch, and onModalClick()
         // is a no-op whenever uiMode_ is None, so gameplay and the existing
         // menus keep behaving exactly as before.
         if (const auto* mb = event->getIf<sf::Event::MouseButtonPressed>())
-            onModalClick(mb->button, mb->position);
+            if (!inputMuted_)
+                onModalClick(mb->button, mb->position);
     }
 }
 

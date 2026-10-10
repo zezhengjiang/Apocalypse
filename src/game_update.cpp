@@ -98,7 +98,7 @@ std::tuple<int, int> Game::updateInput() {
     // returning true while our window is unfocused (SFML docs), so alt-tabbing
     // into a terminal and typing would still steer the character. Gate
     // movement input on window focus.
-    if (window_.hasFocus()) {
+    if (window_.hasFocus() && !inputMuted_) {
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W) ||
             sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Up))
             dirR = -1;
@@ -315,6 +315,7 @@ void Game::updatePickup() {
     //    doesn't vacuum the pile in a single frame; per grab EVERY item
     //    under the player is taken (stack merging handles the space). ──
     const bool useHeld =
+        !inputMuted_ && // APOC_SHOTS runs are read-only for the player
         window_.hasFocus() && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::E);
     if (!useHeld) {
         pickupTimer_ = 0; // released → immediately eligible again

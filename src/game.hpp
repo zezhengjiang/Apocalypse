@@ -348,6 +348,15 @@ private:
                                  {static_cast<float>(WIN_W),
                                   static_cast<float>(WIN_H)}));
     float            fxTime_ = 0.f; // seconds since start (grain phase)
+    // APOC_SHOTS=1 only: swallow PLAYER input (keyboard + mouse + the
+    // polled move/attack/E gates). The WM gives the window focus when a
+    // screenshot run starts, so keystrokes typed by ANYTHING else on the
+    // machine during the run reach the game — measured poisoning a
+    // byte-stable baseline by moving the player 43 px (a stray "S"). The
+    // hasFocus() gates all read "true" for a focused window, so the only
+    // honest fix is this switch; production paths never set shotDir, so it
+    // is inert outside validation. Hook family: APOC_*.
+    bool             inputMuted_ = false;
 
     // ── Item artwork: models/things/<ItemType name>.png (user-made icons,
     //    one file per ItemType — Bread/CannedFood/Water/Medkit), loaded ONCE

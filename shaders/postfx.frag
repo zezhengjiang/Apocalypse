@@ -9,7 +9,14 @@
 // the default window context is compatibility-profile, not core), so
 // gl_FragColor / texture2D / gl_TexCoord are the built-ins we use. The
 // texture coordinates come from SFML's built-in vertex shader
-// (gl_TexCoord[0], y runs DOWN like every SFML sprite).
+// (gl_TexCoord[0], y runs UP in this pipeline — MEASURED: uv.y = 252/255
+// at the window top vs 3/255 at the bottom, gl_FragCoord as the dump-row
+// anchor. The old "y runs DOWN like every SFML sprite" note was WRONG, and
+// that is exactly how the lantern pool got mirrored: CPU-fed values
+// (psy/WIN_H) are screen y-DOWN, while uv is y-UP — every CONVERSION below
+// flips; texture2D(uScene, uv) needs the RAW v because it is internally
+// consistent with how the RT was written (which is why the world picture
+// never looked wrong).
 //
 // Tunables live here on purpose: the program is read from disk at startup, so
 // re-tuning the look never needs a rebuild.
@@ -23,7 +30,10 @@ uniform vec3  uNightTop;     // night sky colour, zenith   (0..1)
 uniform vec3  uNightBot;     // night sky colour, horizon  (0..1)
 uniform float uNightATop;    // night opacity, zenith
 uniform float uNightABot;    // night opacity, horizon
-uniform vec2  uLight;        // player-lantern centre, uv (y down)
+uniform vec2  uLight;        // lantern centre in SCREEN fractions, y-DOWN
+                             // (CPU: (psy + h/2)/WIN_H). uv is y-UP (see
+                             // the header measurement), so the pool code
+                             // flips uv before comparing — NOT this value.
 uniform float uLightR;      // lantern pool radius, view fraction (the old
                             // 0.36 is now a CPU-side constant — config.hpp's
                             // LANTERN_RADIUS_DAY/NIGHT, lerped on darkness()
@@ -59,6 +69,11 @@ void main() {
     // and a soft threshold shadow at every doorway.
     vec2 world = vec2(uv.x * uView.x + uCam.x - uView.x * 0.5,
                       uv.y * uView.y + uCam.y - uView.y * 0.5);
+    // y note: world.y also reads y-UP uv against y-DOWN uCam — but every
+    // consumer below is min(q.y, 1.0 - q.y), and mirroring is an INVARIANT
+    // of that (min(x,1-x) == min(1-x,x)): every pixel computes the identical
+    // value either way. Documented, deliberately NOT "fixed" — a coordinate
+    // read with provably zero visual effect doesn't earn a behaviour touch.
     vec2 q = fract(world / uView);
     float edgePx = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)) * uView.x;
     c *= 1.0 - uAmbient * (1.0 - smoothstep(14.0, 74.0, edgePx));
@@ -74,9 +89,22 @@ void main() {
     // block cannot touch a pixel, which is what keeps the day path identical
     // to the pre-lantern build. Inner edge = radius/18 keeps the exact
     // falloff shape of the old hardcoded smoothstep(0.36, 0.02, …).
-    float top  = 1.0 - uv.y; // 1 at the zenith, 0 at the horizon
+    float top  = uv.y; // MEASURED y-UP: 1 at the TOP = zenith, 0 = horizon.
+                       // (was `1.0 - uv.y` → the night sky's colour+ALPHA
+                       // pair rendered UPSIDE-DOWN — aBot(156) at the zenith
+                       // instead of aTop(170) — and disagreed with the
+                       // NO_SHADER VertexArray path, which has always drawn
+                       // vert(0,0, sky.top, aTop): this line makes the
+                       // shader agree with the vertex path again.)
+    // ── THE FIX (reported: "walk up, the light walks down") ─────────────
+    // uLight arrives y-DOWN from the CPU ((psy + h/2)/WIN_H, screen space),
+    // so put uv through the SAME convention BEFORE comparing: the flip used
+    // to happen only on one side of `uv - uLight`, mirroring the pool's v
+    // axis — radius and falloff were always right, the centre was upside
+    // down. Radius/aspect untouched: same inputs, one shared axis.
     float pool = smoothstep(uLightR, uLightR / 18.0,
-                            length((uv - uLight) * vec2(uView.x / uView.y, 1.0)));
+                            length((vec2(uv.x, 1.0 - uv.y) - uLight) *
+                                   vec2(uView.x / uView.y, 1.0)));
     float nA = mix(uNightABot, uNightATop, top) * (1.0 - 0.60 * pool * uDark);
     vec3  nC = mix(uNightBot, uNightTop, top);
     c = mix(c, nC, clamp(nA, 0.0, 1.0));

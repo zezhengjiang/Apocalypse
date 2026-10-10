@@ -296,9 +296,14 @@ void Game::renderGameAndPause(float dt) {
         // Horizon stays a touch lighter than the zenith (less light lost) —
         // the same 0.92 the VertexArray overlay uses.
         f.nightABot = dark * MC_NIGHT_ALPHA * 0.92f / 255.f;
+        // Player centre in SCREEN fractions, y-DOWN (psy is screen space).
+        // postfx.frag's uv is the OPPOSITE (y-UP — measured, see that
+        // file's header), so the POOL code flips the uv side; this value
+        // stays y-down, matching everything else this file computes.
+        // Feeding it y-UP instead would be the mirror bug all over again.
         f.light     = {psx / static_cast<float>(WIN_W),
                        (psy + sprites_.drawHeight() * 0.5f) /
-                           static_cast<float>(WIN_H)}; // player centre, uv
+                           static_cast<float>(WIN_H)};
         // Lantern pool radius: LANTERN_RADIUS_DAY → LANTERN_RADIUS_NIGHT on
         // the same darkness() the night overlay uses, so the light island
         // tightens smoothly as the night deepens (no 21:00 step). Shader

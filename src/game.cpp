@@ -357,6 +357,12 @@ int Game::run() {
     // surface). APOC_HURT=1 forces one hurt pulse on the frame before the
     // dump so the red edge vignette can be photographed.
     const char* shotDir = std::getenv("APOC_SHOTS");
+    // Screenshot runs are read-only for the player: the WM gives the window
+    // focus when a shoot starts, so anything typed during the ~6 s run would
+    // otherwise steer the character (measured: a stray "S" moved the player
+    // 43 px and broke a baseline that was otherwise byte-stable). Validation
+    // only — no gameplay run sets APOC_SHOTS (see inputMuted_).
+    inputMuted_ = shotDir != nullptr;
     unsigned    shotN   = 90;
     if (const char* v = std::getenv("APOC_SHOTS_N"); v && *v) {
         // Validate before the cast: atoi("junk")→0 makes `frameIdx+1 ==
