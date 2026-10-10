@@ -249,7 +249,11 @@ int Game::run() {
     // district flavour (determinism + legacy Safe/General rules), the
     // non-consumable E gate, and a save-format-v4 round-trip.
     if (const char* it = std::getenv("APOC_ITEMS_TEST"); it && *it && *it != '0')
-        return itemsSelfTest();
+        // Two halves under ONE env var (contentSelfTest split off when the
+        // content batch pushed part 1 past 600 lines): OR the results so
+        // either half failing fails the test — an assertion counts wherever
+        // it runs, the split moved text, not coverage.
+        return itemsSelfTest() | contentSelfTest();
 
     // Rolling slot store (APOC_SLOTS_TEST=1): legacy migration, the
     // 8-slot prune, full round-trip, corrupt-slot removal and clearAll —

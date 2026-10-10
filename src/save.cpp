@@ -51,7 +51,8 @@ int maxTypeFor(int version) {
     if (version <= 4) return static_cast<int>(ItemType::Alcohol);  // step B materials
     if (version <= 5) return static_cast<int>(ItemType::Knife);    // step C weapons
     if (version <= 6) return static_cast<int>(ItemType::Torch);   // step D results
-    if (version <= 7) return static_cast<int>(ItemType::Torch);   // task 4: gate untouched
+    if (version <= 7) return static_cast<int>(ItemType::Torch);   // task 4: gate frozen
+    if (version <= 8) return static_cast<int>(ItemType::Poultice); // content batch
     return static_cast<int>(ItemType::Count) - 1; // next step appends here
 }
 

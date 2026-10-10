@@ -32,6 +32,11 @@
 //        Torch) so a save holding craft output round-trips. No new lines —
 //        the craft PANEL is transient UI like the browser's cursor (never
 //        serialized): what matters on disk is the ITEMS it produced.
+//   v8 — content batch: the value gate widens to ≤14 (Herb, Poultice).
+//        No lines, no rule changes: v7's gate is FROZEN on ItemType::Torch
+//        (an old build reading a v8 file rejects a Poultice row instead of
+//        coercing it — same contract the v4→v7 gates followed), and every
+//        durability rule from v7 stands on every version.
 //   v7 — task 4: no new lines; the slot `dur` RULES widen — an ItemDef with
 //        a real lifetime (durability > 0: weapons AND the burning torch)
 //        may carry dur ∈ 1..max while count > 0 (count stays 1 for weapons,
@@ -131,7 +136,7 @@ struct SaveState {
 // Format version written by this build. Readers accept every version from
 // 1 up to this one (per-version upgrade path, see the format history
 // above); any other version fails gracefully.
-inline constexpr int SAVE_VERSION = 7;
+inline constexpr int SAVE_VERSION = 8;
 
 // Rolling store bound: every successful write prunes the oldest slot pair
 // until at most this many remain. Pure rolling — no slot class is exempt.

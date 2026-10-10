@@ -25,6 +25,9 @@ enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      Bat, IronPipe, Knife,
                      // ── step D: crafted results (append-only) ──
                      Bandage, Torch,
+                     // ── content batch: herb-craft line (append-only) ──
+                     Herb,     // Material: looted only (Wild/Shelter tables)
+                     Poultice, // Consumable, heal 4 — craft output only
                      Count };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables

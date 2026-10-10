@@ -63,7 +63,17 @@ constexpr ItemDef kItemDefs[] = {
     // — one torch at a time, full fuel when a fresh one reaches the front.
     // "Placeholder effect" now means "glow, not heat": the lantern, task 3e.
     {"火把",  "Torch",       ItemCategory::Material,    sf::Color(240, 170,  60), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   TORCH_START_DUR},
+    // ── Content batch: the herb line — MATERIAL by design (E refuses; its
+    // whole job is inputs), POUltice the mid-heal between bread and medkit.
+    {"草药",  "Herb",        ItemCategory::Material,    sf::Color(110, 176,  96), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
+    {"药膏",  "Poultice",    ItemCategory::Consumable,  sf::Color(168, 214, 150), 0.f,   0.f,   0.f, 0.f,  4.f,  0.f,   0.f,  0.f,   0},
 };
+static_assert(kItemDefs[static_cast<int>(ItemType::Poultice)].heal <
+                  kItemDefs[static_cast<int>(ItemType::Bandage)].heal,
+              "poultice must heal LESS than bandage (its whole identity: 2 herbs / no alcohol)");
+static_assert(kItemDefs[static_cast<int>(ItemType::Poultice)].heal <
+                  kItemDefs[static_cast<int>(ItemType::Medkit)].heal,
+              "poultice must heal less than the medkit (field kit stays the big one)");
 static_assert(kItemDefs[static_cast<int>(ItemType::Bat)].damage >
                   PLAYER_ATTACK_DMG,
               "Bat must beat the empty hand (7) or the craft is a trap");
@@ -108,6 +118,13 @@ constexpr Recipe kRecipes[] = {
     {{{ItemType::Plank, 2}, {ItemType::MetalParts, 2}}, ItemType::IronPipe, 1},
     {{{ItemType::Plank, 2}, {ItemType::Medkit, 0}}, ItemType::Bat, 1}, // 1 input
     {{{ItemType::MetalParts, 1}, {ItemType::Cloth, 1}}, ItemType::Knife, 1},
+    // ── Content batch (7th/8th — the sliding window from the fix batch
+    // makes this the first case where >CL_ROWS recipes can ALL be craftable):
+    //   the STABILISER: cheaper-but-weaker field heal (herbs, no alcohol);
+    //   the STABILISER-COMBAT path: fresh herbs → bandage without looting
+    //   shelter alcohol — Wild zones become a medkit farm you must clear.
+    {{{ItemType::Herb, 2}, {ItemType::Medkit, 0}}, ItemType::Poultice, 1},
+    {{{ItemType::Herb, 1}, {ItemType::Cloth, 1}}, ItemType::Bandage, 1},
 };
 
 
@@ -374,15 +391,36 @@ constexpr LootRow kLootMall[] = {
     {ItemType::MetalParts, 5},
 }; // 100
 constexpr LootRow kLootShelter[] = {
-    {ItemType::Water, 26}, {ItemType::Bread, 24}, {ItemType::CannedFood, 20},
-    {ItemType::Alcohol, 16}, {ItemType::Cloth, 14},
+    // +Herb 6 (content batch): the havens stock field-dressing raws, paid
+    // by Water 26→24, Bread 24→20, Alcohol 16→18, Cloth 14→12 (Canned holds
+    // 20) — six rows sum to 100 exactly. General/Mall/Industrial are
+    // byte-frozen (the legacy 4-type guarantee sits on General alone).
+    {ItemType::Water, 24}, {ItemType::Bread, 20}, {ItemType::CannedFood, 20},
+    {ItemType::Alcohol, 18}, {ItemType::Cloth, 12}, {ItemType::Herb, 6},
 }; // 100
 constexpr LootRow kLootWild[] = {
-    {ItemType::Plank, 28}, {ItemType::Cloth, 24}, {ItemType::Alcohol, 20},
-    {ItemType::Bread, 14}, {ItemType::MetalParts, 14},
+    // +Herb 20 (content batch): wasteland thickets ARE the herb patch —
+    // clearing Wild zones is the poultice/bandage farm. Paid by Plank
+    // 28→24, Cloth 24→20, Alcohol 20→16, Metal 14→6; Bread holds at 14 —
+    // six rows sum to 100 exactly; every OTHER table is byte-frozen.
+    {ItemType::Plank, 24}, {ItemType::Cloth, 20}, {ItemType::Herb, 20},
+    {ItemType::Alcohol, 16}, {ItemType::Bread, 14}, {ItemType::MetalParts, 6},
 }; // 100
 static_assert(kLootGeneral[1].weight == 30 && kLootGeneral[3].weight == 10,
               "the General table must keep the legacy 35/30/25/10 cuts");
+
+// Every table must total EXACTLY 100 (the roll is %100 — a wrong total
+// would silently re-weight or leave rolls unreachable). Pinned AFTER the
+// content batch touched Wild/Shelter, so future edits fail at compile time.
+static_assert(kLootGeneral[0].weight + kLootGeneral[1].weight +
+                      kLootGeneral[2].weight + kLootGeneral[3].weight == 100 &&
+                  kLootWild[0].weight + kLootWild[1].weight +
+                      kLootWild[2].weight + kLootWild[3].weight +
+                      kLootWild[4].weight + kLootWild[5].weight == 100 &&
+                  kLootShelter[0].weight + kLootShelter[1].weight +
+                      kLootShelter[2].weight + kLootShelter[3].weight +
+                      kLootShelter[4].weight + kLootShelter[5].weight == 100,
+              "loot tables must sum to exactly 100 (roll = %100)");
 
 // Cumulative pick: `roll` in [0,100) walked against the table's weights.
 template <std::size_t N>

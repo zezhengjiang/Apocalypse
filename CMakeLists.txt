@@ -36,7 +36,8 @@ add_executable(Apocalypse
     src/game_selftest.cpp  # APOC_* self-test harnesses (see tests below)
     src/game_selftest_night.cpp # APOC_NIGHT_TEST harness
     src/game_selftest_slots.cpp # APOC_SLOTS_TEST harness
-    src/game_selftest_items.cpp # APOC_ITEMS_TEST harness (step B)
+    src/game_selftest_items.cpp # APOC_ITEMS_TEST harness part 1 (step B)
+    src/game_selftest_content.cpp # APOC_ITEMS_TEST part 2 (content batch)
     src/game_selftest_torch.cpp # APOC_TORCH_TEST harness (3e)
     src/audio.cpp
     src/player.cpp

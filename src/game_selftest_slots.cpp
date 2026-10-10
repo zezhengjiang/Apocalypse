@@ -6,6 +6,7 @@
 #include "save.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -235,6 +236,7 @@ int Game::slotsSelfTest() {
                     (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);
                 const bool dropGround = toVersion < 4; // no materials before v4
                 const bool dropDur = toVersion < 5;    // `dur` is a v5 field
+                const bool dropHerb = toVersion <= 7;   // content predates v8
                 if (dropWarn || dropClock)
                     continue; // the lines this version predates
                 if (dropDur && l.rfind("slot ", 0) == 0) {
@@ -248,6 +250,29 @@ int Game::slotsSelfTest() {
                     // would reject them anyway. Zero the count, drop the rows.
                     if (l.rfind("ground ", 0) == 0) { out += "ground 0\n"; continue; }
                     if (l.rfind("gitem ", 0) == 0) continue;
+                }
+                if (dropHerb && l.rfind("gitem ", 0) == 0) {
+                    // v4..v7 predates CONTENT (Herb=13 / Poultice=14 never
+                    // dropped): its gate tops out at ≤12, so a real file of
+                    // that version held whatever legacy type sits at that
+                    // floor — Water (2) on EVERY version. Demote, don't drop
+                    // (positions + coordinates stay byte-true; only the type
+                    // the old build couldn't represent changes). Mirrors
+                    // save.cpp's ladder — the gate itself is pinned by the
+                    // parse assertions BELOW, so a drifted ladder fails
+                    // them, not this table.
+                    const int allowed = toVersion <= 7 ? 12 : 14;
+                    std::istringstream gs(l);
+                    std::string kw2;
+                    int gi2 = 0, typ = 0;
+                    float gx2 = 0.f, gy2 = 0.f;
+                    gs >> kw2 >> gi2 >> typ >> gx2 >> gy2;
+                    if (typ > allowed) typ = 2; // Water — legal on all versions
+                    char buf[96];
+                    std::snprintf(buf, sizeof buf, "gitem %d %.6g %.6g",
+                                  typ, static_cast<double>(gx2),
+                                  static_cast<double>(gy2));
+                    l = buf;
                 }
                 out += l + '\n';
             }
@@ -485,6 +510,52 @@ int Game::slotsSelfTest() {
                   "v7 live torch with dur 0 REJECTED (fuel is meaning, v7)");
         }
 
+        // v7 → v8 (content batch): a v7 file may NOT name an Herb (=13);
+        // the SAME row stamped v8 parses — the gate widened by ONE version
+        // step, nothing else (v7's dur rules untouched on both sides).
+        {
+            // Base text = the round-trip slot stamped `v7`, then ONE extra
+            // ground row: `ground N` MUST be bumped too — saveRead reads
+            // exactly N gitem lines, so appending without it would fail as a
+            // LINE-COUNT error and the rejection below would pass VACUOUSLY
+            // (right answer, wrong reason — and the v8 half would not parse).
+            auto stamped = [&](int ver) {
+                std::string t = strip(7);
+                const auto hd = t.find("apoc-save ");
+                t.replace(hd, t.find('\n', hd) - hd,
+                          "apoc-save " + std::to_string(ver));
+                const auto g = t.find("ground ");
+                const auto ge = t.find('\n', g);
+                const int n = std::atoi(t.c_str() + g + 7);
+                t.replace(g, ge - g, "ground " + std::to_string(n + 1));
+                const auto e = t.find("\nenemy "); // END of the gitem run —
+                // NOT `end`: enemy records sit between the last gitem and
+                // the end marker, and saveRead reads exactly N gitems right
+                // after `ground` (my first draft inserted past them → the
+                // parser never saw the row and failed as a line-count error).
+                t.insert(e, "\ngitem 13 500.5 500.5"); // Herb
+                return t;
+            };
+            const std::filesystem::path v7Path = upgDir / "v7_with_herb.apoc";
+            {
+                std::ofstream o(v7Path, std::ios::binary | std::ios::trunc);
+                o << stamped(7);
+            }
+            SaveState bad7;
+            check(!saveRead(v7Path, bad7),
+                  "v7 file naming Herb (=13) REJECTED (gate frozen at Torch)");
+            const std::filesystem::path v8Path = upgDir / "v8_with_herb.apoc";
+            {
+                std::ofstream o(v8Path, std::ios::binary | std::ios::trunc);
+                o << stamped(SAVE_VERSION);
+            }
+            SaveState good8;
+            check(saveRead(v8Path, good8) && !good8.groundItems.empty() &&
+                      good8.groundItems.back().type == ItemType::Herb &&
+                      static_cast<int>(good8.groundItems.size()) > 780,
+                  "v8 stamps through: the same Herb row parses (≤ Poultice)");
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -506,7 +577,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v7..v1 upgrades + item-type value gate, "
+                    "v8..v1 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else
