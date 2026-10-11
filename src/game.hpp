@@ -146,6 +146,11 @@ private:
     int  torchSelfTest();     // APOC_TORCH_TEST harness (3e); 0 = pass
     int  itemsSelfTest();     // APOC_ITEMS_TEST harness part 1 (step B); 0=pass
     int  contentSelfTest();   // …part 2: content batch (herb line + pins); 0=pass
+    int  debugSelfTest();     // APOC_DEBUG_TEST harness (task 6); 0 = pass
+    // Env-var harness chain run() delegates to (body in game_selftest.cpp,
+    // the harness home): >=0 = process exit code for that APOC_* hook,
+    // -1 = none matched and boot continues.
+    int  harnessDispatch();
 
     // ── Save-system UI (browser + return-to-title confirm) ─────────────
     // Both are MODALS layered over an existing state (menu or pause)
@@ -162,6 +167,12 @@ private:
     void openCraftModal();
     void closeCraftModal();
     void craftSelected(int visibleRow); // Enter/click: craft or say why not
+    // Debug panel (task 6): opened from the LIVE run by the menu's 调试模式
+    // row (which flags debugMode_ and starts a run) or F1 afterwards; Esc/F1
+    // close back to Game. Actions mutate fields the save already carries.
+    void openDebugModal();
+    void closeDebugModal();
+    void debugAction(int row); // row ∈ DEBUG_UI_COUNT, same order as draw
     void handleModalKey(sf::Keyboard::Key key);
     void onModalClick(sf::Mouse::Button button, sf::Vector2i pos);
     void activateConfirm(); // 确认 → title (no save, by design)
@@ -171,11 +182,18 @@ private:
     sf::Vector2f logicalMouse() const; // cursor → 800×800 view space
     void drawAutosaveBadge(); // bottom-left ring, both shader paths
 
-    UiModal uiMode_   = UiModal::None; // None | Browser | Confirm | Craft
+    UiModal uiMode_   = UiModal::None; // None | Browser|Confirm|Craft|Debug
     bool    uiFromPause_ = false;      // browser opened from Pause?
     int     browserSel_  = 0;          // keyboard selection into browser_
     int     confirmSel_  = 0;          // 0 = 确认, 1 = 取消
     int     craftSel_    = 0;          // craft panel: VISIBLE-row cursor
+    int     debugSel_    = 0;          // debug panel: VISIBLE-row cursor
+    // Session flag: this run is a DEBUG one (menu row 调试模式 / Debug Mode).
+    // SESSION-ONLY on purpose: never serialized (startRun doesn't clear it —
+    // the flag lives for the PROCESS, so a death→respawn keeps debugging),
+    // and every panel action writes fields the save already carries, so no
+    // format change rides on it. Cleared only by process exit.
+    bool    debugMode_   = false;
     std::vector<BrowserSlot> browser_; // built on open, freed on close
     float   badgeTimer_ = 0.f;         // seconds left of the autosave badge
 

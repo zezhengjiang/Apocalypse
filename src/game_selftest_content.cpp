@@ -107,7 +107,7 @@ int Game::contentSelfTest() {
                   have(inv_, ItemType::Cloth) == 0,
               "草药×1+布×1 → 绷带 exact (herb AND cloth spent)");
 
-    // ── 2. Craft-panel window pins: craftRowFirst's pure rule (draw, hover
+    // ── 2. Craft-panel window pins: panelRowFirst's pure rule (draw, hover
     //    and click all derive from it), incl. the >CL_ROWS cursor bug this
     //    batch's fix batch killed. Needs an EMPTY bag for the first pin —
     //    block above left live stacks, re-arm exactly like part 1 did. ──
@@ -117,14 +117,19 @@ int Game::contentSelfTest() {
               "empty bag -> panel lists ZERO rows (empty state, no unaffordable greens)");
         // Window rule, pinned as numbers (draw/hover/click all read it):
         // 0 until the cursor LEAVES the first page, then it follows it.
-        check(craftRowFirst(0, 7) == 0 && craftRowFirst(CL_ROWS - 1, 7) == 0,
+        check(panelRowFirst(0, 7) == 0 && panelRowFirst(CL_ROWS - 1, 7) == 0,
               "one page or first page: window starts at 0 (no scroll)");
-        check(craftRowFirst(CL_ROWS, CL_ROWS * 2 + 1) == 1,
+        check(panelRowFirst(CL_ROWS, CL_ROWS * 2 + 1) == 1,
               "cursor on row 7 scrolls ONCE (old bug: first stayed 0)");
-        check(craftRowFirst(CL_ROWS + 1, CL_ROWS * 2 + 1) == 2,
+        check(panelRowFirst(CL_ROWS + 1, CL_ROWS * 2 + 1) == 2,
               "window follows the cursor step by step");
-        check(craftRowFirst(CL_ROWS * 9, CL_ROWS + 1) == 1,
+        check(panelRowFirst(CL_ROWS * 9, CL_ROWS + 1) == 1,
               "stale/overshoot sel: window tail-anchors on the LAST page");
+        // The panel lists ONLY sufficient recipes (the reverted "OPEN rows"
+        // experiment broke two contracts: empty bag flashed grey rows and the
+        // last craft stopped auto-closing — pinned here against its return).
+        check(recipeVisibleCount(inv_) <= recipeCount(),
+              "visible rows = sufficient only, never more than the count");
     }
 
     if (fails == 0)

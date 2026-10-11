@@ -14,20 +14,13 @@ namespace {
 
 using ui_draw::textRow; // shared with ui_hud.cpp (the HUD block)
 using ui_draw::textMid;
+using ui_draw::textLeft; // browser rows (drawn here) + panels (ui_craft.cpp)
+using ui_draw::modalDim; // browser dims (drawn here) + panels
 
 
 // The three anchors below all funnel through placeText(), so every glyph in
 // the save UI lands on a whole pixel — same "blur fix" as the HUD. Layout
 // math may be fractional; only the final position is floored.
-// Ink-TOP anchored (y = top of the glyphs), left edge at x.
-void textLeft(sf::RenderWindow& window, const sf::Font& font,
-              std::string_view utf8, unsigned size, sf::Color color,
-              float x, float y) {
-    CachedText ct = cachedText(font, utf8, size);
-    ct.text.setFillColor(color);
-    placeText(ct, x - ct.bounds.position.x, y - ct.bounds.position.y);
-    window.draw(ct.text);
-}
 // Ink-top anchored, right edge at rx.
 void textRight(sf::RenderWindow& window, const sf::Font& font,
                std::string_view utf8, unsigned size, sf::Color color,
@@ -39,25 +32,6 @@ void textRight(sf::RenderWindow& window, const sf::Font& font,
     window.draw(ct.text);
 }
 
-// Modal dim in PIXEL space. Drawn in the base view it would only cover the
-// 800×800 area, leaving the letterbox strips of a non-square window bright —
-// which reads as a decorative frame instead of "everything behind is
-// inactive". An explicit 1-unit-per-pixel view covers the whole framebuffer;
-// window.getDefaultView() does NOT (it is the view the target was CREATED
-// with — 800×800 here — so a window the WM later resized leaves the bottom
-// strip of the dim short). The caller's view is restored before we return.
-void modalDim(sf::RenderWindow& window, std::uint8_t alpha) {
-    const sf::View keep = window.getView();
-    const sf::Vector2u px = window.getSize();
-    window.setView(sf::View(sf::FloatRect(
-        {0.f, 0.f},
-        {static_cast<float>(px.x), static_cast<float>(px.y)})));
-    sf::RectangleShape dim({static_cast<float>(px.x),
-                            static_cast<float>(px.y)});
-    dim.setFillColor(sf::Color(0, 0, 0, alpha));
-    window.draw(dim);
-    window.setView(keep);
-}
 
 // ── Save-browser formatting (raw SaveMeta values → display strings) ─────
 // The in-game clock uses the HUD's own rule — minutes floored to 5 — so a
@@ -134,13 +108,15 @@ void drawFit(sf::RenderWindow& window, const sf::Texture& tex,
 
 // Nav half of the conditional main-menu list (see MainMenuEntry): wraps
 // over the entries that are actually DRAWN for `hasSave`.
-int stepMainMenuEntry(int cur, int dir, bool hasSave) {
+int stepMainMenuEntry(int cur, int dir, bool hasSave, bool hasDebug) {
     int order[MENU_COUNT];
     int n = 0;
     if (hasSave)
         order[n++] = MENU_LOAD;
     order[n++] = MENU_NEW_RUN;
     order[n++] = MENU_LANGUAGE;
+    if (hasDebug)
+        order[n++] = MENU_DEBUG; // exists only while debugMode_
     order[n++] = MENU_EXIT;
     int idx = 0;
     for (int i = 0; i < n; ++i)
@@ -150,7 +126,7 @@ int stepMainMenuEntry(int cur, int dir, bool hasSave) {
 }
 
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, int menuSel, bool hasSave) {
+                  Lang lang, int menuSel, bool hasSave, bool debugOpen) {
     window.clear(sf::Color(15, 15, 25));
     if (!fontOk) return;
     const bool zh = (lang == Lang::ZH);
@@ -160,21 +136,28 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 
     // Order MUST match the MENU_* indices the handler switches on, and the
     // LOAD row exists ONLY while there is a slot to read (spec: never a
-    // greyed-out entry — hide it). With saves: 读取存档 / 开始游戏 / 语言 / 退出;
-    // without: 开始游戏 / 语言 / 退出.
-    float y = 320.f;
+    // greyed-out entry — hide it). The DEBUG row follows the same law for
+    // the debugMode_ flag (debugUiOpen): 读取存档 / 开始游戏 / 语言 / [调试] / 退出.
+    // Layout (task 6): SIX rows now exist at max (load/new/lang/debug/exit
+    // ×…), and the OLD grid (y0 320, step 62) put row 6 at 568 — straight
+    // through the 560-footer hint. New grid packs the same column ABOVE the
+    // footers untouched (256 + 5×52 = 516, +28px glyph = 544 < 560), so the
+    // two footer lines keep their pixel-exact legacy positions.
+    float y = 256.f;
     const auto row = [&](int id, const char* zhS, const char* enS) {
         std::string s = (id == menuSel ? "> " : "   ");
         s += zh ? zhS : enS;
         const sf::Color c = (id == menuSel) ? sf::Color::Yellow
                                             : sf::Color::White;
         textRow(window, font, s, 28, c, y);
-        y += 62.f;
+        y += 52.f;
     };
     if (hasSave)
         row(MENU_LOAD, "读取存档", "Load Saves");
     row(MENU_NEW_RUN, "开始游戏", "New Game");
     row(MENU_LANGUAGE, "语言：中文", "Language: English");
+    if (debugOpen)
+        row(MENU_DEBUG, "调试模式", "Debug Mode");
     row(MENU_EXIT, "退出游戏", "Exit Game");
 
     textRow(window, font,
@@ -183,11 +166,15 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 
     // Controls row: C had NO in-game mention anywhere (task 5: the craft
     // panel is unreachable knowledge without this line — the only surface
-    // that lists every action).
-    textRow(window, font,
-            zh ? "WASD 移动  Ctrl 疾跑  E 拾取/使用  1-9 选物  空格 攻击  C 制作"
-               : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit  C craft",
-            18, sf::Color(150, 150, 150), 596.f);
+    // that lists every action); F1 joins it for exactly the same reason,
+    // printed ONLY while this session is a debug one (a key that does
+    // nothing must not be advertised — debugUiOpen mirrors the row's rule).
+    std::string ctrl = zh
+        ? "WASD 移动  Ctrl 疾跑  E 拾取/使用  1-9 选物  空格 攻击  C 制作"
+        : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit  C craft";
+    if (debugOpen)
+        ctrl += zh ? "  F1 调试" : "  F1 debug";
+    textRow(window, font, ctrl, 18, sf::Color(150, 150, 150), 596.f);
 }
 
 // ── Save-slot browser ───────────────────────────────────────────────────
@@ -433,97 +420,4 @@ void drawConfirmDialog(sf::RenderWindow& window, const sf::Font& font,
             zh ? "回车确认   Esc 取消   ←→ 选择"
                : "Enter: confirm   Esc: cancel   ←/→: choose",
             14, sf::Color(150, 150, 150), WIN_W * 0.5f, 478.f);
-}
-
-// ── Craft panel (step D) ───────────────────────────────────────────────────
-// Modal over the FROZEN run (state flips to Pause on open — same contract as
-// the save browser: the world stops, this is the only live surface). Lists
-// ONLY craftable recipes; `sel`/`hover` are VISIBLE-row indices — the same
-// two-integer selection model every other modal uses, fed by the same
-// CL_* geometry the hit-test in ui.hpp shares, so pixels and mouse agree.
-void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
-                    bool fontOk, Lang lang, const Inventory& inv,
-                    int sel, int hover) {
-    modalDim(window, 195); // darker than a pause dim — nothing behind matters
-    if (!fontOk)
-        return;
-    const bool zh = (lang == Lang::ZH);
-
-    // Panel chrome: shadow + board (CF_ family — gold outline = live).
-    sf::RectangleShape shadow({CL_W, CL_H});
-    shadow.setPosition({CL_X + 4.f, CL_Y + 4.f});
-    shadow.setFillColor(sf::Color(0, 0, 0, 150));
-    window.draw(shadow);
-    sf::RectangleShape panel({CL_W, CL_H});
-    panel.setPosition({CL_X, CL_Y});
-    panel.setFillColor(sf::Color(18, 18, 26, 246));
-    panel.setOutlineThickness(2.f);
-    panel.setOutlineColor(sf::Color(240, 200, 80));
-    window.draw(panel);
-
-    textMid(window, font, zh ? "制作" : "CRAFTING", 30,
-            sf::Color(240, 200, 80), WIN_W * 0.5f, 252.f);
-    textMid(window, font,
-            zh ? "材料足够时显示 · 制作消耗材料"
-               : "shown when you have the materials - crafting spends them",
-            14, sf::Color(170, 170, 185), WIN_W * 0.5f, 288.f);
-
-    const int avail = recipeVisibleCount(inv);
-    if (avail == 0)
-        textMid(window, font,
-                zh ? "没有可制作的配方（材料不足）"
-                   : "No recipe is craftable (need more materials)",
-                20, sf::Color(200, 200, 200), WIN_W * 0.5f, CL_ROW_Y0 + 24.f);
-    // Sliding window (see craftRowFirst): paint ABSOLUTE rows
-    // [first, first+CL_ROWS) clipped to `avail`, each on its screen row —
-    // `sel` thus can never live outside the picture, however many recipes
-    // exist (the old implicit first=0 painted only the head page).
-    const int first = craftRowFirst(sel, avail);
-    for (int nth = first;
-         nth < avail && nth < first + CL_ROWS; ++nth) {
-        const Recipe& r = recipeAt(recipeVisibleNth(inv, nth));
-        const float y = CL_ROW_Y0 +
-            static_cast<float>(nth - first) * CL_ROW_H;
-        const bool on = (nth == sel) || (nth == hover);
-        sf::RectangleShape row({CL_ROW_W, CL_ROW_BOX});
-        row.setPosition({CL_ROW_X, y});
-        row.setFillColor(on ? sf::Color(240, 200, 80, 235)
-                            : sf::Color(34, 34, 46, 240));
-        row.setOutlineThickness(on ? 2.f : 1.f);
-        row.setOutlineColor(on ? sf::Color(255, 236, 170)
-                               : sf::Color(110, 110, 124));
-        window.draw(row);
-
-        // "> out ×N   <- in0×n + in1×n" (count 0 = no second ingredient)
-        const ItemDef& od = itemDef(r.out);
-        const ItemDef& i0 = itemDef(r.in[0].type);
-        const ItemDef& i1 = itemDef(r.in[1].type);
-        std::string line = on ? "> " : "  ";
-        line += zh ? od.nameZh : od.nameEn;
-        line += " ×" + std::to_string(r.outCount);
-        line += zh ? "   ←  " : "   <-  ";
-        line += zh ? i0.nameZh : i0.nameEn;
-        if (r.in[0].count > 0)
-            line += "×" + std::to_string(r.in[0].count);
-        if (r.in[1].count > 0) {
-            line += " + ";
-            line += zh ? i1.nameZh : i1.nameEn;
-            line += "×" + std::to_string(r.in[1].count);
-        }
-        textLeft(window, font, line, 18,
-                 on ? sf::Color(20, 20, 26) : sf::Color(232, 232, 238),
-                 CL_ROW_X + 12.f, y + 12.f);
-    }
-    // "more" = anything below the CURRENT window (old condition compared
-    // against avail only, so a bottom-anchored window would have claimed
-    // nothing remained while rows scrolled off the top).
-    if (avail > first + CL_ROWS)
-        textMid(window, font, zh ? "…… 还有更多" : "... more below", 13,
-                sf::Color(150, 150, 160), WIN_W * 0.5f,
-                CL_ROW_Y0 + CL_ROWS * CL_ROW_H + 4.f);
-
-    textMid(window, font,
-            zh ? "↑↓ 选择   回车制作   Esc 关闭"
-               : "Up/Down: select   Enter: craft   Esc: close",
-            14, sf::Color(150, 150, 150), WIN_W * 0.5f, CL_HINT_Y);
 }

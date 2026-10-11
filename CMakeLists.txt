@@ -39,6 +39,7 @@ add_executable(Apocalypse
     src/game_selftest_items.cpp # APOC_ITEMS_TEST harness part 1 (step B)
     src/game_selftest_content.cpp # APOC_ITEMS_TEST part 2 (content batch)
     src/game_selftest_torch.cpp # APOC_TORCH_TEST harness (3e)
+    src/game_selftest_debug.cpp # APOC_DEBUG_TEST harness (task 6)
     src/audio.cpp
     src/player.cpp
     src/player_sprites.cpp
@@ -52,6 +53,8 @@ add_executable(Apocalypse
     src/resources.cpp
     src/display_check.cpp
     src/ui.cpp           # menus/browser/confirm + shared UI helpers
+    src/ui_craft.cpp     # craft + debug panels (split from ui.cpp)
+    src/game_craft.cpp   # craft+debug panel lifecycles (split from game_ui)
     src/ui_hud.cpp        # HUD layer split out of ui.cpp (see ui.hpp file map)
     src/postfx.cpp
     src/sprite_selftest.cpp
@@ -90,7 +93,7 @@ add_dependencies(copy_assets Apocalypse)
 # (SKIP_REGULAR_EXPRESSION stays as a belt-and-braces for the message).
 enable_testing()
 set(_APOC_SKIP_NO_DISPLAY "Cannot open a window")   # display_check.cpp wording
-foreach(_t SAVE SLOTS AUDIO COLLISION NIGHT ITEMS TORCH)
+foreach(_t SAVE SLOTS AUDIO COLLISION NIGHT ITEMS TORCH DEBUG)
     string(TOLOWER "${_t}" _tlow)
     add_test(NAME ${_tlow}
              COMMAND Apocalypse

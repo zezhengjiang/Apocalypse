@@ -161,16 +161,18 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
         }
     } else if (s == GameState::Menu) {
         // Main-menu entries — see MENU_* in ui.hpp: 0=load (HIDDEN without
-        // a save, never greyed), 1=new run, 2=language, 3=exit. Navigation
+        // a save, never greyed), 1=new run, 2=language, 3=debug (HIDDEN
+        // unless debugMode_), 4=exit. Navigation
         // runs over the VISIBLE set via stepMainMenuEntry(), so the hidden
         // 读取存档 row can never be selected (and a cursor left on it clamps
         // in renderMenu before anything is drawn).
-        const bool has = anySaves();
+        const bool has    = anySaves();
+        const bool hasDbg = debugUiOpen(debugMode_); // the draw rule, shared
         if (key == K::Up || key == K::W) {
-            menuSel_ = stepMainMenuEntry(menuSel_, -1, has);
+            menuSel_ = stepMainMenuEntry(menuSel_, -1, has, hasDbg);
             audio_.play(Sfx::MenuMove);
         } else if (key == K::Down || key == K::S) {
-            menuSel_ = stepMainMenuEntry(menuSel_, +1, has);
+            menuSel_ = stepMainMenuEntry(menuSel_, +1, has, hasDbg);
             audio_.play(Sfx::MenuMove);
         } else if (key == K::Left || key == K::Right || key == K::A || key == K::D) {
             if (menuSel_ == MENU_LANGUAGE)
@@ -188,6 +190,15 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 startRun();
             else if (menuSel_ == MENU_LANGUAGE)
                 lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
+            else if (menuSel_ == MENU_DEBUG) {
+                // Task 6: the debug entry starts a run WITH the panel already
+                // up — spec's "select it, then adjust time/resources in
+                // game". debugMode_ flags the SESSION (the row appears in
+                // every later menu visit; F1 re-opens the panel in any run).
+                debugMode_ = true;
+                startRun();
+                openDebugModal();
+            }
             else
                 window_.close();
         }
@@ -203,6 +214,16 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             // One swing per press (KeyPressed never auto-repeats here);
             // the cooldown gate lives in updateGame so this stays a flag.
             attackNow_ = true;
+        } else if (key == K::F1) {
+            // Task 6: the debug panel, AVAILABLE ONLY in a debug session
+            // (the row that set debugMode_ is the only way in). state flips
+            // to Pause inside — same freeze contract as the craft panel.
+            if (debugMode_) {
+                openDebugModal();
+                audio_.play(Sfx::MenuMove);
+            }
+            // not a debug session: F1 is not in the controls list either
+            // (renderMenu prints "F1 debug" only behind debugUiOpen)
         } else if (key == K::C) {
             // Step D: the craft panel. state flips to Pause inside, so this
             // is the freeze point — same as opening the save browser from
@@ -223,7 +244,19 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 toastTimer_ = 1.6f;
             } else {
                 audio_.play(Sfx::Fail); // nothing usable in this slot
-                toast_ = lang_ == Lang::ZH ? "无法使用" : "Can't use that";
+                // Split the message by WHY (task 6): a craftable-only item
+                // (materials/weapons) gets actionable advice — the failure
+                // the debug panel exists to fix — while consumables-at-full
+                // keep the classic line.
+                const ItemDef& d = itemDef(inv_.slots[inv_.selected].type);
+                const bool craftInput =
+                    d.category == ItemCategory::Material ||
+                    d.category == ItemCategory::Weapon;
+                toast_ = lang_ == Lang::ZH
+                    ? (craftInput ? "无法使用 — 可在 C 制作"
+                                  : "无法使用")
+                    : (craftInput ? "Can't use it - craft with C"
+                                  : "Can't use that");
                 toastTimer_ = 1.2f;
             }
         }

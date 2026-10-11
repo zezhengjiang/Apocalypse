@@ -24,9 +24,16 @@ enum MainMenuEntry {
     MENU_LOAD     = 0, // 读取存档 / Load Saves → opens the slot browser
     MENU_NEW_RUN  = 1, // 开始游戏 / New Game
     MENU_LANGUAGE = 2,
-    MENU_EXIT     = 3,
-    MENU_COUNT    = 4,
+    MENU_DEBUG    = 3, // 调试模式 / Debug Mode → new run + debug panel (task 6)
+    MENU_EXIT     = 4,
+    MENU_COUNT    = 5,
 };
+
+// Debug entry exists ONLY when the session asked for it (debugMode_, the
+// Game-side flag the row itself sets): the flag is process-lifetime, so
+// renderMenu passes debugUiOpen(debugMode_) and drawMainMenu prints BOTH
+// the row and the F1 footer hint conditionally — never for a plain session.
+bool debugUiOpen(bool debugMode);
 enum PauseMenuEntry {
     PAUSE_LANGUAGE  = 0,
     PAUSE_CONTINUE  = 1,
@@ -41,7 +48,7 @@ enum PauseMenuEntry {
 // new GameStates: the frame keeps rendering whatever is behind them and
 // onKeyPressed routes ALL keys here first while one is open (focus trap —
 // the pause entries underneath must not react).
-enum class UiModal { None, Browser, Confirm, Craft };
+enum class UiModal { None, Browser, Confirm, Craft, Debug };
 
 // One browser row: a SaveMeta localized ONCE when the browser opens, so
 // drawing a frame costs no parsing, no formatting and no string building
@@ -61,15 +68,21 @@ struct BrowserSlot {
     long long    epoch     = 0;
 };
 
-// Next/previous VISIBLE main-menu entry (wraps; MENU_LOAD only participates
-// when hasSave) — the nav half of the conditional list above.
-int stepMainMenuEntry(int cur, int dir, bool hasSave);
+// Next/previous VISIBLE main-menu entry (wraps) — the nav half of the
+// conditional list above: `hasSave` gates MENU_LOAD and `hasDebug` gates
+// MENU_DEBUG, so the navigator and drawMainMenu agree on what EXISTS (a
+// cursor landing on never-printed pixels is the bug class this dual-gate
+// kills — probe-caught in task 6: Language ↓ could stop on the hidden row).
+int stepMainMenuEntry(int cur, int dir, bool hasSave, bool hasDebug);
 
 // ── Main menu (full-screen, clears the frame) ───────────────────────
 // `hasSave` shows/hides the 读取存档 row: with a save it is FIRST and
 // 开始游戏 second; without it the load row does not exist at all.
+// `debugOpen` = debugMode_ (debugUiOpen): gates BOTH the 调试 row and the
+// F1 footer hint — a key that does nothing must not be advertised, and the
+// flag is session-only so the row can't linger after the process restarts.
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, int menuSel, bool hasSave);
+                  Lang lang, int menuSel, bool hasSave, bool debugOpen);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger
@@ -103,33 +116,37 @@ inline int browserRowAt(float x, float y) {
 // ── Craft panel rows (step D): hit-test shaped exactly like the browser's ─
 // Pitch-hit (the 6 px gap still belongs to the row ABOVE it): returns the
 // SCREEN-ROW (0..CL_ROWS-1); the caller converts with
-// `craftRowFirst(sel, avail) + screenRow` and clamps against
+// `panelRowFirst(sel, avail) + screenRow` and clamps against
 // recipeVisibleCount(inv) — hover, keyboard selection and click all derive
 // from that sum, so the highlight can never point at a different recipe
 // than Enter crafts (and a windowed bottom row maps to its ABSOLUTE index,
 // not to `bottom + 0`).
-// First VISIBLE row for a given cursor — the craft panel's sliding window
-// (content batch fixes the latent >CL_ROWS bug this rule kills): the window
-// FOLLOWS craftSel_ (bottom-anchored once the cursor leaves the first page),
-// so the selected row is ALWAYS drawn — before, `first` was implicitly 0,
-// the keyboard could sit on row 7 of a 7-row list that painted only 6, and
-// Enter crafted a row nobody could see while hovering that same pixel
-// resolved to a DIFFERENT recipe (draw mapped nth, hit-test mapped
-// screen-row + 0). Pure: draw, hover, click and the key hint all take
-// `first` from this ONE function, so they can never disagree.
-//   sel < CL_ROWS  → 0        (first page, nothing to scroll)
-//   sel ≥ CL_ROWS  → sel-CL_ROWS+1 (the cursor lands on the LAST visual row)
-// …then CLAMPED so the window never aims past the last page (a stale sel
-// beyond a shrunken avail lands on the tail page instead of an empty one).
-inline int craftRowFirst(int sel, int avail) {
+// First VISIBLE row for a given cursor — THE sliding-window rule, shared by
+// every row-list panel (craft, debug): the window FOLLOWS the cursor
+// (bottom-anchored past page 1) so the SELECTED row is always drawn, then
+// tail-clamps so a stale/overshot cursor lands on the LAST page, never an
+// empty one. Pure: draw, hover, click and the key hint all take `first`
+// from this ONE function — they can never disagree (it killed the latent
+// >CL_ROWS craft bug: sel on an unpainted row, hover mapping to another
+// recipe's screen row). Pinned numerically in game_selftest_content.cpp.
+//   sel < avail ≤ CL_ROWS → 0 (one page, nothing to scroll)
+//   else → clamp(sel - CL_ROWS + 1, 0, avail - CL_ROWS)
+inline int panelRowFirst(int sel, int avail) {
     if (sel < 0 || avail <= CL_ROWS)
-        return avail <= 0 ? 0 : (avail <= CL_ROWS ? 0 : 0); // ≤1 page ⇒ no scroll
+        return 0;
     const int first = sel - CL_ROWS + 1;
     const int maxFirst = avail - CL_ROWS; // tail-anchored
     if (first < 0)
         return 0;
     return first > maxFirst ? maxFirst : first;
 }
+
+// debugUiOpen() = the session flag, verbatim: ONE rule for both places the
+// debug entry shows (the menu row itself and the F1 footer hint). The craft
+// panel deliberately does NOT need such a rule — it lists ONLY sufficient
+// recipes and its empty-state footer points at F1 (its stock action flips
+// `visible` to non-zero, which is the real unblock).
+inline bool debugUiOpen(bool debugMode) { return debugMode; }
 
 inline int craftRowAt(float y) {
     if (y < CL_ROW_Y0 || y >= CL_ROW_Y0 + CL_ROWS * CL_ROW_H)
@@ -144,14 +161,23 @@ inline int craftRowAt(float x, float y) {
 }
 
 // ── Craft panel (step D; modal over the frozen run) ──────────────────
-// Only craftable recipes are listed (canCraftRecipe), `sel` is the keyboard
-// cursor and `hover` the row under the mouse (-1 = none) — both VISIBLE-row
-// indices, same contract as the browser. Empty inventory state draws the
-// "materials missing" line instead of rows; the footer hint is the only
-// always-on text (mouse/keyboard both documented, like every other modal).
+// Only recipes with ENOUGH materials are listed (`avail` =
+// recipeVisibleCount(inv) — the strict, advertised rule; the empty state's
+// footer points at F1's stock action, which is the real unblock, rather
+// than diluting rows with un-affordable greys).
+// `sel`/`hover` are VISIBLE-row indices, same contract as the browser.
 void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
                     bool fontOk, Lang lang, const Inventory& inv,
-                    int sel, int hover);
+                    int sel, int hover, int avail);
+
+// ── Debug panel (task 6; modal over the frozen run, F1/Esc to leave) ──
+// The rows debugAction() executes (same order, one source): time ±1 h /
+// midnight / noon / health / hunger / thirst / materials ×4. Session-only
+// tools — every action writes fields the save ALREADY carries, so no format
+// change and the flag itself never serializes.
+inline constexpr int DEBUG_UI_COUNT = 8;
+void drawDebugPanel(sf::RenderWindow& window, const sf::Font& font,
+                    bool fontOk, Lang lang, int sel, int hover);
 
 // Confirm-dialog button under a point: 0 = 确认, 1 = 取消, -1 = neither.
 inline int confirmButtonAt(float x, float y) {

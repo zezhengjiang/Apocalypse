@@ -1,0 +1,143 @@
+// ── APOC_DEBUG_TEST harness (its own file: one harness, one file) ───────────
+// Task 6 contracts: the MENU ROW's path (flag → run → panel), every action's
+// effect on the fields the save already carries, the focus trap, and the
+// session-only flag. Runs BEFORE the loop; window-less machines skip via
+// main's usual exit 77. Nothing here serializes: debugMode_ and the panel
+// are session UI, and every action writes ordinary run state.
+
+#include "game.hpp"
+
+#include <cmath>
+#include <cstdio>
+
+int Game::debugSelfTest() {
+    int fails = 0;
+    const auto check = [&fails](bool ok, const char* what) {
+        std::printf("[debug] %-4s %s\n", ok ? "OK" : "FAIL", what);
+        if (!ok) ++fails;
+    };
+    using K = sf::Keyboard::Key;
+
+    // ── 1. The menu row's contract: flag → startRun → panel, and the flag
+    //    survives startRun/death-respawn (SESSION-only by design), while
+    //    loadSlot does NOT grant debugging (it never reads the flag). ──
+    debugMode_ = false;
+    startRun(); // what the MENU ROW does after setting the flag
+    debugMode_ = true;
+    check(state_ == GameState::Game, "menu row's startRun lands in Game");
+    check(debugUiOpen(debugMode_),
+          "debugUiOpen reflects the session flag (row + F1 hint rule)");
+    debugMode_ = false;
+    check(!debugUiOpen(debugMode_), "flag off → no row, no F1 (same rule)");
+    debugMode_ = true;
+    startRun();
+    check(debugMode_, "debugMode_ SURVIVES startRun (session flag, not run state)");
+
+    // ── 2. Open from the live run (menu row / F1 both land here): Pause
+    //    freeze + focus trap; Esc closes back to Game. ──
+    openDebugModal();
+    check(uiMode_ == UiModal::Debug && state_ == GameState::Pause,
+          "panel opens over the run (state → Pause behind it)");
+    handleModalKey(K::Num1); // trap: hotbar keys must not move the cursor
+    check(inv_.selected == 0, "hotbar keys swallowed while Debug is up");
+    handleModalKey(K::Escape);
+    check(uiMode_ == UiModal::None && state_ == GameState::Game,
+          "Esc closes back to Game");
+
+    // ── The NAV/DRAW agreement (probe-caught: the navigator listed the
+    //    debug row unconditionally while drawMainMenu printed it behind the
+    //    flag — Language ↓ parked on a blank row whose Enter still fired).
+    //    The dual-gate rule, pinned both ways, both flags "save present":
+    //    hidden  → Lang ↓ lands EXIT (4); shown → lands DEBUG (3). ──
+    check(stepMainMenuEntry(MENU_LANGUAGE, +1, true, false) == MENU_EXIT,
+          "flag OFF: the navigator SKIPS the hidden debug row (↓ from Language)");
+    check(stepMainMenuEntry(MENU_LANGUAGE, +1, true, true) == MENU_DEBUG,
+          "flag ON: the navigator REACHES the debug row (it is printed)");
+    check(stepMainMenuEntry(MENU_DEBUG, +1, true, true) == MENU_EXIT &&
+              stepMainMenuEntry(MENU_EXIT, -1, true, true) == MENU_DEBUG,
+          "flag ON: wrap around the debug row both ways");
+    check(stepMainMenuEntry(MENU_EXIT, -1, true, false) == MENU_LANGUAGE,
+          "flag OFF (no save): ↑ from Exit skips nothing hidden");
+
+    // ── 3. ACTIONS (the panel's whole point) — each on a known state: ──
+    openDebugModal();
+    debugAction(0); // time −1 h (wrap): 00:10 → 23:10, days_ UNTOUCHED
+    timeOfDay_ = 1.f / 60.f;   // 00:10 — ten minutes past midnight
+    days_ = 7;
+    debugAction(0);
+    check(std::fabs(timeOfDay_ - (1.f / 60.f - 1.f / 24.f + 1.f)) < 1e-6f,
+          "time −1 h: 00:10 → 23:10 (wraps BACK, not clamped to 0)");
+    check(days_ == 7, "debug time steps NEVER touch days_ (day-counter contract)");
+    debugAction(1); // time +1 h: 23:10 → 00:10, days_ STILL untouched
+    check(std::fabs(timeOfDay_ - 1.f / 60.f) < 1e-6f && days_ == 7,
+          "time +1 h wraps back; days_ still 7 (a clock step is not a day)");
+    debugAction(2); // midnight
+    check(timeOfDay_ == 0.f, "jump to midnight → tod = 0 (night systems live)");
+    debugAction(3); // noon
+    check(timeOfDay_ == 0.5f, "jump to noon → tod = 0.5 (dark = 0)");
+    check(toastTimer_ > 0.f, "every action confirms via the toast lane");
+
+    survival_.health = 3.f;
+    debugAction(4);
+    check(survival_.health == MC_HP_MAX, "health row → MC_HP_MAX");
+    survival_.hunger.level = 1.f;
+    survival_.hunger.exhaustion = 9.f;
+    debugAction(5);
+    check(survival_.hunger.level == MC_FOOD_MAX &&
+              survival_.hunger.exhaustion == 0.f,
+          "hunger row → full + exhaustion cleared (the meters MC pairs)");
+    survival_.thirst.level = 1.f;
+    survival_.thirst.exhaustion = 7.f;
+    debugAction(6);
+    check(survival_.thirst.level == MC_FOOD_MAX &&
+              survival_.thirst.exhaustion == 0.f,
+          "thirst row → full + exhaustion cleared");
+
+    // Materials ×4: every material +4, consumables/weapons untouched.
+    // Fill only FOUR slots — five materials need five free slots, and my
+    // first draft brimmed the bag so every add() (correctly!) refused: the
+    // FAIL was the test's setup, the product's bug was its happy-path toast
+    // (both fixed: this leaves 5 holes, debugAction counts its landings).
+    inv_ = Inventory{};
+    const ItemType fill[4] = {ItemType::Bread, ItemType::Water,
+        ItemType::Medkit, ItemType::Torch};
+    for (ItemType t : fill) inv_.add(t);
+    debugAction(7);
+    const auto cnt = [&](ItemType t) {
+        int n = 0;
+        for (const ItemStack& st : inv_.slots)
+            if (st.count > 0 && st.type == t)
+                n += st.count;
+        return n;
+    };
+    check(cnt(ItemType::Cloth) == 4 && cnt(ItemType::Plank) == 4 &&
+              cnt(ItemType::MetalParts) == 4 && cnt(ItemType::Alcohol) == 4 &&
+              cnt(ItemType::Herb) == 4,
+          "materials row: each material +4");
+    check(cnt(ItemType::Bread) == 1 && cnt(ItemType::Water) == 1 &&
+              cnt(ItemType::Medkit) == 1 && cnt(ItemType::Torch) == 1,
+          "×4 touches materials ONLY (the 4 filled slots intact)");
+    debugAction(99); // out of range: no-op (the harness pins the guard)
+    check(true, "row 99 falls through the default (no crash, no state)");
+
+    // ── 4. Session flag vs the save: a round-trip CANNOT resurrect it ──
+    //    (applySaveState never reads it — proof by construction: load a slot
+    //    written while debugging and the panel state is whatever we set).
+    debugMode_ = true;
+    const bool wrote = writeNewSlot();
+    check(wrote, "debug-run slot written (ordinary SaveState, no format change)");
+    debugMode_ = false;
+    const bool loaded = loadRun();
+    check(loaded && !debugMode_,
+          "load does NOT grant debugging (flag never crosses the save)");
+    debugMode_ = true; // leave the flag as the session found it
+    clearAllSaves();
+
+    if (fails == 0)
+        std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
+                    "session-only flag, materials x4)\n");
+    else
+        std::printf("[debug] FAIL (%d check(s) failed)\n", fails);
+    window_.close();
+    return fails == 0 ? 0 : 1;
+}

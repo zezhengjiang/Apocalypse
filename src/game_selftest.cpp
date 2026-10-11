@@ -337,3 +337,93 @@ int Game::collisionSelfTest() {
     window_.close();
     return fails == 0 ? 0 : 1;
 }
+
+// ── The APOC_* harness dispatch (moved verbatim from run(); game.cpp's
+//    ceiling). ONE private member so it can call the private harnesses;
+//    -1 = no env var matched, run() keeps booting. Original chain order
+//    preserved: sprite first (renders offscreen), APOC_LOAD_TEST last
+//    (it writes a slot out). Validation-only family, established pattern.
+int Game::harnessDispatch() {
+    // Offscreen pixel assertions (APOC_SELFTEST=1): render each frame into a
+    // RenderTexture with the game's own code path and check aspect/anchors.
+    int exitCode = 0;
+    if (runSpriteSelfTest(window_, sprites_, playerDir_, exitCode))
+        return exitCode;
+
+    // Save round-trip (APOC_SAVE_TEST=1): mutate → save → scramble → load
+    // → assert, then exit — the window loop never runs.
+    if (const char* st = std::getenv("APOC_SAVE_TEST"); st && *st && *st != '0')
+        return saveSelfTest();
+
+    // Sound effects (APOC_AUDIO_TEST=1): buffers, device, playback and mute
+    // gating — then exit without entering the main loop.
+    if (const char* at = std::getenv("APOC_AUDIO_TEST"); at && *at && *at != '0')
+        return audioSelfTest();
+
+    // Contact/penetration regression (APOC_COLLISION_TEST=1): a fixed
+    // mini-scene drives updateEnemies/playerAttack directly — the zombie
+    // must stop at the penetration cap yet keep biting, and a zombie
+    // centred in the player's body must be hittable from any facing.
+    if (const char* ct = std::getenv("APOC_COLLISION_TEST"); ct && *ct && *ct != '0')
+        return collisionSelfTest();
+
+    // Night gameplay couplings (APOC_NIGHT_TEST=1): chase speed, first-contact
+    // mercy (and its non-scaling repeat cadence) and the Safe-zone rest
+    // interval, each asserted at noon / dusk / midnight by driving the free
+    // functions with an explicit darkness() — no gameplay frame runs.
+    if (const char* nt = std::getenv("APOC_NIGHT_TEST"); nt && *nt && *nt != '0')
+        return nightSelfTest();
+
+    // Torch pool (task 3e, APOC_TORCH_TEST=1): the two pure radius helpers
+    // + the selector — runs BEFORE the window loop like every APOC_* harness.
+    if (const char* tt = std::getenv("APOC_TORCH_TEST"); tt && *tt && *tt != '0')
+        return torchSelfTest();
+
+    // Debug panel (APOC_DEBUG_TEST=1): the menu row / F1 wiring, its actions'
+    // effects and the wrapped-window rules — no window loop needed.
+    if (const char* dtt = std::getenv("APOC_DEBUG_TEST"); dtt && *dtt && *dtt != '0')
+        return debugSelfTest();
+
+    // Item/loot contracts (APOC_ITEMS_TEST=1): material drop placement by
+    // district flavour (determinism + legacy Safe/General rules), the
+    // non-consumable E gate, and a save-format-v4 round-trip.
+    if (const char* it = std::getenv("APOC_ITEMS_TEST"); it && *it && *it != '0')
+        // Two halves under ONE env var (contentSelfTest split off when the
+        // content batch pushed part 1 past 600 lines): OR the results so
+        // either half failing fails the test — an assertion counts wherever
+        // it runs, the split moved text, not coverage.
+        return itemsSelfTest() | contentSelfTest();
+
+    // Rolling slot store (APOC_SLOTS_TEST=1): legacy migration, the
+    // 8-slot prune, full round-trip, corrupt-slot removal and clearAll —
+    // then exit without entering the main loop.
+    if (const char* sT = std::getenv("APOC_SLOTS_TEST"); sT && *sT && *sT != '0')
+        return slotsSelfTest();
+
+    // ── Cross-build save round-trip (APOC_LOAD_TEST=<slot.apoc>): parse the
+    //    given slot (parse-only half), apply it to the run, re-snapshot and
+    //    write a NEW slot, print its path and exit. Two builds fed the SAME
+    //    input file must produce byte-equal payloads — the READ half of save
+    //    compatibility across a refactor (the WRITE half is the deterministic
+    //    spawn checkpoint: two runs of the same binary yield byte-equal
+    //    payloads too, filenames aside). Isolated harness: uses the normal
+    //    slot store beside the executable, one slot in → exactly one out.
+    //    Validation only, established APOC_* pattern; without the env var
+    //    not one line of this runs.
+    if (const char* lt = std::getenv("APOC_LOAD_TEST"); lt && *lt) {
+        if (!loadSlot(lt)) {
+            std::printf("[loadtest] FAIL: could not load %s\n", lt);
+            return 1;
+        }
+        clearAllSaves();
+        const std::filesystem::path out = slots::write(savesDir(), makeSaveState());
+        if (out.empty()) {
+            std::printf("[loadtest] FAIL: could not re-write slot\n");
+            return 1;
+        }
+        std::printf("[loadtest] OK %s\n", out.generic_string().c_str());
+        return 0;
+    }
+
+    return -1; // nothing matched: boot the real game
+}

@@ -358,7 +358,12 @@ void Game::renderGameAndPause(float dt) {
     // Suppressed while a modal is up — the toast is re-drawn AFTER it below
     // so a load-failure message is never hidden behind the dialog that
     // reported it (the pause path keeps its single draw at the same spot).
-    if (toastTimer_ > 0.f && uiMode_ == UiModal::None)
+    // Debug panels draw their OWN toast below — their action confirmations
+    // must be readable ON the panel (craft/browser already do this); the
+    // debug key handler runs while paused, so this gate is the only other
+    // live surface it could hide behind.
+    if (toastTimer_ > 0.f &&
+        (uiMode_ == UiModal::None || uiMode_ == UiModal::Debug))
         drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     const auto s4 = tick();
 
@@ -397,7 +402,7 @@ void Game::renderGameAndPause(float dt) {
     // Pause overlay on top of the (frozen) game frame — suppressed while the
     // craft panel is up (it owns its own dim and chrome; the pause LIST is
     // not what you opened, so its rows must not compete with the recipes).
-    if (state_ == GameState::Pause && uiMode_ != UiModal::Craft)
+    if (state_ == GameState::Pause && uiMode_ == UiModal::None)
         drawPauseOverlay(window_, uiFont_, uiFontOk_, lang_, pauseSel_,
                          anySaves());
 
@@ -412,9 +417,17 @@ void Game::renderGameAndPause(float dt) {
         drawConfirmDialog(window_, uiFont_, uiFontOk_, lang_, confirmSel_,
                           modalHover());
     } else if (uiMode_ == UiModal::Craft) {
+        // avail = recipeVisibleCount — the SAME number draw/hover/click/key all
+        // read, so the highlight can't drift from what Enter does.
         drawCraftPanel(window_, uiFont_, uiFontOk_, lang_, inv_, craftSel_,
-                       modalHover());
+                       modalHover(),
+                       recipeVisibleCount(inv_));
         if (toastTimer_ > 0.f) // crafted / full / missing says so ON the panel
+            drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
+    } else if (uiMode_ == UiModal::Debug) {
+        drawDebugPanel(window_, uiFont_, uiFontOk_, lang_, debugSel_,
+                       modalHover());
+        if (toastTimer_ > 0.f) // action confirmations read ON the panel
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     }
 

@@ -1,0 +1,166 @@
+// ── Craft + debug panel LIFECYLES (Game side; split from game_ui.cpp) ──────
+// ui_craft.cpp draws these panels, game_ui.cpp ROUTES their keys/clicks, and
+// this TU owns what happens BETWEEN: open/close/execute. Same batch split as
+// the draw side — game_ui.cpp had crossed the ~600-line ceiling once debugAction
+// landed. Members declared in game.hpp, bodies moved VERBATIM (pixels/keys
+// untouched; draw input and hover already gate on inputMuted_ for shots).
+
+#include "game.hpp"
+
+#include "items.hpp"   // ItemType / Inventory helpers (stock action)
+#include "save.hpp"    // SaveState-independent run fields (none serialized)
+#include "survival.hpp"// MC_* meters the fill rows write
+#include "ui.hpp"      // DEBUG_UI_COUNT / CL_* geometry the panel rows use
+
+#include <string>
+
+using Sfx = Audio::Sfx; // audio_.play shorthand, same alias as game_ui.cpp
+
+// ── Craft panel lifecycle (step D) ─────────────────────────────────────────
+// Opens ONLY from the live run (state → Pause freezes the world behind the
+// panel — same pattern as the browser over the pause list, so a zombie can't
+// bite you while you're reading a recipe). Esc returns to Game; closing via
+// craftSelected's own success keeps the panel OPEN (batch crafting is a
+// single visit — you craft, the list re-filters, you craft again) and only
+// Esc/empty selection ever returns to the field.
+void Game::openCraftModal() {
+    if (uiMode_ != UiModal::None)
+        return; // focus trap: one modal at a time
+    state_   = GameState::Pause;
+    uiMode_  = UiModal::Craft;
+    craftSel_ = 0; // first craftable row
+}
+
+void Game::closeCraftModal() {
+    audio_.play(Sfx::MenuMove);
+    uiMode_  = UiModal::None;
+    state_   = GameState::Game; // back to the field, exactly where we froze
+}
+
+void Game::craftSelected(int nth) {
+    const int idx = recipeVisibleNth(inv_, nth);
+    if (idx < 0)
+        return; // stale row (materials spent) — panel re-filters next frame
+    const Recipe& r = recipeAt(idx);
+    if (craftRecipe(inv_, r)) {
+        audio_.play(Sfx::Confirm);
+        const ItemDef& od = itemDef(r.out);
+        const char* nm = lang_ == Lang::ZH ? od.nameZh : od.nameEn;
+        toast_ = (lang_ == Lang::ZH
+                      ? std::string("已制作 ") + nm
+                      : std::string("Crafted ") + nm);
+        toastTimer_ = CRAFT_TOAST_SEC;
+        // HAND-OFF (task 4): the cursor lands on the fresh output, so a
+        // crafted torch is SELECTED the instant it exists — in hand, ready
+        // for tonight (and for its first burn tick), instead of hunting it
+        // in slots 5..9. For every other output the cursor simply parks on
+        // the new item: harmless, and the same rule in both cases.
+        for (int i = 0; i < HOTBAR_SLOTS; ++i)
+            if (inv_.slots[i].count > 0 && inv_.slots[i].type == r.out) {
+                inv_.selected = i;
+                break;
+            }
+        // STAY open: craftSel_ clamps against the re-filtered list in the
+        // key handler, so a re-craft of the same row (now missing) steps to
+        // the next one instead of dead-air. The panel is the batch's unit.
+        const int avail = recipeVisibleCount(inv_);
+        if (craftSel_ >= avail)
+            craftSel_ = avail > 0 ? avail - 1 : 0;
+        if (avail == 0)
+            closeCraftModal(); // nothing left to make — the point is reached
+        return;
+    }
+    // Both failure reasons get their OWN bilingual line (spec: never a
+    // silent refusal). canCraftRecipe re-reads the inventory AFTER the
+    // failed attempt — inputs are untouched by design, so this is faithful.
+    audio_.play(Sfx::Fail);
+    const bool full = canCraftRecipe(inv_, r); // materials OK ⇒ the bar is full
+    toast_ = full ? (lang_ == Lang::ZH ? "背包已满" : "Inventory full")
+                  : (lang_ == Lang::ZH ? "材料不足" : "Need more materials");
+    toastTimer_ = 1.4f;
+}
+
+// ── Debug panel lifecycle (task 6) ─────────────────────────────────────────
+// Opens ONLY from the live run (state → Pause, the craft/browser contract);
+// F1 or Esc closes back to Game. debugAction NEVER closes (fire repeatedly)
+// and only writes fields the save already carries — no format rides on it.
+void Game::openDebugModal() {
+    if (uiMode_ != UiModal::None)
+        return; // focus trap: one modal at a time
+    state_    = GameState::Pause;
+    uiMode_   = UiModal::Debug;
+    debugSel_ = 0;
+}
+
+void Game::closeDebugModal() {
+    audio_.play(Sfx::MenuMove);
+    uiMode_  = UiModal::None;
+    state_   = GameState::Game; // back to the field where we froze
+}
+
+void Game::debugAction(int row) {
+    // Row order IS drawDebugPanel's label table — one source, listed here
+    // (the switch is the only execution path; the panel never branches).
+    audio_.play(Sfx::Confirm);
+    const bool zh = (lang_ == Lang::ZH);
+    const char* msg = zh ? "已应用" : "Applied";
+    switch (row) {
+    case 0: // Time −1 h (wraps; days_ deliberately UNTOUCHED — a debug step
+            // is not a day skip, same contract as APOC_TOD, so the counter
+            // and every day-keyed rule stay exactly as the player left them.
+            timeOfDay_ -= 1.f / 24.f;
+            if (timeOfDay_ < 0.f)
+                timeOfDay_ += 1.f;
+        msg = zh ? "时间 −1 小时" : "Time -1 h";
+        break;
+    case 1: timeOfDay_ += 1.f / 24.f;
+            if (timeOfDay_ >= 1.f)
+                timeOfDay_ -= 1.f;
+        msg = zh ? "时间 +1 小时" : "Time +1 h";
+        break;
+    case 2: timeOfDay_ = 0.f;   // midnight: night systems engage immediately
+        msg = zh ? "已跳到午夜" : "Jumped to midnight";
+        break;
+    case 3: timeOfDay_ = 0.5f;  // noon: full day, dark = 0
+        msg = zh ? "已跳到正午" : "Jumped to noon";
+        break;
+    case 4: survival_.health = MC_HP_MAX;
+        msg = zh ? "生命已回满" : "Health full";
+        break;
+    case 5: survival_.hunger.level = MC_FOOD_MAX;
+            survival_.hunger.saturation = MC_FOOD_MAX;
+            survival_.hunger.exhaustion = 0.f;
+        msg = zh ? "饥饿已回满" : "Hunger full";
+        break;
+    case 6: survival_.thirst.level = MC_FOOD_MAX;
+            survival_.thirst.saturation = MC_FOOD_MAX;
+            survival_.thirst.exhaustion = 0.f;
+        msg = zh ? "口渴已回满" : "Thirst full";
+        break;
+    case 7: { // ×4 of every material — Inventory::add is best-effort (a full
+              // or 9-stack bag keeps what it has; no partials), BUT the
+              // toast must not LIE: count what landed and say the truth when
+              // it was nothing (the harness caught the happy-path-only
+              // version: fill-the-bag → all adds refused → "已补给" still
+              // flashed). Repeated fires top up stacks the bag can take.
+        static constexpr ItemType kMats[5] = {
+            ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
+            ItemType::Alcohol, ItemType::Herb};
+        int landed = 0;
+        for (ItemType t : kMats)
+            for (int k = 0; k < 4; ++k)
+                if (inv_.add(t))
+                    ++landed;
+        if (landed == 0) {
+            msg = zh ? "背包已满" : "Inventory full";
+            break;
+        }
+        msg = zh ? "材料已补给 ×4" : "Stocked materials ×4";
+        break;
+    }
+    default:
+        return; // out of range: no toast, no state change (harness pins it)
+    }
+    toast_      = msg;
+    toastTimer_ = 1.6f;
+}
