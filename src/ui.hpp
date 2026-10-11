@@ -29,11 +29,11 @@ enum MainMenuEntry {
     MENU_COUNT    = 5,
 };
 
-// Debug entry exists ONLY when the session asked for it (debugMode_, the
-// Game-side flag the row itself sets): the flag is process-lifetime, so
-// renderMenu passes debugUiOpen(debugMode_) and drawMainMenu prints BOTH
-// the row and the F1 footer hint conditionally — never for a plain session.
-bool debugUiOpen(bool debugMode);
+// The debug row is UNCONDITIONAL — always drawn, always navigable (the
+// ENTRY may not depend on the flag that ENTERING it sets: the first version
+// did, via debugUiOpen, and the row could never appear anywhere, reported
+// as "没看到啊"). debugMode_ (Game-side) still gates the SESSION-only
+// surfaces: the F1 key in game and the menu's F1 footer hint.
 enum PauseMenuEntry {
     PAUSE_LANGUAGE  = 0,
     PAUSE_CONTINUE  = 1,
@@ -69,20 +69,21 @@ struct BrowserSlot {
 };
 
 // Next/previous VISIBLE main-menu entry (wraps) — the nav half of the
-// conditional list above: `hasSave` gates MENU_LOAD and `hasDebug` gates
-// MENU_DEBUG, so the navigator and drawMainMenu agree on what EXISTS (a
-// cursor landing on never-printed pixels is the bug class this dual-gate
-// kills — probe-caught in task 6: Language ↓ could stop on the hidden row).
-int stepMainMenuEntry(int cur, int dir, bool hasSave, bool hasDebug);
+// conditional list above: `hasSave` gates MENU_LOAD (the ONLY hidden row).
+// MENU_DEBUG is now unconditional on both sides, so nav and draw agree BY
+// CONSTRUCTION — no second gate to keep in sync (the dual-gate era left a
+// cursor-on-blank-row bug behind; the row never being hidden removes the
+// whole class).
+int stepMainMenuEntry(int cur, int dir, bool hasSave);
 
 // ── Main menu (full-screen, clears the frame) ───────────────────────
 // `hasSave` shows/hides the 读取存档 row: with a save it is FIRST and
 // 开始游戏 second; without it the load row does not exist at all.
-// `debugOpen` = debugMode_ (debugUiOpen): gates BOTH the 调试 row and the
-// F1 footer hint — a key that does nothing must not be advertised, and the
-// flag is session-only so the row can't linger after the process restarts.
+// The 调试 row is printed UNCONDITIONALLY (it IS the entry — see
+// MainMenuEntry). `debugMode` gates only the F1 footer HINT: a key that
+// does nothing must not be advertised, and F1 lives for the process only.
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, int menuSel, bool hasSave, bool debugOpen);
+                  Lang lang, int menuSel, bool hasSave, bool debugMode);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger
@@ -141,12 +142,9 @@ inline int panelRowFirst(int sel, int avail) {
     return first > maxFirst ? maxFirst : first;
 }
 
-// debugUiOpen() = the session flag, verbatim: ONE rule for both places the
-// debug entry shows (the menu row itself and the F1 footer hint). The craft
-// panel deliberately does NOT need such a rule — it lists ONLY sufficient
-// recipes and its empty-state footer points at F1 (its stock action flips
-// `visible` to non-zero, which is the real unblock).
-inline bool debugUiOpen(bool debugMode) { return debugMode; }
+// (No visibility helper for the debug row: see MainMenuEntry — UNCONDITIONAL
+// entry, session-gated F1. The craft panel likewise needs no rule here: it
+// lists ONLY sufficient recipes, and its empty-state footer points at F1.)
 
 inline int craftRowAt(float y) {
     if (y < CL_ROW_Y0 || y >= CL_ROW_Y0 + CL_ROWS * CL_ROW_H)

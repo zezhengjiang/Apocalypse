@@ -166,13 +166,12 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
         // runs over the VISIBLE set via stepMainMenuEntry(), so the hidden
         // 读取存档 row can never be selected (and a cursor left on it clamps
         // in renderMenu before anything is drawn).
-        const bool has    = anySaves();
-        const bool hasDbg = debugUiOpen(debugMode_); // the draw rule, shared
+        const bool has = anySaves();
         if (key == K::Up || key == K::W) {
-            menuSel_ = stepMainMenuEntry(menuSel_, -1, has, hasDbg);
+            menuSel_ = stepMainMenuEntry(menuSel_, -1, has);
             audio_.play(Sfx::MenuMove);
         } else if (key == K::Down || key == K::S) {
-            menuSel_ = stepMainMenuEntry(menuSel_, +1, has, hasDbg);
+            menuSel_ = stepMainMenuEntry(menuSel_, +1, has);
             audio_.play(Sfx::MenuMove);
         } else if (key == K::Left || key == K::Right || key == K::A || key == K::D) {
             if (menuSel_ == MENU_LANGUAGE)
@@ -191,10 +190,11 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             else if (menuSel_ == MENU_LANGUAGE)
                 lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
             else if (menuSel_ == MENU_DEBUG) {
-                // Task 6: the debug entry starts a run WITH the panel already
-                // up — spec's "select it, then adjust time/resources in
-                // game". debugMode_ flags the SESSION (the row appears in
-                // every later menu visit; F1 re-opens the panel in any run).
+                // Task 6: the debug entry starts a run WITH the panel
+                // already up — spec's "select it, then adjust time/resources
+                // in game". debugMode_ flags the SESSION: from now on F1
+                // re-opens the panel (the row itself always exists — an
+                // entry may not depend on the flag only it can set).
                 debugMode_ = true;
                 startRun();
                 openDebugModal();
@@ -223,7 +223,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 audio_.play(Sfx::MenuMove);
             }
             // not a debug session: F1 is not in the controls list either
-            // (renderMenu prints "F1 debug" only behind debugUiOpen)
+            // (the menu prints "F1 debug" only while debugMode_)
         } else if (key == K::C) {
             // Step D: the craft panel. state flips to Pause inside, so this
             // is the freeze point — same as opening the save browser from

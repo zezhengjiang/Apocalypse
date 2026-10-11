@@ -18,20 +18,37 @@ int Game::debugSelfTest() {
     };
     using K = sf::Keyboard::Key;
 
-    // ── 1. The menu row's contract: flag → startRun → panel, and the flag
-    //    survives startRun/death-respawn (SESSION-only by design), while
-    //    loadSlot does NOT grant debugging (it never reads the flag). ──
+    // ── 1. THE ENTRY, end to end (the path the user walks — and the pin for
+    //    the reported "没看到啊" deadlock: v1 gated the ROW on the flag that
+    //    only ENTERING the row could set, so it never appeared anywhere).
+    //    Fresh session, flag OFF → Enter on the row boots a run WITH the
+    //    panel open; the flag lands as a side effect and alone gates F1. ──
     debugMode_ = false;
-    startRun(); // what the MENU ROW does after setting the flag
-    debugMode_ = true;
-    check(state_ == GameState::Game, "menu row's startRun lands in Game");
-    check(debugUiOpen(debugMode_),
-          "debugUiOpen reflects the session flag (row + F1 hint rule)");
+    state_     = GameState::Menu;
+    menuSel_   = MENU_DEBUG; // what ↓ from 语言 lands (nav pinned below)
+    onKeyPressed(K::Enter);  // the row's activation, verbatim
+    // MY assertion bug (the harness caught IT, not the product): openDebugModal
+    // flips state → Pause — the freeze contract every panel shares — so the
+    // correct post-condition is Pause + panel up, not Game.
+    check(uiMode_ == UiModal::Debug && state_ == GameState::Pause,
+          "Enter on the row: run started, panel up over the FROZEN run (Pause)");
+    check(debugMode_, "activation arms the session flag (F1 from now on)");
+    handleModalKey(K::Escape);
+    check(state_ == GameState::Game && uiMode_ == UiModal::None,
+          "Esc back to the live Game state");
+    startRun(); // death / return-to-title style restart
+    check(debugMode_, "debugMode_ SURVIVES startRun (process-lifetime flag)");
+    onKeyPressed(K::F1);
+    check(uiMode_ == UiModal::Debug && state_ == GameState::Pause,
+          "flag ON: F1 re-opens the panel over the frozen run");
+    handleModalKey(K::F1); // the toggle: the key that opened closes
+    check(uiMode_ == UiModal::None && state_ == GameState::Game,
+          "F1 toggles the panel closed again");
     debugMode_ = false;
-    check(!debugUiOpen(debugMode_), "flag off → no row, no F1 (same rule)");
+    onKeyPressed(K::F1);
+    check(uiMode_ == UiModal::None && state_ == GameState::Game,
+          "flag OFF: F1 in a fresh run is INERT (the session gate)");
     debugMode_ = true;
-    startRun();
-    check(debugMode_, "debugMode_ SURVIVES startRun (session flag, not run state)");
 
     // ── 2. Open from the live run (menu row / F1 both land here): Pause
     //    freeze + focus trap; Esc closes back to Game. ──
@@ -44,20 +61,19 @@ int Game::debugSelfTest() {
     check(uiMode_ == UiModal::None && state_ == GameState::Game,
           "Esc closes back to Game");
 
-    // ── The NAV/DRAW agreement (probe-caught: the navigator listed the
-    //    debug row unconditionally while drawMainMenu printed it behind the
-    //    flag — Language ↓ parked on a blank row whose Enter still fired).
-    //    The dual-gate rule, pinned both ways, both flags "save present":
-    //    hidden  → Lang ↓ lands EXIT (4); shown → lands DEBUG (3). ──
-    check(stepMainMenuEntry(MENU_LANGUAGE, +1, true, false) == MENU_EXIT,
-          "flag OFF: the navigator SKIPS the hidden debug row (↓ from Language)");
-    check(stepMainMenuEntry(MENU_LANGUAGE, +1, true, true) == MENU_DEBUG,
-          "flag ON: the navigator REACHES the debug row (it is printed)");
-    check(stepMainMenuEntry(MENU_DEBUG, +1, true, true) == MENU_EXIT &&
-              stepMainMenuEntry(MENU_EXIT, -1, true, true) == MENU_DEBUG,
-          "flag ON: wrap around the debug row both ways");
-    check(stepMainMenuEntry(MENU_EXIT, -1, true, false) == MENU_LANGUAGE,
-          "flag OFF (no save): ↑ from Exit skips nothing hidden");
+    // ── The ENTRY is unconditional on the NAV side (draw side pinned by the
+    //    menu screenshot band probe: 4 rows including 调试 with the flag
+    //    OFF). One order, both save-states, both directions — the deadlock
+    //    regression pin lives in the flag-OFF cases below. ──
+    check(stepMainMenuEntry(MENU_LANGUAGE, +1, true) == MENU_DEBUG &&
+              stepMainMenuEntry(MENU_EXIT, -1, true) == MENU_DEBUG,
+          "with a save: nav reaches the debug row both ways");
+    check(stepMainMenuEntry(MENU_LANGUAGE, +1, false) == MENU_DEBUG &&
+              stepMainMenuEntry(MENU_EXIT, -1, false) == MENU_DEBUG,
+          "NO save: nav still reaches the debug row (flag-OFF deadlock pin)");
+    check(stepMainMenuEntry(MENU_DEBUG, +1, true) == MENU_EXIT &&
+              stepMainMenuEntry(MENU_DEBUG, -1, true) == MENU_LANGUAGE,
+          "wrap around the debug row both ways");
 
     // ── 3. ACTIONS (the panel's whole point) — each on a known state: ──
     openDebugModal();

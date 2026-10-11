@@ -42,16 +42,13 @@ void Game::renderMenu(float dt) {
     const bool has = anySaves();
     if (!has && menuSel_ == MENU_LOAD)
         menuSel_ = MENU_NEW_RUN;
-    // Same law for the debug row (it only exists while debugUiOpen): a
-    // cursor it can no longer draw must not stay selected (the flag never
-    // clears this process, so this is belt-and-braces like the LOAD clamp).
-    if (!debugUiOpen(debugMode_) && menuSel_ == MENU_DEBUG)
-        menuSel_ = MENU_NEW_RUN;
+    // (No clamp needed for the debug row: it is UNCONDITIONAL — always
+    // drawn, always reachable, so a cursor can never sit on blank pixels.)
 
-    // debugUiOpen mirrors the row's existence rule (the flag sets it): the
-    // debug entry and the F1 hint belong only to sessions that enabled it.
+    // The row prints unconditionally; debugMode_ gates ONLY the F1 footer
+    // hint — a key that does nothing must not be advertised.
     drawMainMenu(window_, uiFont_, uiFontOk_, lang_, menuSel_, has,
-                 debugUiOpen(debugMode_));
+                 debugMode_);
     if (uiMode_ == UiModal::Browser)
         drawLoadBrowser(window_, uiFont_, uiFontOk_, lang_, browser_,
                         browserSel_, modalHover());

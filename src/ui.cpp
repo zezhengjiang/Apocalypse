@@ -108,15 +108,14 @@ void drawFit(sf::RenderWindow& window, const sf::Texture& tex,
 
 // Nav half of the conditional main-menu list (see MainMenuEntry): wraps
 // over the entries that are actually DRAWN for `hasSave`.
-int stepMainMenuEntry(int cur, int dir, bool hasSave, bool hasDebug) {
+int stepMainMenuEntry(int cur, int dir, bool hasSave) {
     int order[MENU_COUNT];
     int n = 0;
     if (hasSave)
         order[n++] = MENU_LOAD;
     order[n++] = MENU_NEW_RUN;
     order[n++] = MENU_LANGUAGE;
-    if (hasDebug)
-        order[n++] = MENU_DEBUG; // exists only while debugMode_
+    order[n++] = MENU_DEBUG; // UNCONDITIONAL — the entry itself (see enum)
     order[n++] = MENU_EXIT;
     int idx = 0;
     for (int i = 0; i < n; ++i)
@@ -126,7 +125,7 @@ int stepMainMenuEntry(int cur, int dir, bool hasSave, bool hasDebug) {
 }
 
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, int menuSel, bool hasSave, bool debugOpen) {
+                  Lang lang, int menuSel, bool hasSave, bool debugMode) {
     window.clear(sf::Color(15, 15, 25));
     if (!fontOk) return;
     const bool zh = (lang == Lang::ZH);
@@ -136,8 +135,9 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 
     // Order MUST match the MENU_* indices the handler switches on, and the
     // LOAD row exists ONLY while there is a slot to read (spec: never a
-    // greyed-out entry — hide it). The DEBUG row follows the same law for
-    // the debugMode_ flag (debugUiOpen): 读取存档 / 开始游戏 / 语言 / [调试] / 退出.
+    // greyed-out entry — hide it). The DEBUG row is the OPPOSITE: always
+    // drawn (an entry gated by the flag only it can set can never appear —
+    // reported "没看到啊"): 读取存档 / 开始游戏 / 语言 / 调试模式 / 退出.
     // Layout (task 6): SIX rows now exist at max (load/new/lang/debug/exit
     // ×…), and the OLD grid (y0 320, step 62) put row 6 at 568 — straight
     // through the 560-footer hint. New grid packs the same column ABOVE the
@@ -156,8 +156,7 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
         row(MENU_LOAD, "读取存档", "Load Saves");
     row(MENU_NEW_RUN, "开始游戏", "New Game");
     row(MENU_LANGUAGE, "语言：中文", "Language: English");
-    if (debugOpen)
-        row(MENU_DEBUG, "调试模式", "Debug Mode");
+    row(MENU_DEBUG, "调试模式", "Debug Mode"); // UNCONDITIONAL entry
     row(MENU_EXIT, "退出游戏", "Exit Game");
 
     textRow(window, font,
@@ -168,11 +167,11 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     // panel is unreachable knowledge without this line — the only surface
     // that lists every action); F1 joins it for exactly the same reason,
     // printed ONLY while this session is a debug one (a key that does
-    // nothing must not be advertised — debugUiOpen mirrors the row's rule).
+    // nothing must not be advertised — debugMode_ gates it, never the row).
     std::string ctrl = zh
         ? "WASD 移动  Ctrl 疾跑  E 拾取/使用  1-9 选物  空格 攻击  C 制作"
         : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit  C craft";
-    if (debugOpen)
+    if (debugMode)
         ctrl += zh ? "  F1 调试" : "  F1 debug";
     textRow(window, font, ctrl, 18, sf::Color(150, 150, 150), 596.f);
 }
