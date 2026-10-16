@@ -14,6 +14,8 @@
 | `probe_uv.cpp` | 一次性坐标约定探针(测 gl_TexCoord[0].y 的上下方向,防 postfx 翻转类 bug 回归;需显示器) | 控制台判决 | g++ 一行(文件头) |
 | `gen_steps.py` | 由 `models/player/face_{forward,backward,left,right}.png` 派生走路帧(step_left / step_right) | `models/player_movement/player/*.png` | 无(标准库 zlib) |
 | `check_font_coverage.py` | 审计 `src/*.cpp|hpp` 里所有字符串字面量在 UI 字体中是否有字形;缺字形退出码 1(已注册为 CTest `font`) | 无(只读;打印报告) | fontTools |
+| `lint_python.py` | 按 `tools/ruff.toml` 检查 `tools/*.py`(已注册为 CTest `lint`) | 无(只读;打印报告) | ruff |
+| `ruff.toml` | 上面那个 lint 的**规则契约**(不是脚本):固定 ruff 版本漂移下的规则集 | — | — |
 | `shoot.sh` | 确定性截一帧游戏截图(APOC_* 环境变量驱动),并留档出生存档 | `<outdir>/frame_*.png` + `<outdir>.slot.apoc` | 可用显示器 |
 | `png_diff.py` | 逐像素比对两张截图:字节一致 / 差异像素数 / 最大、平均通道差 | 无(打印报告) | Pillow |
 
@@ -28,12 +30,30 @@ python3 tools/generate_placeholders.py --force   # 显式覆盖(先备份!)
 python3 tools/generate_item_placeholders.py     # 物品图标占位(缺的才写)
 python3 tools/gen_steps.py
 python3 tools/check_font_coverage.py        # 缺字形 → exit 1
+python3 tools/lint_python.py                # lint 不干净 → exit 1
 
-# 需要 Pillow / fontTools 时:
+# 需要 Pillow / fontTools / ruff 时:
 uv run --with pillow python3 tools/generate_effects.py
 uv run --with pillow python3 tools/png_diff.py a.png b.png
 uv run --with fonttools python3 tools/check_font_coverage.py
+uv run --with ruff ruff check tools/ --config tools/ruff.toml
 ```
+
+## 门禁的退出码约定(0 / 1 / 77)
+
+`check_font_coverage.py` 与 `lint_python.py` 是**门禁**,不是普通脚本,两个都遵守
+同一套约定:
+
+| 退出码 | 含义 |
+|---|---|
+| `0` | 检查跑完了,通过 |
+| `1` | 检查跑完了,**真的**有问题(缺字形 / lint 命中) |
+| `77` | **没跑成**(CTest 的 `SKIP_RETURN_CODE`):本机没有 fontTools/ruff,或者 `uv` 装了但跑不起来 |
+
+关键区别:`77` 不是"通过",也不是"失败"。**没跑成的检查既不算 pass 也不算 fail**
+——不然离线机器/只读 `~/.cache/uv` 会报一个跟本仓库代码无关的红灯。
+(历史 bug:`check_font_coverage.py` 曾把 `uv` 的退出码 2 原样透传,于是
+`ctest` 在一个检查根本没跑的环境里报 `font` **Failed**。)
 
 ## 行为一致性 A/B 验证配方(重构 / 改渲染前后各跑一次)
 
@@ -78,3 +98,12 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 - 需要 UI 里新增中文/英文文案时,提交前跑
   `python3 tools/check_font_coverage.py` 确认字体覆盖(规则 4);
   装了 fontTools 后它也作为 CTest 的 `font` 测试。
+- 改 `tools/*.py` 后跑 `python3 tools/lint_python.py`(CTest 的 `lint`)。
+  规则集固定在 `tools/ruff.toml`,**故意不用 `ruff format`**:这些脚本的
+  排版是手写的(像素画一行一个形状、`png_diff.py` 的 f-string 对齐续行),
+  全量 reformat 只会把 7 个文件全部改一遍,收益为零。
+  `E501/E701/E702/E731` 同理关掉——`rect(...); outline(...)` 这种一行两笔
+  是刻意的。
+- `CMakeLists.txt` 用 `cmake-lint` 把关,**不跑 `cmake-format`**:后者会把
+  `add_executable()` 里手工对齐的 `# 注释` 列和所有注释块重排一遍
+  (约 240 行纯格式 churn)。配置见仓库根的 `.cmake-format.yaml`。

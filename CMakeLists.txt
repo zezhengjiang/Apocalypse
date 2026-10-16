@@ -112,8 +112,22 @@ endforeach()
 # never fakes a pass. Exits 1 on a real missing glyph.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    # Hoisted so the COMMAND lines stay within the 100-col format width
+    # (.cmake-format.yaml) — the paths are long enough to blow past it inline.
+    set(_font_gate "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_font_coverage.py")
+    set(_lint_gate "${CMAKE_CURRENT_SOURCE_DIR}/tools/lint_python.py")
+
     add_test(NAME font
-             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_font_coverage.py"
+             COMMAND "${Python3_EXECUTABLE}" "${_font_gate}"
              WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(font PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+    # Python lint gate: tools/*.py against the committed tools/ruff.toml.
+    # Same 0/1/77 convention as `font` — passes through a real finding, and
+    # SKIPs (not fails) when ruff/uv cannot be obtained, so an offline or
+    # sandboxed machine reports "did not run" instead of a red build.
+    add_test(NAME lint
+             COMMAND "${Python3_EXECUTABLE}" "${_lint_gate}"
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(lint PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

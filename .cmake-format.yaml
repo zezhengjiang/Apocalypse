@@ -1,0 +1,31 @@
+# cmake-format / cmake-lint configuration for this repo.
+#
+# Usage:
+#   uv tool run --from cmakelang --with pyyaml cmake-format -i CMakeLists.txt
+#   uv tool run --from cmakelang --with pyyaml cmake-lint  CMakeLists.txt
+# (pyyaml is required to read a YAML config — cmakelang does not pull it in.)
+#
+# NOTE on layout (line_width was under the wrong section before, and was
+# silently ignored):
+#   line_width belongs to the "format" section, disabled_codes to "lint".
+#   With line_width nested under "lint", cmake-lint fell back to its default
+#   of 80 and flagged this file's deliberately wide lines (84-103 cols) as
+#   C0301, while cmake-format ignored the intended width too. The two are
+#   separate subtrees in cmakelang's config schema — see
+#   https://cmake-format.readthedocs.io/en/latest/configuration.html
+#
+# This file configures the LINTER only. `cmake-format` is deliberately not
+# run on CMakeLists.txt: it would reflow ~240 lines, collapsing the
+# hand-aligned `# comment` column in the add_executable() source list and
+# rewrapping every comment block to the full width. That churn buys nothing.
+# Keep the gate as `cmake-lint`, which is clean at width 100.
+format:
+  line_width: 100
+
+lint:
+  # C0103 invalid-variable-name / C0307 invalid-command-name-case are off:
+  # the build intentionally uses lowercase custom targets (copy_assets) and a
+  # few names cmakelang's default patterns reject. C0301 (line-too-long) is
+  # deliberately NOT disabled — it was the symptom of the bug above, not a
+  # style choice, and must stay visible.
+  disabled_codes: [C0103, C0307]

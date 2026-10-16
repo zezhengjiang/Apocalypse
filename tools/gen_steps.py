@@ -1,4 +1,6 @@
-import struct, zlib, os
+import os
+import struct
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root, whatever the CWD
 MODELS = os.path.join(ROOT, "models")  # faces live in models/player/ (see models/README.md)

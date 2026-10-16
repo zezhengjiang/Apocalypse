@@ -1,0 +1,36 @@
+# Lint contract for tools/ (the Python half of this polyglot repo).
+#
+# Why this file exists: `ruff check` was being run by hand (there is a
+# .ruff_cache/ at the root and hand-applied import sorting in the working
+# tree) but no config was committed, so the *contract* was invisible and
+# ruff's defaults drifted with each ruff release. A gate nobody can read is
+# not a gate. This pins it.
+#
+# Deliberately NOT `ruff format`: the tools are hand-formatted on purpose
+# (row-per-shape pixel-art tables, aligned continuation lines in
+# png_diff.py's f-string). A blanket reformat would rewrite all 7 files for
+# zero behavioural gain. We gate correctness, not taste.
+
+target-version = "py311"   # repo floor: 3.11+ syntax only, no newer stdlib
+line-length = 100          # matches .cmake-format.yaml's line_width
+
+[lint]
+# E4  = import conventions (E401/E402) — real bugs (double/misplaced import)
+# E7  = statement-level issues (E711/E712/E713/E714/E721/E722/E731)
+# E9  = runtime errors (E901 syntax, E902 IO) — the ones that actually break
+# F   = pyflakes: undefined names, unused imports/vars, f-string bugs
+# I   = import sorting, since it was already being applied by hand
+# UP  = pyupgrade: keeps the 3.11 floor honest as scripts get touched
+select = ["E4", "E7", "E9", "F", "I", "UP"]
+
+# E701 (colon-statement) / E702 (semicolon-statement) are intentionally OFF:
+# this codebase groups pairs of drawing calls per row on purpose, e.g.
+#     rect(5, 12, 27, 20, fill); outline(5, 12, 27, 20, accent)
+# where one line == one shape. Rewriting that into 80 lines of one call each
+# would hurt readability in exactly the files that are pure visual tables.
+# E731 (lambda assignment) is off for the same reason: the generators use
+# tiny named lambdas as local DSL helpers.
+ignore = ["E501", "E701", "E702", "E731"]
+
+[lint.isort]
+force-sort-within-sections = true

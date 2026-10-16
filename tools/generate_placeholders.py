@@ -9,8 +9,9 @@ restored from version control or a backup.
 """
 
 import os
-import struct, zlib
+import struct
 import sys
+import zlib
 
 # Repo root, so the script works from any CWD.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
