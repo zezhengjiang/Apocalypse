@@ -23,6 +23,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root,
 FONT = os.path.join(ROOT, "fonts", "NotoSansCJKsc-Regular.otf")
 SKIP = 77  # CTest SKIP_RETURN_CODE (autotools' SKIP convention)
 
+
+class _Unavailable(Exception):
+    """fontTools could not be obtained here — the check did not run."""
+
+
 def _font_tools():
     """The TTFont class, transparently re-executing under uv when missing."""
     try:
@@ -38,12 +43,27 @@ def _font_tools():
                "--python", sys.executable,
                os.path.abspath(__file__), "--via-uv"]
         print("fontTools missing → re-running under uv:", " ".join(cmd))
-        sys.exit(subprocess.call(cmd))   # child does the real check
+        rc = subprocess.call(cmd)   # child does the real check
+        # Propagate only a verdict the child actually reached (0 = OK,
+        # 1 = missing glyph, 77 = its own SKIP). Anything else means uv itself
+        # never got the checker running — a read-only ~/.cache/uv, an
+        # unreachable index, a lock it cannot take. Forwarding uv's exit code
+        # verbatim would surface as a RED test for a check that never ran;
+        # that is the fake-failure twin of the fake pass this script refuses
+        # to fake, so it SKIPs instead.
+        if rc not in (0, 1, SKIP):
+            print(f"SKIP {SKIP}: uv could not run the checker (uv exit {rc}) "
+                  "— the check did not run, so it is neither a pass nor a failure")
+            raise _Unavailable
+        sys.exit(rc)
     return None
 
 
 def main() -> int:
-    TTFont = _font_tools()
+    try:
+        TTFont = _font_tools()
+    except _Unavailable:
+        return SKIP   # the reason is already on stdout; never a fake pass
     if TTFont is None:
         print(f"SKIP {SKIP}: fontTools not installed and no uv "
               "(uv run --with fonttools python3 tools/check_font_coverage.py)")
