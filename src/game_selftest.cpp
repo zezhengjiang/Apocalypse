@@ -384,6 +384,14 @@ int Game::harnessDispatch() {
     if (const char* dtt = std::getenv("APOC_DEBUG_TEST"); dtt && *dtt && *dtt != '0')
         return debugSelfTest();
 
+    // Text sharpness contracts (APOC_RENDER_TEST=1): density 1 must stay an
+    // exact no-op (the A/B byte-identity gate), denser settings must really
+    // rasterize more texels, bounds must stay logical, and density must clamp.
+    // The one harness that IS about pixels, so it needs a real font — with no
+    // font it returns 77 (SKIP) rather than a fake pass.
+    if (const char* rt = std::getenv("APOC_RENDER_TEST"); rt && *rt && *rt != '0')
+        return renderSelfTest();
+
     // Item/loot contracts (APOC_ITEMS_TEST=1): material drop placement by
     // district flavour (determinism + legacy Safe/General rules), the
     // non-consumable E gate, and a save-format-v4 round-trip.

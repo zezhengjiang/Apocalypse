@@ -55,6 +55,70 @@ uv run --with ruff ruff check tools/ --config tools/ruff.toml
 (历史 bug:`check_font_coverage.py` 曾把 `uv` 的退出码 2 原样透传,于是
 `ctest` 在一个检查根本没跑的环境里报 `font` **Failed**。)
 
+## 清晰度 / 分辨率(为什么以前"糊得像马赛克")
+
+游戏的坐标系是 **800×800 逻辑视图**,但那只是坐标系,不是分辨率——真正的
+像素是窗口拿到的 framebuffer。窗口默认开 **800×800**,于是:
+
+- 在大屏 / HiDPI(尤其 XWayland 分数缩放)上,要么是小小一个方块,要么被
+  合成器放大——**这就是"马赛克"**,而且渲染层无论怎么调过滤都救不回来,
+  因为那些细节压根没被渲染出来。
+
+已做的修正(默认行为**不变**,`ctest` 与 A/B 截图的逐字节判据不受影响):
+
+- **字体过滤改成 smooth**:原生 1:1 下 smooth 开/关本来就是逐字节一致的
+  (作者量过:0 个像素差),所以这个改动不会动默认路径;但窗口一旦不是
+  800×800,字形图集就被放大,原来的 `setSmooth(false)` 会把每个 texel
+  放大成硬方块(文字马赛克)。现在是线性过滤。
+- **字形按真实像素密度栅格化**(`text_cache.hpp` 的 `textRasterDensity()`):
+  按 framebuffer 密度栅格化,再按 `1/density` 缩回去画,逻辑排版完全不变,
+  但背后有更多 texel,放大不再糊。**density==1 时是精确 no-op**
+  (默认 800×800 就是这种情况,已用算式验证:栅格尺寸、缩放、bounds 全部不变)。
+
+想更清晰(可选,显式开):
+
+```bash
+APOC_WIN_SCALE=2  ./build/Apocalypse    # 1600×1600 framebuffer(2 设备像素/逻辑像素)
+APOC_FULLSCREEN=1 ./build/Apocalypse    # 铺满桌面,fitView 给 800² 视图加黑边
+APOC_TEXT_DENSITY=2 ./build/Apocalypse  # 手动钉死字形栅格密度
+```
+
+窗口本身可缩放/全屏(已有 `Resized → fitView`),缩放时 `ensureSceneRT()` 会把
+场景 RT 重新按设备像素尺寸建,场景始终 1:1 合成、不重采样。
+
+⚠️ **A/B 截图必须钉住窗口尺寸**:`APOC_WIN_SCALE` / `APOC_FULLSCREEN` 会改变
+framebuffer 尺寸,进而让每一帧都不同(这正是它们的作用)。跑
+tools/README.md 的逐字节配方时**两边要用同一个(默认)尺寸**,否则得到的
+是全画面差异,而不是回归差异。
+
+### 还没做的(真正的天花板:素材)
+
+渲染层改完仍然有一个硬上限——**素材本身**:
+
+- `models/things/` 里 **15 个图标有 11 个是 32×32 的程序化占位图**
+  (`tools/generate_item_placeholders.py` 生成),只有 Bread / CannedFood /
+  Medkit / Water 是 330–350px 的正式美术。
+- 玩家精灵是 Excalidraw 草图风格导出(190×308),朝 45×72 逻辑像素画,
+  有 mipmap + 线性过滤,采样是够的,但**画风本身**就是手绘草图。
+
+也就是说:分辨率问题能靠上面的代码修正解决,"不够好看"要靠真素材。
+`generate_*` 那几个脚本就是替换它们的入口。
+
+### 清晰度契约的回归测试(CTest `render` / `APOC_RENDER_TEST=1`)
+
+`src/game_selftest_render.cpp` 把上面几条**不变量**钉住了(audit 风格:一个
+断言一处契约),因为它管的是像素而开发沙箱没有显示器:
+
+1. **density==1 必须与改动前逐字节一致**——默认 800×800 就是这条路径,
+   绝不能因为这次改动让 A/B 截图基线失效;
+2. density 2/4 真的把字形栅格化成 2×/4× 的 texel(去糊的机制本身);
+3. 报给调用方的 bounds 始终是**逻辑像素**,与 density 无关(居中排版不漂);
+4. density 负值/离谱值会被夹住,永远不会造出 0px 字形。
+
+装了字体后它作为 CTest `render` 跑;没有显示器/字体时按惯例 SKIP(77),
+不会假装通过。**注意**:本仓库的自测都需要一个可用显示器,CI/沙箱里会
+SKIP——所以上面这几条请在你自己机器上跑一遍确认。
+
 ## 行为一致性 A/B 验证配方(重构 / 改渲染前后各跑一次)
 
 用固定 `APOC_TOD` 与 `APOC_AUTOSTART` 截图,再逐像素比对。**着色器路径有

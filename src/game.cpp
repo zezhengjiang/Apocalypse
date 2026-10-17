@@ -22,8 +22,54 @@
 
 // ── Game: construction, run() main loop, startRun ───────────────────────────
 
+// ── Framebuffer size (the single biggest "why is it blurry" lever) ──────
+// The game draws through an 800×800 LOGICAL view, but that is a coordinate
+// system, not a resolution: the actual pixels are whatever framebuffer the
+// window gets. It used to be hard-wired to 800×800, so on any modern (or
+// HiDPI-scaled) display the game was either a small square, or one the
+// compositor upscaled for us — literally mosaic. No filtering choice in the
+// renderer can win that back, because the detail was never rendered.
+//
+// The default is UNCHANGED (800×800): the A/B screenshot harness (shoot.sh +
+// png_diff.py) pins byte-identical captures, so moving the default would
+// silently invalidate every stored baseline. Opting in is explicit:
+//   APOC_WIN_SCALE=2   → 1600×1600 framebuffer (2 device px per logical px)
+//   APOC_FULLSCREEN=1  → fill the desktop; fitView letterboxes the 800² view
+// Both keep the logical view, so every gameplay coordinate, HUD layout and
+// collision box stays exactly where it was.
+sf::VideoMode Game::pickVideoMode() {
+    const sf::VideoMode desktop = sf::VideoMode::getDesktopMode();
+
+    if (const char* v = std::getenv("APOC_FULLSCREEN"); v && *v && *v != '0') {
+        fullscreen_ = true;
+        if (desktop.size.x > 0 && desktop.size.y > 0)
+            return desktop;
+        return sf::VideoMode({WIN_W, WIN_H}); // no usable desktop: stay windowed
+    }
+
+    float s = 1.f;
+    if (const char* v = std::getenv("APOC_WIN_SCALE"); v && *v) {
+        const float parsed = std::strtof(v, nullptr);
+        if (parsed >= 1.f) s = parsed;
+    }
+    if (s == 1.f)
+        return sf::VideoMode({WIN_W, WIN_H});
+
+    const auto scaled = [s](unsigned base) {
+        return std::max(1u, static_cast<unsigned>(std::lround(float(base) * s)));
+    };
+    const sf::Vector2u want(scaled(WIN_W), scaled(WIN_H));
+    // Never ask for a window bigger than the display: the WM would shrink it
+    // and re-introduce a non-integer scale.
+    if (desktop.size.x > 0 && desktop.size.y > 0 &&
+        (want.x > desktop.size.x || want.y > desktop.size.y))
+        return desktop;
+    return sf::VideoMode(want);
+}
+
 Game::Game(const char* argv0)
-    : window_(sf::VideoMode({WIN_W, WIN_H}), "Apocalypse - Zelda I Style")
+    : window_(pickVideoMode(), "Apocalypse - Zelda I Style",
+              fullscreen_ ? sf::State::Fullscreen : sf::State::Windowed)
     , baseView_(sf::FloatRect({0.f, 0.f},
                               {static_cast<float>(WIN_W),
                                static_cast<float>(WIN_H)})) {
@@ -73,12 +119,20 @@ Game::Game(const char* argv0)
     for (const auto& p : fontCandidates)
         if (uiFont_.openFromFile(p.string())) { uiFontOk_ = true; fontPath = p; break; }
     if (uiFontOk_) {
-        // Atlas filter: at this game's 1:1 800×800 view with the integer
-        // anchors placeText() enforces, smooth on/off render BYTE-IDENTICAL
-        // glyphs (measured: 0 differing pixels) — the filter was never the
-        // blur; fractional anchors were (−27% edge gradient under linear).
-        // Nearest is chosen so the atlas can never interpolate at all.
-        uiFont_.setSmooth(false);
+        // Atlas filter: smooth ON.
+        //
+        // At the native 1:1 800×800 view with the integer anchors placeText()
+        // enforces, smooth on/off render BYTE-IDENTICAL glyphs (measured: 0
+        // differing pixels), so this choice cannot change the default-path
+        // determinism the A/B screenshot harness relies on. That measurement
+        // is exactly why the old `setSmooth(false)` looked harmless — and why
+        // it was wrong: the window is RESIZABLE (Resized → fitView), and the
+        // moment the framebuffer is not 800×800 the glyph atlas is magnified.
+        // Nearest then reproduces every atlas texel as a hard square block —
+        // the "mosaic/马赛克" text. Linear keeps those edges clean at any
+        // scale, and the raster-scale path in text_cache.hpp removes the
+        // magnification altogether when the framebuffer is larger.
+        uiFont_.setSmooth(true);
         std::cout << "[font] " << fontPath.stem().string() << " ok" << std::endl;
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - fontT0).count();
@@ -129,6 +183,20 @@ void Game::fitView(sf::Vector2u winSize) {
     baseView_.setCenter({static_cast<float>(WIN_W) * 0.5f,
                          static_cast<float>(WIN_H) * 0.5f});
     window_.setView(baseView_);
+
+    // ── Glyph raster density (see text_cache.hpp) ──
+    // `scale` IS intrinsically the logical→device ratio this view just
+    // established, so glyphs are rasterized at the density they will actually
+    // occupy. At the default 800×800 window scale == 1 and this is an exact
+    // no-op (density 1 → one atlas texel per pixel, byte-identical output for
+    // the A/B harness). APOC_TEXT_DENSITY pins it when a capture must not
+    // depend on the window size.
+    float density = scale;
+    if (const char* v = std::getenv("APOC_TEXT_DENSITY"); v && *v) {
+        const float forced = std::strtof(v, nullptr);
+        if (forced > 0.f) density = forced;
+    }
+    textRasterDensity() = density;
 }
 
 void Game::startRun() {

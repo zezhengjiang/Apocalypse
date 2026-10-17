@@ -147,6 +147,7 @@ private:
     int  itemsSelfTest();     // APOC_ITEMS_TEST harness part 1 (step B); 0=pass
     int  contentSelfTest();   // …part 2: content batch (herb line + pins); 0=pass
     int  debugSelfTest();     // APOC_DEBUG_TEST harness (task 6); 0 = pass
+    int  renderSelfTest();    // APOC_RENDER_TEST harness (text sharpness); 0=pass
     // Env-var harness chain run() delegates to (body in game_selftest.cpp,
     // the harness home): >=0 = process exit code for that APOC_* hook,
     // -1 = none matched and boot continues.
@@ -198,6 +199,10 @@ private:
     float   badgeTimer_ = 0.f;         // seconds left of the autosave badge
 
     // ── Rendering ──
+    // Framebuffer chooser: default is the unchanged 800×800; APOC_WIN_SCALE /
+    // APOC_FULLSCREEN opt into a bigger one (sets fullscreen_ as a side effect,
+    // which is why that member is declared before window_). See game.cpp.
+    sf::VideoMode pickVideoMode();
     void fitView(sf::Vector2u winSize);
     void renderMenu(float dt); // dt ticks the modal toast (menus don't run updateGame)
     void renderGameAndPause(float dt);
@@ -276,6 +281,11 @@ private:
     double  hudHot_    = 0; // drawHotbar
 
     // ── State ──
+    // DECLARED BEFORE window_ ON PURPOSE: the window's constructor argument
+    // list calls pickVideoMode(), which sets this flag — and members are
+    // initialized in DECLARATION order, so a later placement would hand the
+    // window an uninitialized bool and pick the wrong state by luck.
+    bool            fullscreen_ = false;
     sf::RenderWindow window_;
     sf::View        baseView_;
     sf::Font        uiFont_;
