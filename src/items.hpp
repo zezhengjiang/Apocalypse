@@ -66,8 +66,8 @@ struct ItemDef {
 // Reading it through this function keeps every call site unchanged.
 const ItemDef& itemDef(ItemType t);
 
-constexpr int   HOTBAR_SLOTS = 9;
-constexpr int   STACK_MAX    = 64; // MC stack size
+constexpr int    HOTBAR_SLOTS = 9;
+constexpr int    STACK_MAX    = 64; // MC stack size
 constexpr float  ITEM_BOX     = 26.f; // drawn size in world px (square)
 constexpr float  ITEM_PICKUP_TOL = 6.f; // pickup slightly reaches out
 
