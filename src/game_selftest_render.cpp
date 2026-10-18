@@ -81,26 +81,43 @@ int Game::renderSelfTest() {
 
     textRasterDensity() = 4.f;
     const unsigned at4 = cachedText(uiFont_, "生命值", 15).text.getCharacterSize();
-    const sf::FloatRect box4 = cachedText(uiFont_, "生命值", 15).bounds; // value copy
 
     check(at2 == 30u,
           "density 2: size 15 rasterizes at character size 30 (2x texels)");
     check(at4 == 60u,
           "density 4: size 15 rasterizes at character size 60 (4x texels)");
 
-    // ── 3. bounds stay LOGICAL (layout density-independence) ──
-    // The same string must report the same logical box no matter the density,
-    // because cachedText divides the raster-pixel bounds back by the density.
-    // Allowed slack: glyph rasterization rounds advance widths to whole px at
-    // each size, so a density-4 box can differ from the density-1 box by a
-    // fraction of a logical pixel. 1 logical px is a generous ceiling that
-    // still catches a missing /density correction (which would be ~4x off).
+    // ── 3. bounds are EXACTLY density-independent (layout pin) ──
+    // This is the assertion that caught a real defect in the first version of
+    // the density change: it used to divide the raster-pixel box back by the
+    // density and assume that reproduced the density-1 box. It does NOT.
+    // FreeType rounds advance widths and bearings to whole pixels separately
+    // at every size, so the error accumulates per glyph — measured against
+    // this repo's font, "1234567890" at size 15 drifted 5 logical px under 2x.
+    // Centering from that box slides the HUD clock/counter.
+    //
+    // The fix is that bounds now always come from a density-1 measurement, so
+    // the contract is EXACT equality, not "close enough". If someone ever
+    // reintroduces the /density correction this fails immediately.
     textRasterDensity() = 1.f;
     const sf::FloatRect box1 = cachedText(uiFont_, "生命值", 15).bounds;
-    const float d1w = std::fabs(box1.size.x - box4.size.x);
-    const float d1h = std::fabs(box1.size.y - box4.size.y);
-    check(d1w <= 1.f && d1h <= 1.f,
-          "density 1 vs 4: reported logical box matches within 1px");
+    textRasterDensity() = 4.f;
+    const sf::FloatRect box4 = cachedText(uiFont_, "生命值", 15).bounds;
+
+    const bool exactBox =
+        box1.position.x == box4.position.x && box1.position.y == box4.position.y &&
+        box1.size.x == box4.size.x && box1.size.y == box4.size.y;
+    check(exactBox,
+          "density 1 vs 4: reported box is bit-identical (layout pinned to 1x)");
+
+    // And the long-string case that exposed the drift: a 10-glyph run must not
+    // move either, since that is where the per-glyph rounding piled up.
+    textRasterDensity() = 1.f;
+    const sf::FloatRect run1 = cachedText(uiFont_, "1234567890", 15).bounds;
+    textRasterDensity() = 2.f;
+    const sf::FloatRect run2 = cachedText(uiFont_, "1234567890", 15).bounds;
+    check(run1.size.x == run2.size.x && run1.size.y == run2.size.y,
+          "long run does not accumulate per-glyph rounding drift at 2x");
 
     // ── 4. clamping: a nonsense density cannot produce a 0-px glyph ──
     textRasterDensity() = -5.f;

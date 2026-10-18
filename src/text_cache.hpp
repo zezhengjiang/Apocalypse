@@ -41,17 +41,29 @@ inline void placeText(CachedText& ct, float x, float y) {
 }
 
 // ── Glyph raster density (the second half of the "blurry text" fix) ───
-// sf::Font rasterizes each glyph ONCE, at the pixel size it is asked for,
-// into an atlas. The game draws its HUD through the 800×800 logical view,
-// but the framebuffer is whatever the user's window is — so at any window
-// larger than 800×800 every glyph was a 14 px bitmap MAGNIFIED (nearest:
-// hard mosaic blocks; linear: soft mush). Re-rasterizing at the real pixel
-// density and drawing the text scaled back down by the same factor gives
-// the identical logical layout with that many more texels behind it.
+// sf::Font rasterizes each glyph ONCE, at the pixel size it is handed, into an
+// atlas; the HUD then draws it through the 800×800 logical view. Measured on
+// this repo's font with FreeType: size 15 yields a 10×11-texel bitmap, which
+// is also its on-screen size at the default window — the atlas is exactly 1:1
+// THERE and nothing is lost. The loss appears when the window is bigger than
+// 800×800: the same 10×11 bitmap is then stretched to 20×22, 30×33, ... and
+// that magnification is the mosaic. Re-rasterizing at the real pixel density
+// and drawing the text scaled back down by the same factor keeps the logical
+// shape while giving the GPU that many more texels to sample from.
 //
-// Default 1.0 keeps the native path BIT-FOR-BIT as it was: one texel per
-// pixel, integer anchors, so the A/B screenshot harness's byte-identical
-// gate on the 800×800 default window is untouched.
+// LAYOUT IS PINNED TO density 1, ON PURPOSE. FreeType rounds advance widths
+// and bitmap bearings to whole pixels SEPARATELY AT EACH SIZE, so
+// bounds(size*d)/d is NOT bounds(size) — measured against this repo's own
+// font: up to 5 logical px of horizontal drift for a 10-glyph string at 2x
+// ("1234567890" at size 15), growing with string length. Centering from that
+// box would visibly slide the HUD clock/counter. So the cached bounds always
+// come from the density-1 measurement (the authoritative layout), and the
+// density only changes how densely the glyphs are RASTERIZED. Result: a
+// bigger window gets crisper text with byte-identical placement.
+//
+// Default 1.0 keeps the native path EXACTLY as it was: same raster size,
+// same draw scale (none), same bounds, same single allocation — the A/B
+// screenshot harness's byte-identical gate is untouched.
 inline float& textRasterDensity() {
     static float density = 1.f;
     return density;
@@ -62,7 +74,7 @@ inline CachedText cachedText(const sf::Font& font, std::string_view utf8,
     struct Entry {
         std::string key; // "rasterSize\nlogicalSize\nutf8"
         std::unique_ptr<sf::Text> text;
-        sf::FloatRect bounds;
+        sf::FloatRect bounds; // ALWAYS the density-1 box (see above)
     };
     static std::vector<Entry> cache;
 
@@ -86,20 +98,29 @@ inline CachedText cachedText(const sf::Font& font, std::string_view utf8,
         if (e.key == key)
             return {*e.text, e.bounds};
 
+    // The layout authority: measured at the LOGICAL size, whatever the raster
+    // density is. Skipped at density 1, where the drawn text IS the layout text
+    // (so the native path allocates exactly as it always did — one sf::Text).
+    // At higher densities this is a second throwaway sf::Text, built once per
+    // (text, size) thanks to the cache: a few dozen allocations at boot for the
+    // whole UI vocabulary.
+    const bool sameSize = rasterSize == size;
+    sf::FloatRect b;
+    if (!sameSize) {
+        sf::Text layout(font, sf::String::fromUtf8(utf8.begin(), utf8.end()));
+        layout.setCharacterSize(size);
+        b = layout.getLocalBounds();
+    }
+
     auto t = std::make_unique<sf::Text>(
         font, sf::String::fromUtf8(utf8.begin(), utf8.end()));
     t->setCharacterSize(rasterSize);
-    // Draw at 1/density so the glyph lands at the requested LOGICAL size.
-    t->setScale({1.f / density, 1.f / density});
-    // Bounds are reported in the caller's logical units: getLocalBounds() is
-    // in raster pixels (scaled away at draw time), so divide it back. Every
-    // existing centering/anchor computation therefore keeps working and keeps
-    // producing the same numbers it did at density 1 (where this is a no-op).
-    sf::FloatRect b = t->getLocalBounds();
-    b.position.x /= density;
-    b.position.y /= density;
-    b.size.x /= density;
-    b.size.y /= density;
+    if (!sameSize) {
+        // Draw at 1/density so the glyph lands at the requested LOGICAL size.
+        t->setScale({1.f / density, 1.f / density});
+    } else {
+        b = t->getLocalBounds(); // density 1: the drawn text IS the layout
+    }
     auto* raw = t.get();
     cache.push_back({key, std::move(t), b});
     return {*raw, b};
