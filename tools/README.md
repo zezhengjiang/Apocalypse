@@ -10,7 +10,8 @@
 | `generate_effects.py` | 生成攻击特效贴图:4 方向刀光、命中爆裂、火花(固定种子,纯数学,重复运行字节一致) | `models/effects/*.png` | Pillow |
 | `generate_placeholders.py` | 生成 12 张玩家移动占位动画帧;**默认跳过已存在的帧**,`--force` 才覆盖 | `models/player_movement/player/*.png` | 无 |
 | `generate_sfx.py` | 生成 11 个音效 wav(固定种子,字节一致) | `sounds/*.wav` | 无(标准库 `wave`) |
-| `generate_item_placeholders.py` | 生成尚无正式美术的物品图标占位图(材料/武器/成品共 11 个);**默认跳过已存在的文件**,`--force` 才覆盖 | `models/things/<TypeName>.png` | 无(纯标准库) |
+| `generate_item_placeholders.py` | 生成尚无正式美术的物品图标占位图(材料/武器/成品/草药共 11 个),**128×128(画的时候按 4× 授权)**,SDF + 覆盖率抗锯齿,带描边/渐变/高光;**默认跳过已存在的文件**,`--force` 才覆盖 | `models/things/<TypeName>.png` | 无(纯标准库) |
+| `verify_item_icons.py` | 审计上述占位图:分辨率 ≥64px、曲线有抗锯齿、不空/不是实心块、不触边、彼此不重样(已注册为 CTest `icons`) | 无(只读;打印报告) | Pillow |
 | `probe_uv.cpp` | 一次性坐标约定探针(测 gl_TexCoord[0].y 的上下方向,防 postfx 翻转类 bug 回归;需显示器) | 控制台判决 | g++ 一行(文件头) |
 | `gen_steps.py` | 由 `models/player/face_{forward,backward,left,right}.png` 派生走路帧(step_left / step_right) | `models/player_movement/player/*.png` | 无(标准库 zlib) |
 | `check_font_coverage.py` | 审计 `src/*.cpp|hpp` 里所有字符串字面量在 UI 字体中是否有字形;缺字形退出码 1(已注册为 CTest `font`) | 无(只读;打印报告) | fontTools |
@@ -95,14 +96,25 @@ tools/README.md 的逐字节配方时**两边要用同一个(默认)尺寸**,否
 
 渲染层改完仍然有一个硬上限——**素材本身**:
 
-- `models/things/` 里 **15 个图标有 11 个是 32×32 的程序化占位图**
+- `models/things/` 里 **15 个图标有 11 个是程序化占位图**
   (`tools/generate_item_placeholders.py` 生成),只有 Bread / CannedFood /
   Medkit / Water 是 330–350px 的正式美术。
+  **这些占位图现在是 128×128 授权的**(以前是 32×32)。改的原因不是"越大越好",
+  而是 32 恰好等于 hotbar 内区(44 − 6×2),在默认窗口下是对的,却经不起
+  `APOC_WIN_SCALE` / 全屏:那时 32 个 texel 被放大到 64→128 设备像素,而玩家
+  贴图(190×308 源)照样清晰,图标就成了新的糊点。128 是 4×,正好是字形
+  密度那条链路支持的上限,所以是被用满的分辨率。
+  形状用 SDF + 1px 覆盖率抗锯齿重新画过(圆角、描边、竖向渐变、左上高光),
+  `Herb` / `Poultice` / `IronPipe` 也从"跟别人共用方块"变成了各自的轮廓。
 - 玩家精灵是 Excalidraw 草图风格导出(190×308),朝 45×72 逻辑像素画,
   有 mipmap + 线性过滤,采样是够的,但**画风本身**就是手绘草图。
 
 也就是说:分辨率问题能靠上面的代码修正解决,"不够好看"要靠真素材。
 `generate_*` 那几个脚本就是替换它们的入口。
+
+⚠️ 占位图从 32 变 128 之后,**物品贴图的 mipmap 成了必需项**
+(`game_assets.cpp` 的 `loadItemArt`,和玩家/特效贴图同一处理):128→32 是 4:1
+缩小,只靠双线性会只采 16 个 texel 里的 4 个,图标在地板上会抖、会闪。
 
 ### 清晰度契约的回归测试(CTest `render` / `APOC_RENDER_TEST=1`)
 

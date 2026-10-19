@@ -1,7 +1,8 @@
 name: CI
 
-# Why this exists: this repo has eleven gates (nine APOC_* self-tests plus the
-# font and lint gates) and, until this file, nothing ran them automatically.
+# Why this exists: this repo has twelve gates (nine APOC_* self-tests plus the
+# font, lint and item-icon gates) and, until this file, nothing ran them
+# automatically.
 # That is not a theoretical gap — a glyph-density change shipped with a
 # documented "placement is byte-identical" claim that was actually up to 5px
 # off, and no automation was in a position to notice.
@@ -34,7 +35,7 @@ jobs:
   # They are invoked directly (not through ctest) precisely because that would
   # require configuring the project, which needs SFML.
   gates:
-    name: font + lint
+    name: font + lint + icons
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -45,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3 python3-pip
-          python3 -m pip install --break-system-packages fonttools ruff
+          python3 -m pip install --break-system-packages fonttools ruff pillow
 
       # Non-zero is a real finding. 77 would mean "did not run" — which here
       # means a missing dependency, so it must not be treated as success.
@@ -77,6 +78,18 @@ jobs:
           fi
           exit "$rc"
 
+      - name: Item icon art
+        run: |
+          set +e
+          python3 tools/verify_item_icons.py
+          rc=$?
+          set -e
+          if [ "$rc" -eq 77 ]; then
+            echo "::error::icons gate SKIPPED (dependency missing) — it did not run"
+            exit 1
+          fi
+          exit "$rc"
+
   test:
     name: build + ctest (Xvfb)
     runs-on: ubuntu-24.04
@@ -101,7 +114,7 @@ jobs:
       # back to exit 77. In CI a skip means the gate never ran, and the
       # zero-skip check at the end would (correctly) fail the build.
       - name: Install Python gate tooling
-        run: python3 -m pip install --break-system-packages fonttools ruff
+        run: python3 -m pip install --break-system-packages fonttools ruff pillow
 
       # Build SFML from source rather than using the official prebuilt tarball.
       # The prebuilt binaries are linked against specific sonames (the audio

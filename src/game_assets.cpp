@@ -230,6 +230,17 @@ void Game::loadItemArt() {
         }
         if (ok) {
             itemTex_[i].setSmooth(true);
+            // Mip chain — REQUIRED now that the generated placeholders are
+            // authored at 128px (4x their 32px hotbar box). At that ratio a
+            // bilinear read samples 4 texels out of 16 and the icon crawls
+            // and shimmers on the floor (26px) and in the hotbar (32px); the
+            // chain samples the average of the source footprint instead. Same
+            // call, and the same tolerant failure mode, as player_sprites.cpp
+            // and game_fx.cpp: a driver that cannot build mips still gets
+            // linear minification, which is merely worse, not broken.
+            if (!itemTex_[i].generateMipmap())
+                std::cerr << "[itemtex] mipmap failed: " << p.generic_string()
+                          << std::endl;
             itemTexOk_[i] = true;
             ++itemTexLoaded;
         }

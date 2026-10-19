@@ -5,18 +5,33 @@ Writes to models/things/<TypeName>.png — the exact names kItemTexNames[]
 loads in game_assets.cpp (Bread/CannedFood/Water/Medkit already have real
 art and are NOT touched: this script skips any file that exists).
 
-Covers every type added by the items batch (step B materials now, step C
-weapons and step D craftables later), so one run pre-arms the whole tree:
+Covers every type added by the items batch (step B materials, step C
+weapons, step D craftables, plus the herb line):
   Cloth, Plank, MetalParts, Alcohol        (step B — materials)
   Bat, IronPipe, Knife                     (step C — weapons)
   Bandage, Torch                           (step D — craftables)
+  Herb, Poultice                           (content batch)
 
 Never overwrites unless --force: the shipped originals (once real art
 lands) are curated, exactly like generate_placeholders.py (project fix ①).
 Pure stdlib (struct/zlib) — no Pillow.
 
     python3 tools/generate_item_placeholders.py            # fill the gaps
-    python3 tools/generate_item_placeholders.py --force    # replace all 9
+    python3 tools/generate_item_placeholders.py --force    # replace all 11
+
+WHY 128x128 (4x the 32 px draw size) — this used to author 32x32, which was
+exactly the hotbar's inner box (SIZE 44 - PAD 6*2 = 32), so it looked correct
+at the default window and was still the wrong choice: the sprite is drawn at
+32 LOGICAL px, and the game can now run with a framebuffer larger than
+800x800 (APOC_WIN_SCALE / fullscreen), where those 32 texels are magnified to
+64+ device pixels while the player art (190x308 source) stays sharp. Authoring
+at 4x keeps the icons sampled from real detail at every supported scale —
+4x is the top of the glyph-density range, so it is the useful ceiling.
+
+Shapes are drawn from signed distance fields and rasterised with a 1 px
+analytic coverage ramp (anti-aliased) instead of whole-pixel rectangle fills,
+and each icon gets a grown outline pass, a vertical fill gradient and a small
+top-left highlight. Deterministic: same input, byte-identical output.
 """
 import os
 import struct
@@ -44,7 +59,227 @@ ICONS = {
     "Poultice":   ((168, 214, 150), (200, 228, 196)),
 }
 
-SIZE = 32
+SIZE = 128          # authored 4x the 32 px draw size (see the module docstring)
+GRID = 32.0         # shape coordinates below are written on a 32-unit grid
+K = SIZE / GRID     # grid → pixel scale
+
+
+# ── signed distance fields (pixel units; negative = inside) ──────────────
+def sd_round_box(px, py, cx, cy, hw, hh, r):
+    qx = abs(px - cx) - (hw - r)
+    qy = abs(py - cy) - (hh - r)
+    ax = max(qx, 0.0)
+    ay = max(qy, 0.0)
+    return (ax * ax + ay * ay) ** 0.5 + min(max(qx, qy), 0.0) - r
+
+
+def sd_circle(px, py, cx, cy, r):
+    return ((px - cx) ** 2 + (py - cy) ** 2) ** 0.5 - r
+
+
+def sd_capsule(px, py, ax, ay, bx, by, r):
+    """Distance to the segment a→b, inflated by r (a stadium)."""
+    vx, vy = bx - ax, by - ay
+    wx, wy = px - ax, py - ay
+    vv = vx * vx + vy * vy
+    t = 0.0 if vv <= 0.0 else max(0.0, min(1.0, (wx * vx + wy * vy) / vv))
+    dx, dy = wx - vx * t, wy - vy * t
+    return (dx * dx + dy * dy) ** 0.5 - r
+
+
+def sd_ellipse(px, py, cx, cy, rx, ry):
+    """Cheap ellipse: scale to a unit circle, then back out to pixels.
+
+    Exact enough for icon work (the error is <0.5 px inside), and it keeps
+    this file free of the iterative closest-point solve a true ellipse SDF
+    needs.
+    """
+    nx = (px - cx) / rx
+    ny = (py - cy) / ry
+    d = (nx * nx + ny * ny) ** 0.5
+    return (d - 1.0) * min(rx, ry)
+
+
+def coverage(d):
+    """1 px analytic anti-aliasing ramp from a signed distance."""
+    return min(1.0, max(0.0, 0.5 - d))
+
+
+# ── tiny float RGBA canvas (premultiplied-free, straight alpha) ──────────
+def blank():
+    return [[0.0, 0.0, 0.0, 0.0] for _ in range(SIZE * SIZE)]
+
+
+def paint(canvas, sdf, rgb, strength=1.0, clip=None):
+    """Composite `sdf` in `rgb` over the canvas with AA coverage.
+
+    `clip` (another SDF) masks the pass to an existing shape. Detail strokes
+    like grain lines and wraps are unbounded by nature — without a clip they
+    run edge to edge and CLIP against the icon border, which the verifier
+    catches as opaque border pixels.
+    """
+    r, g, b = float(rgb[0]), float(rgb[1]), float(rgb[2])
+    for idx in range(SIZE * SIZE):
+        x = (idx % SIZE) + 0.5
+        y = (idx // SIZE) + 0.5
+        a = coverage(sdf(x, y)) * strength
+        if a <= 0.0:
+            continue
+        if clip is not None:
+            a *= coverage(clip(x, y))
+            if a <= 0.0:
+                continue
+        dst = canvas[idx]
+        out_a = a + dst[3] * (1.0 - a)
+        if out_a <= 0.0:
+            continue
+        for i, src in enumerate((r, g, b)):
+            dst[i] = (src * a + dst[i] * dst[3] * (1.0 - a)) / out_a
+        dst[3] = out_a
+
+
+def shade(canvas, top=1.10, bottom=0.86):
+    """Vertical fill gradient: lit from the top, like every other asset here."""
+    for idx in range(SIZE * SIZE):
+        px = canvas[idx]
+        if px[3] <= 0.0:
+            continue
+        y = (idx // SIZE) / float(SIZE - 1)
+        f = top + (bottom - top) * y
+        px[0] = min(255.0, px[0] * f)
+        px[1] = min(255.0, px[1] * f)
+        px[2] = min(255.0, px[2] * f)
+
+
+def to_rgba(canvas):
+    out = bytearray(SIZE * SIZE * 4)
+    for idx, px in enumerate(canvas):
+        o = idx * 4
+        out[o] = int(round(min(255.0, px[0])))
+        out[o + 1] = int(round(min(255.0, px[1])))
+        out[o + 2] = int(round(min(255.0, px[2])))
+        out[o + 3] = int(round(max(0.0, min(1.0, px[3])) * 255.0))
+    return out
+
+
+# ── the icons ───────────────────────────────────────────────────────────
+def draw_icon(name, fill, accent):
+    """Build one icon as an ordered list of paint passes over a float canvas."""
+    c = blank()
+
+    def body(sdf):
+        """Rounded body with a grown accent rim; returns the FILL sdf so the
+        detail passes can be clipped to it."""
+        paint(c, sdf, accent, 1.0)
+        inner = lambda x, y: sdf(x, y) + 1.6 * K
+        paint(c, inner, fill, 1.0)
+        return inner
+
+    if name in ("Cloth", "Bandage"):
+        b = body(lambda x, y: sd_round_box(x, y, 16 * K, 16 * K, 9.5 * K, 9.5 * K, 2.2 * K))
+        # Folded band lines + the cross that says "bandage", clipped to the pad.
+        for i in range(3):
+            yy = (12.0 + i * 4.0) * K
+            paint(c, lambda x, y, yy=yy: abs(y - yy) - 0.9 * K, accent, 0.85, clip=b)
+        paint(c, lambda x, y: sd_round_box(x, y, 16 * K, 16 * K, 1.3 * K, 5.0 * K, 0.6 * K),
+              (232, 228, 214), 0.9, clip=b)
+        paint(c, lambda x, y: sd_round_box(x, y, 16 * K, 16 * K, 5.0 * K, 1.3 * K, 0.6 * K),
+              (232, 228, 214), 0.9, clip=b)
+    elif name == "Plank":
+        b = body(lambda x, y: sd_round_box(x, y, 16 * K, 16 * K, 11.0 * K, 4.0 * K, 0.8 * K))
+        for nx in (9.0, 23.0):
+            paint(c, lambda x, y, nx=nx: sd_circle(x, y, nx * K, 16 * K, 1.1 * K), accent, 1.0, clip=b)
+        # Grain: two thin darker streaks along the board.
+        for yy in (14.2, 17.8):
+            paint(c, lambda x, y, yy=yy: abs(y - yy * K) - 0.35 * K, accent, 0.55, clip=b)
+    elif name == "MetalParts":
+        b = body(lambda x, y: sd_round_box(x, y, 16 * K, 16 * K, 8.0 * K, 8.0 * K, 1.6 * K))
+        for yy in (4.5, 27.5):
+            paint(c, lambda x, y, yy=yy: sd_round_box(x, y, 16 * K, yy * K, 3.0 * K, 1.6 * K, 0.7 * K),
+                  accent)
+        paint(c, lambda x, y: sd_circle(x, y, 16 * K, 16 * K, 2.0 * K), accent, 1.0, clip=b)
+        paint(c, lambda x, y: sd_circle(x, y, 16 * K, 16 * K, 1.0 * K), fill, 0.7, clip=b)
+    elif name == "IronPipe":
+        # Its own silhouette (it used to share MetalParts' block): a pipe run
+        # with a flange at each end and a collar in the middle. The flange
+        # geometry is kept inside 1..31 grid units — the first version put one
+        # at 32.6, which the verifier caught as cut-off border pixels.
+        b = body(lambda x, y: sd_capsule(x, y, 6.0 * K, 21.0 * K, 26.5 * K, 11.0 * K, 2.6 * K))
+        for fx, fy in ((6.0, 21.0), (26.5, 11.0)):
+            paint(c, lambda x, y, fx=fx, fy=fy: sd_capsule(
+                x, y, fx * K, fy * K,
+                (fx + 1.8) * K, (fy - 0.9) * K, 3.2 * K), accent)
+        paint(c, lambda x, y: sd_circle(x, y, 16.0 * K, 16.0 * K, 2.2 * K), accent, 1.0, clip=b)
+    elif name == "Alcohol":
+        # Bottle: body + shoulder + neck + label band.
+        body(lambda x, y: sd_round_box(x, y, 16 * K, 18.5 * K, 6.0 * K, 8.0 * K, 1.8 * K))
+        paint(c, lambda x, y: sd_round_box(x, y, 16 * K, 8.0 * K, 2.2 * K, 3.2 * K, 0.5 * K), accent)
+        paint(c, lambda x, y: sd_round_box(x, y, 16 * K, 9.5 * K, 3.0 * K, 0.7 * K, 0.3 * K), fill)
+        paint(c, lambda x, y: sd_round_box(x, y, 16 * K, 16.5 * K, 5.6 * K, 1.6 * K, 0.4 * K),
+              accent, 0.9)
+        paint(c, lambda x, y: sd_round_box(x, y, 16 * K, 4.2 * K, 1.6 * K, 0.8 * K, 0.3 * K),
+              accent)
+    elif name == "Bat":
+        # Tapered barrel from handle (left) to tip (right).
+        paint(c, lambda x, y: sd_capsule(x, y, 4.5 * K, 20.0 * K, 26.0 * K, 12.5 * K, 2.6 * K),
+              accent)
+        paint(c, lambda x, y: sd_capsule(x, y, 5.5 * K, 19.6 * K, 25.0 * K, 12.9 * K, 1.8 * K),
+              fill)
+        paint(c, lambda x, y: sd_round_box(x, y, 4.6 * K, 20.0 * K, 1.7 * K, 1.7 * K, 0.6 * K),
+              accent)
+    elif name == "Knife":
+        # Blade (right) + guard + wrapped handle (left).
+        paint(c, lambda x, y: sd_round_box(x, y, 17.0 * K, 15.0 * K, 7.5 * K, 2.2 * K, 0.6 * K),
+              accent)
+        paint(c, lambda x, y: sd_round_box(x, y, 17.0 * K, 15.2 * K, 7.0 * K, 1.4 * K, 0.4 * K),
+              fill)
+        paint(c, lambda x, y: sd_round_box(x, y, 9.0 * K, 15.5 * K, 0.9 * K, 4.2 * K, 0.5 * K),
+              accent)
+        handle = lambda x, y: sd_round_box(x, y, 4.6 * K, 15.5 * K, 3.8 * K, 1.9 * K, 1.2 * K)
+        paint(c, handle, fill)
+        for i in range(3):
+            xx = (3.2 + i * 1.6) * K
+            paint(c, lambda x, y, xx=xx: abs(x - xx) - 0.35 * K, accent, 0.7, clip=handle)
+    elif name == "Torch":
+        # Shaft + wrapped head + flame (two stacked lobes).
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 20.0 * K, 2.2 * K, 8.0 * K, 1.0 * K),
+              accent)
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 20.2 * K, 1.3 * K, 7.4 * K, 0.6 * K),
+              fill)
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 11.5 * K, 3.4 * K, 2.2 * K, 1.4 * K),
+              (198, 150, 92))
+        paint(c, lambda x, y: sd_ellipse(x, y, 16.0 * K, 7.2 * K, 2.6 * K, 4.0 * K),
+              (240, 170, 60))
+        paint(c, lambda x, y: sd_ellipse(x, y, 16.0 * K, 5.4 * K, 1.4 * K, 2.4 * K),
+              (255, 226, 140))
+    elif name == "Herb":
+        # Leaf + stem: an ellipse on a diagonal plus a mid-rib.
+        paint(c, lambda x, y: sd_ellipse(x, y, 15.5 * K, 14.0 * K, 8.5 * K, 5.6 * K),
+              accent)
+        paint(c, lambda x, y: sd_ellipse(x, y, 15.5 * K, 14.0 * K, 7.6 * K, 4.7 * K), fill)
+        paint(c, lambda x, y: sd_capsule(x, y, 9.0 * K, 18.0 * K, 23.0 * K, 9.5 * K, 0.7 * K),
+              accent, 0.85)
+        paint(c, lambda x, y: sd_capsule(x, y, 16.0 * K, 19.0 * K, 16.0 * K, 26.0 * K, 1.0 * K),
+              fill)
+    elif name == "Poultice":
+        # Jar: body + lid + label, plus a dab of the green paste on top.
+        body(lambda x, y: sd_round_box(x, y, 16.0 * K, 19.0 * K, 6.2 * K, 6.6 * K, 2.0 * K))
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 11.8 * K, 6.6 * K, 1.8 * K, 0.8 * K),
+              accent)
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 19.5 * K, 4.4 * K, 2.6 * K, 0.8 * K),
+              (232, 244, 226), 0.9)
+        paint(c, lambda x, y: sd_ellipse(x, y, 16.0 * K, 8.6 * K, 2.6 * K, 1.6 * K),
+              (120, 186, 100))
+    else:  # generic block (future types)
+        body(lambda x, y: sd_round_box(x, y, 16.0 * K, 16.0 * K, 10.0 * K, 10.0 * K, 2.4 * K))
+
+    # Rim highlight along the top-left arc: a soft inset sheen that reads as
+    # a light source without adding a second lighting pass.
+    paint(c, lambda x, y: sd_round_box(x, y, 13.5 * K, 13.0 * K, 6.0 * K, 6.0 * K, 2.0 * K),
+          (255, 255, 255), 0.10)
+
+    shade(c)
+    return to_rgba(c)
 
 
 def create_png(width, height, pixels):
@@ -54,67 +289,11 @@ def create_png(width, height, pixels):
 
     raw = b""
     for y in range(height):
-        raw += b"\x00" + bytes(
-            v for x in range(width) for v in pixels[y * width + x])
+        raw += b"\x00" + bytes(pixels[y * width * 4:(y + 1) * width * 4])
     return (b"\x89PNG\r\n\x1a\n" +
             chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) +
             chunk(b"IDAT", zlib.compress(raw, 9)) +
             chunk(b"IEND", b""))
-
-
-def draw_icon(name, fill, accent):
-    px = [(0, 0, 0, 0)] * (SIZE * SIZE)
-
-    def put(x, y, rgb, a=255):
-        if 0 <= x < SIZE and 0 <= y < SIZE:
-            px[y * SIZE + x] = (rgb[0], rgb[1], rgb[2], a)
-
-    def rect(x0, y0, x1, y1, rgb):
-        for y in range(y0, y1):
-            for x in range(x0, x1):
-                put(x, y, rgb)
-
-    def outline(x0, y0, x1, y1, rgb):
-        for x in range(x0, x1):
-            put(x, y0, rgb); put(x, y1 - 1, rgb)
-        for y in range(y0, y1):
-            put(x0, y, rgb); put(x1 - 1, y, rgb)
-
-    # One shared readable silhouette per category, tinted per item —
-    # recognisable at the 26 px floor box and the 44 px hotbar slot.
-    if name in ("Cloth", "Bandage"):            # folded square + band line
-        rect(7, 8, 25, 24, fill); outline(7, 8, 25, 24, accent)
-        for i in range(6):
-            rect(7, 14 + i, 25, 15 + i, accent) if i < 3 else None
-        rect(12, 9, 20, 23, accent)
-    elif name == "Plank":                       # plank + two nail holes
-        rect(5, 12, 27, 20, fill); outline(5, 12, 27, 20, accent)
-        put(9, 15, accent); put(9, 16, accent)
-        put(22, 15, accent); put(22, 16, accent)
-    elif name in ("MetalParts", "IronPipe"):    # gear-ish block + notch
-        rect(8, 8, 24, 24, fill); outline(8, 8, 24, 24, accent)
-        rect(13, 4, 19, 8, accent)   # top lug
-        rect(13, 24, 19, 28, accent) # bottom lug
-        put(16, 16, accent)
-    elif name == "Alcohol":                     # bottle silhouette
-        rect(13, 5, 19, 10, accent)   # neck
-        rect(10, 10, 22, 26, fill); outline(10, 10, 22, 26, accent)
-        rect(11, 15, 21, 18, accent)  # label band
-    elif name == "Bat":                         # tapered bat
-        rect(6, 14, 26, 18, fill); outline(6, 14, 26, 18, accent)
-        rect(4, 13, 8, 19, accent)    # handle
-    elif name == "Knife":                       # blade + handle
-        rect(8, 14, 24, 18, fill)
-        for x in range(8, 24):
-            put(x, 13, accent)          # spine
-        rect(3, 13, 8, 19, accent)     # handle
-    elif name == "Torch":                       # shaft + flame tip
-        rect(14, 12, 18, 27, fill)
-        rect(12, 4, 20, 12, accent)     # flame block
-        rect(14, 2, 18, 4, accent)
-    else:                                       # generic block (future types)
-        rect(6, 6, 26, 26, fill); outline(6, 6, 26, 26, accent)
-    return px
 
 
 def main() -> int:
@@ -127,8 +306,8 @@ def main() -> int:
             skipped += 1
             print(f"Skipped {path} (exists — pass --force to overwrite)")
             continue
-        with open(path, "wb") as f:
-            f.write(create_png(SIZE, SIZE, draw_icon(name, fill, accent)))
+        with open(path, "wb") as fh:
+            fh.write(create_png(SIZE, SIZE, draw_icon(name, fill, accent)))
         created += 1
         print(f"Created {path}")
     print(f"Done! {created} icon(s) generated, {skipped} kept.")
