@@ -1,0 +1,190 @@
+name: CI
+
+# Why this exists: this repo has eleven gates (nine APOC_* self-tests plus the
+# font and lint gates) and, until this file, nothing ran them automatically.
+# That is not a theoretical gap — a glyph-density change shipped with a
+# documented "placement is byte-identical" claim that was actually up to 5px
+# off, and no automation was in a position to notice.
+#
+# Everything runs on a real X server (Xvfb + Mesa llvmpipe) so the APOC_*
+# harnesses actually EXECUTE instead of taking the display-gated exit 77. A
+# skipped test is reported as a failure below: a green run where nothing ran is
+# the same fake pass the tools themselves refuse to produce.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SFML_TAG: "3.1.0"
+  SFML_PREFIX: ${{ github.workspace }}/.ci-sfml
+  # Force software rasterization: runners have no GPU, and SFML 3 needs a real
+  # OpenGL 3.3 context (llvmpipe provides 4.5).
+  LIBGL_ALWAYS_SOFTWARE: "1"
+
+jobs:
+  # Fast gate: the two Python checks, without SFML, CMake or a display. Gives
+  # a ~15s verdict on tools/docs changes instead of waiting for the full build.
+  # They are invoked directly (not through ctest) precisely because that would
+  # require configuring the project, which needs SFML.
+  gates:
+    name: font + lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install gate tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3 python3-pip
+          python3 -m pip install --break-system-packages fonttools ruff
+
+      # Non-zero is a real finding. 77 would mean "did not run" — which here
+      # means a missing dependency, so it must not be treated as success.
+      # NOTE: Actions runs bash with -e, so the exit code must be captured with
+      # errexit switched off; otherwise a non-zero python3 aborts the step
+      # before the 77 check can run and a skip would look like a plain failure
+      # (or worse, be indistinguishable from one).
+      - name: Font coverage
+        run: |
+          set +e
+          python3 tools/check_font_coverage.py
+          rc=$?
+          set -e
+          if [ "$rc" -eq 77 ]; then
+            echo "::error::font gate SKIPPED (dependency missing) — it did not run"
+            exit 1
+          fi
+          exit "$rc"
+
+      - name: Python lint
+        run: |
+          set +e
+          python3 tools/lint_python.py
+          rc=$?
+          set -e
+          if [ "$rc" -eq 77 ]; then
+            echo "::error::lint gate SKIPPED (dependency missing) — it did not run"
+            exit 1
+          fi
+          exit "$rc"
+
+  test:
+    name: build + ctest (Xvfb)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build git curl ca-certificates \
+            libfreetype-dev libharfbuzz-dev libpng-dev \
+            libx11-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libudev-dev libgl1-mesa-dev libglu1-mesa-dev \
+            libflac-dev libvorbis-dev libogg-dev \
+            xvfb libgl1-mesa-dri \
+            python3 python3-pip
+
+      # Install the gate tooling here so the font and lint tests CANNOT fall
+      # back to exit 77. In CI a skip means the gate never ran, and the
+      # zero-skip check at the end would (correctly) fail the build.
+      - name: Install Python gate tooling
+        run: python3 -m pip install --break-system-packages fonttools ruff
+
+      # Build SFML from source rather than using the official prebuilt tarball.
+      # The prebuilt binaries are linked against specific sonames (the audio
+      # module needs libFLAC.so.12); building here links against whatever this
+      # runner actually has, which removes an entire class of ABI failure that
+      # would be invisible until link time.
+      - name: Restore cached SFML build
+        id: sfml-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SFML_PREFIX }}
+          key: sfml-${{ env.SFML_TAG }}-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
+
+      - name: Build SFML ${{ env.SFML_TAG }}
+        if: steps.sfml-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/sfml.tar.gz \
+            "https://github.com/SFML/SFML/archive/refs/tags/${SFML_TAG}.tar.gz"
+          tar xzf /tmp/sfml.tar.gz -C /tmp
+          cmake -S "/tmp/SFML-${SFML_TAG}" -B /tmp/sfml-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${SFML_PREFIX}" \
+            -DBUILD_SHARED_LIBS=ON \
+            -DSFML_BUILD_NETWORK=OFF \
+            -DSFML_BUILD_EXAMPLES=OFF \
+            -DSFML_BUILD_TEST_SUITE=OFF \
+            -DSFML_BUILD_DOC=OFF
+          cmake --build /tmp/sfml-build -j"$(nproc)"
+          cmake --install /tmp/sfml-build
+
+      # CMAKE_PREFIX_PATH rather than a hardcoded ".../lib/cmake/SFML": on
+      # Debian-style systems GNUInstallDirs may install to lib/ or
+      # lib/<multiarch>/, and the prefix path finds the config either way.
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${SFML_PREFIX}"
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      # -a picks a free display; the screen size only has to be >= the 800x800
+      # logical view (fitView letterboxes to whatever it gets).
+      # LD_LIBRARY_PATH makes the freshly installed SFML reachable at run time
+      # regardless of whether CMake recorded an rpath for this prefix.
+      - name: Test (Xvfb)
+        run: |
+          cd build
+          export LD_LIBRARY_PATH="${SFML_PREFIX}/lib:${SFML_PREFIX}/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+          xvfb-run -a -s "-screen 0 1024x768x24 +extension GLX" \
+            ctest --output-on-failure --output-junit "$RUNNER_TEMP/junit.xml"
+
+      # A skipped test is a test that did not run. In this job nothing is
+      # missing on purpose, so any <skipped/> is a real signal (a gate lost its
+      # dependency, the display died, ...) and must fail rather than pass.
+      # Reported by TEST NAME: ctest's own skipped message is just
+      # "SKIP_RETURN_CODE=77", which says nothing about which gate went dark.
+      - name: Fail if any gate was skipped
+        if: always()
+        run: |
+          python3 - "$RUNNER_TEMP/junit.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          path = sys.argv[1]
+          try:
+              tree = ET.parse(path)
+          except FileNotFoundError:
+              sys.exit(f"no junit report at {path} — ctest did not run")
+          skipped = [tc.get("name")
+                     for tc in tree.getroot().iter("testcase")
+                     if tc.find("skipped") is not None]
+          if skipped:
+              print(f"{len(skipped)} gate(s) SKIPPED — in CI that means it did not run:")
+              for name in skipped:
+                  print(f"  - {name}")
+              sys.exit(1)
+          print("no gates skipped: every gate actually executed")
+          PY
+
+      - name: Upload junit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-junit
+          path: ${{ runner.temp }}/junit.xml
+          if-no-files-found: warn

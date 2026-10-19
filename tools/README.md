@@ -150,6 +150,35 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 **陷阱(踩过)**:必须等上一个游戏窗口**完全关闭**再开下一个,否则平铺
 式 WM 会把窗口对半切(尺寸腰斩,两边不可比)——`shoot.sh` 已内置等待。
 
+## CI(`.github/workflows/ci.yml`)
+
+两个 job,都在 `ubuntu-24.04`:
+
+| job | 跑什么 | 需要 |
+|---|---|---|
+| `gates` | 直接跑 `check_font_coverage.py` + `lint_python.py`(不经 ctest,所以不需要 SFML/CMake) | 只有 Python |
+| `test` | 从**源码**构建 SFML 3.1.0(带缓存)→ 构建游戏 → `xvfb-run` 下跑全部 11 个 ctest | SFML + Xvfb + Mesa llvmpipe |
+
+三个刻意的设计:
+
+1. **从源码构建 SFML,不用官方预编译包**。预编译的 `libsfml-audio.so`
+   绑定特定 soname(要 `libFLAC.so.12`);源码构建链接 runner 自己的库,
+   直接消掉一整类"直到链接期才暴露"的 ABI 失败。
+2. **Xvfb + `LIBGL_ALWAYS_SOFTWARE=1`**:runner 没有 GPU,llvmpipe 提供
+   SFML 3 需要的 GL 3.3+ 上下文,于是 9 个 `APOC_*` 自测**真的执行**,
+   而不是走 `exit 77` 跳过。
+3. **零跳过断言**:ctest 的输出用 `--output-junit` 落到 junit,最后一步
+   检查有没有任何 `<skipped/>`;有就**判失败**并列出测试名。CI 里没有任何
+   "故意跳过"的东西,所以一个绿得毫无内容的 run 就是假通过。
+   (顺带一提:ctest 自己的 skip message 只是 `SKIP_RETURN_CODE=77`,
+   不点名,所以解析器按 testcase 取名字。)
+
+两个 Python 门在 CI 里用 `pip install fonttools ruff` 预装,所以它们**没有
+机会**退化成 77 —— `77` 在这里被显式当作失败处理。
+
+> ⚠️ 这个仓库当前**没有 git remote**,所以 workflow 不会被触发;它在你把仓库
+> 推到 GitHub 之后才生效。
+
 ## 约定
 
 - 生成物是**素材**,不是构建产物:改了脚本重跑即可,`copy_assets`
