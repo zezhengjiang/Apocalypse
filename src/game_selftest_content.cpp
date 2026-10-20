@@ -182,7 +182,20 @@ int Game::contentSelfTest() {
                       have(inv_, ItemType::Alcohol) == 0 &&
                       have(inv_, ItemType::Herb) == 0,
                   "酒精×1+草药×1 → 消毒剂 精确");
-            inv_.selected = 0;
+            // The output's slot is NOT predictable: craftRecipe computes the
+            // landing slot BEFORE eating the inputs, so with alcohol in slot 0
+            // and herb in slot 1 the antiseptic lands in the first free slot
+            // (2), not slot 0. Select what actually holds it — asserting a
+            // slot number here would pin an implementation detail, and
+            // my first version did exactly that and failed honestly.
+            const auto slotOf = [](const Inventory& iv, ItemType t) {
+                for (int i = 0; i < HOTBAR_SLOTS; ++i)
+                    if (iv.slots[i].count > 0 && iv.slots[i].type == t)
+                        return i;
+                return -1;
+            };
+            inv_.selected = slotOf(inv_, ItemType::Antiseptic);
+            check(inv_.selected >= 0, "crafted antiseptic is locatable");
             survival_.health = 3.f;
             check(useSelected(inv_, survival_) && survival_.health == 10.f,
                   "消毒剂 usable: heals 3 → 10 (heal 7 through the E path)");
