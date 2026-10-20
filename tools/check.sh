@@ -33,37 +33,66 @@ else
 fi
 
 say "[1/3] build"
-build_log="$(mktemp)"
-if ! cmake --build "$BUILD" -j"$(nproc)" >"$build_log" 2>&1; then
-    say "FAIL: build failed. Last 40 lines:"
-    tail -40 "$build_log"
-    rm -f "$build_log"
+build_log="$BUILD/check-build.log"
+# Stream while keeping a log: a silent two-minute build is indistinguishable
+# from a hang, which is exactly how this script first failed its user.
+if ! cmake --build "$BUILD" -j"$(nproc)" 2>&1 | tee "$build_log" | sed 's/^/      /'; then
+    say "FAIL: build failed (full log: $build_log)"
     exit 1
 fi
 warn_count=$(grep -ci 'warning:' "$build_log" || true)
-rm -f "$build_log"
 say "      build ok, $warn_count warning(s)"
 
 # ── 2. tests ────────────────────────────────────────────────────────────
 say "[2/3] ctest"
-test_log="$(mktemp)"
-( cd "$BUILD" && ctest --output-on-failure "$@" ) >"$test_log" 2>&1
+t_start=$SECONDS
+say "      Output is live and NOT piped on purpose: every gate boots the"
+say "      engine (font + textures + audio) and the APOC_* ones open a real"
+say "      window, so this takes tens of seconds. Piping it through tee/sed"
+say "      would block-buffer ctest's progress lines and look exactly like a"
+say "      hang. Ctrl-C is safe."
+#
+# ctest writes straight to the terminal; the structured result comes from
+# --output-junit instead of from scraping captured text.
+junit="$BUILD/check-junit.xml"
+rm -f "$junit"
+( cd "$BUILD" && ctest --output-on-failure --output-junit "$junit" "$@" )
 ctest_rc=$?
 
-total=$(grep -oE 'out of [0-9]+' "$test_log" | tail -1 | grep -oE '[0-9]+')
-passed=$(grep -oE '[0-9]+% tests passed' "$test_log" | tail -1 | grep -oE '^[0-9]+')
-failed=$(grep -oE '[0-9]+ tests? failed' "$test_log" | tail -1 | grep -oE '^[0-9]+')
-skipped=$(grep -c '\*\*\*Skipped' "$test_log" || true)
-: "${total:=?}" "${passed:=?}" "${failed:=0}" "${skipped:=0}"
+# Counts/names from the junit report (CMake guarantees python3 when the
+# Python gates are registered; without it we simply skip the extra summary,
+# because ctest already printed the same facts live).
+summary=$(python3 - "$junit" <<'PY' 2>/dev/null || true
+import sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    sys.exit(0)
+cases = list(root.iter("testcase"))
+skipped = [c.get("name") for c in cases if c.find("skipped") is not None]
+failed = [c.get("name") for c in cases
+          if c.find("failure") is not None or c.find("error") is not None]
+print(len(cases), len(failed), len(skipped))
+for n in skipped:
+    print("S", n)
+for n in failed:
+    print("F", n)
+PY
+)
+total=$(printf '%s\n' "$summary" | sed -n '1s/^\([0-9]*\) .*/\1/p')
+failed=$(printf '%s\n' "$summary" | sed -n '1s/^[0-9]* \([0-9]*\) .*/\1/p')
+skipped=$(printf '%s\n' "$summary" | sed -n '1s/^[0-9]* [0-9]* \([0-9]*\).*/\1/p')
+: "${total:=?}" "${failed:=?}" "${skipped:=?}"
 
-say "      $total test(s): $passed% passed, ${failed} failed, ${skipped} skipped"
+if [ "$total" != "?" ]; then
+    say "      summary: $total gate(s), ${failed} failed, ${skipped} skipped" \
+        "in $((SECONDS - t_start))s"
+fi
 
-if [ "$skipped" -gt 0 ]; then
+if [ "$skipped" != "?" ] && [ "$skipped" -gt 0 ]; then
     hr
     say "SKIPPED gates (did not run — not a pass):"
-    grep -E '\*\*\*Skipped' "$test_log" \
-        | sed -E 's/.*Test[[:space:]]+#[0-9]+:[[:space:]]*//; s/[[:space:]]*\*+Skipped.*//; s/[[:space:].]+$//' \
-        | sed 's/^/  - /'
+    printf '%s\n' "$summary" | sed -n 's/^S //p' | sed 's/^/  - /'
     say ""
     say "The APOC_* harnesses need an X display. On a headless/sandboxed box this"
     say "is expected; from a graphical session they execute for real."
@@ -71,12 +100,16 @@ if [ "$skipped" -gt 0 ]; then
 fi
 
 if [ "$ctest_rc" -ne 0 ]; then
-    say "FAIL: at least one test failed. Output:"
-    tail -60 "$test_log"
-    rm -f "$test_log"
+    say "FAIL: at least one test failed."
+    if [ "$failed" != "?" ] && [ "$failed" -gt 0 ]; then
+        say "      failing gate(s):"
+        printf '%s\n' "$summary" | sed -n 's/^F //p' | sed 's/^/  - /'
+    fi
+    say "      structured result: $junit"
     exit 1
 fi
-rm -f "$test_log"
+# Logs/reports stay in the build tree (gitignored) rather than /tmp: this
+# project already points its temp files there because /tmp fills up here.
 
 # ── 3. CMake lint (not a ctest gate; ruff is gate #11 already) ──────────
 say "[3/3] cmake-lint"
@@ -94,5 +127,9 @@ else
 fi
 
 hr
-say "OK: build clean, no test failures${skipped:+, $skipped gate(s) skipped}"
+if [ "$skipped" != "?" ] && [ "$skipped" -gt 0 ]; then
+    say "OK: build clean, no test failures — but $skipped gate(s) SKIPPED (see above)"
+else
+    say "OK: build clean, every gate ran and passed"
+fi
 exit 0
