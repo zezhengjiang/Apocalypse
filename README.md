@@ -1,0 +1,178 @@
+# Apocalypse
+
+塞尔达 I 风格的俯视角生存游戏。C++20 + SFML 3,中文/英文双语 UI,
+800×800 逻辑视图,昼夜循环 + 拾取 + 合成 + 存档槽位。
+
+代码注释是英文的;文档(这个文件、`tools/README.md`)是中文。
+界面文案两边都有,由 `APOC_LANG` / 游戏内菜单切换。
+
+---
+
+## 快速开始
+
+```bash
+cmake -S . -B build
+cmake --build build -j"$(nproc)"
+cd build && ./Apocalypse
+```
+
+一条命令跑完构建 + 全部门禁:
+
+```bash
+tools/check.sh
+```
+
+## 依赖
+
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| CMake | ≥ 3.20 | |
+| C++ 编译器 | C++20 | GCC / Clang,项目按 `-Wall -Wextra -Wpedantic` 零警告维护 |
+| **SFML** | **3.x** | 必须 3,不是 2.x;需要 Graphics + Audio 两个组件 |
+| Python 3 | 可选 | 只有 `font` / `lint` / `icons` 三个门需要,缺了就 SKIP |
+| `uv` | 可选 | 有它时上面前会自动拉取 fontTools / ruff / Pillow |
+
+SFML 3 的获取方式(任选):
+
+```bash
+# 发行版包(Arch 的 sfml 已是 3.x)
+sudo pacman -S sfml
+
+# 或者官方预编译包(注意:它的音频库绑定特定 soname,与系统 FLAC 对不上时会链接失败)
+curl -LO https://github.com/SFML/SFML/releases/download/3.1.0/SFML-3.1.0-linux-gcc-64-bit.tar.gz
+tar xzf SFML-3.1.0-linux-gcc-64-bit.tar.gz
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/SFML-3.1.0"
+
+# 或者源码构建(CI 就是这么做的,最不容易踩 soname 坑)
+cmake -S <sfml-src> -B sfml-build -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$PWD/.sfml" -DBUILD_SHARED_LIBS=ON && \
+  cmake --build sfml-build -j"$(nproc)" && cmake --install sfml-build
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/.sfml"
+```
+
+## 运行与清晰度
+
+默认 800×800 窗口。**800×800 是逻辑坐标系,不是分辨率** —— 想更清晰就换更大的
+framebuffer(逻辑视图、HUD 布局、碰撞盒都不变):
+
+```bash
+cd build
+./Apocalypse                          # 默认 800×800(与既有截图基线逐字节一致)
+APOC_WIN_SCALE=2  ./Apocalypse         # 1600×1600,字体/图标明显更清晰
+APOC_FULLSCREEN=1 ./Apocalypse         # 铺满桌面,800² 视图居中加黑边
+APOC_TEXT_DENSITY=2 ./Apocalypse       # 手动钉死字形栅格密度(默认跟随窗口比例)
+```
+
+窗口本身可缩放/全屏;缩放时场景渲染目标会按设备像素重建,不重采样。
+
+## 测试
+
+12 个门禁,全部走同一套退出码约定:
+
+| 退出码 | 含义 |
+|---|---|
+| `0` | 跑完了,通过 |
+| `1` | 跑完了,**真的**有问题 |
+| `77` | **没跑成**(CTest `SKIP_RETURN_CODE`):缺依赖或缺显示器 |
+
+`77` 既不算通过也不算失败 —— 没跑成的检查不会伪装成 pass。
+
+| 门禁 | 内容 | 需要 |
+|---|---|---|
+| `save` `slots` `audio` `collision` `night` `items` `torch` `debug` `render` | 9 个 `APOC_*` 自测(游戏内逻辑级) | **显示器** |
+| `font` | UI 字面量在字体里都有字形 | fontTools |
+| `lint` | `tools/*.py` 按 `tools/ruff.toml` | ruff |
+| `icons` | 物品占位图分辨率/抗锯齿/不裁切/不重样 | Pillow |
+
+```bash
+cd build && ctest --output-on-failure
+cd build && ctest -R render          # 单个
+tools/check.sh                        # 全部 + 构建 + cmake-lint,并明确列出哪些跳过
+```
+
+⚠️ **9 个 `APOC_*` 自测需要真实的 X 显示**。无显示环境(容器/CI)会 SKIP,
+这是设计好的行为。CI 里反过来把"跳过"判为失败(见下)。
+
+## 目录结构
+
+```
+src/            全部 C++ 源码(36 个 TU,按职责拆)
+  game.cpp            ctor / run() 主循环 / startRun
+  game_input.cpp      事件与按键
+  game_update.cpp     每帧更新
+  game_render.cpp     世界绘制
+  game_world_night.cpp 昼夜、场景 RT、灯笼、renderGameAndPause
+  game_ui.cpp         菜单 / 存档浏览器 / 确认框
+  game_fx.cpp         攻击特效
+  game_save.cpp       SaveState ⇄ 运行时状态
+  game_selftest*.cpp  9 个 APOC_* 自测(一个 harness 一个文件)
+  save.cpp            存档编解码      save_store.cpp  槽位文件管理
+  items.cpp           物品表与规则     ui_hud.cpp      HUD 层
+  text_cache.hpp      字形缓存 + 栅格密度(清晰度的关键)
+models/         贴图(玩家精灵、物品图标、特效)
+fonts/          Noto Sans CJK SC(UI 字体,~16MB,完整字形)
+sounds/         11 个音效
+shaders/        postfx.frag(调色/夜晚/灯笼/颗粒,单 pass)
+tools/          素材生成 + 校验脚本 → 见 tools/README.md
+.github/        CI(12 个门禁)
+```
+
+运行时状态:**存档写在可执行文件旁边**(`build/saves/*.apoc`),已被 gitignore。
+
+## 环境变量
+
+### 测试钩子(在进入主循环前跑完,然后退出)
+
+| 变量 | 作用 |
+|---|---|
+| `APOC_SAVE_TEST` `APOC_SLOTS_TEST` `APOC_AUDIO_TEST` `APOC_COLLISION_TEST` | 存档往返 / 槽位轮转 / 音频 / 接触战斗 |
+| `APOC_NIGHT_TEST` `APOC_ITEMS_TEST` `APOC_TORCH_TEST` `APOC_DEBUG_TEST` | 昼夜耦合 / 物品与掉落 / 火把光池 / 调试面板 |
+| `APOC_RENDER_TEST` | 字形密度契约(density 1 必须逐位不变) |
+| `APOC_LOAD_TEST=<file.apoc>` | 跨构建读档(拿旧版本存档验新版本) |
+| `APOC_SELFTEST` | 精灵几何自测(独立钩子,不在 ctest 里) |
+
+### 截图 / 录帧
+
+| 变量 | 作用 |
+|---|---|
+| `APOC_SHOTS=<dir>` | 把第 N 帧写成 PNG(配合 `tools/shoot.sh`) |
+| `APOC_SHOTS_N=<n>` | 截第几帧(默认有校验,拒绝非法值) |
+| `APOC_UI=browser\|load\|craft\|debug\|confirm` | 先打开该弹窗再截图 |
+| `APOC_HURT` `APOC_SWING[=kill]` | 截图时强制受伤闪红 / 挥砍特效(后者可指定击杀) |
+| `APOC_AUTOSTART=1` | 跳过主菜单直接开局(性能与截图用) |
+| `APOC_TOD=<0..1>` | 固定时间点(0.5 = 正午) |
+| `APOC_TORCH=1` | 开局即持有并选中火把 |
+| `APOC_LANG=zh\|en` | UI 语言 |
+
+### 其它
+
+| 变量 | 作用 |
+|---|---|
+| `APOC_WIN_SCALE` / `APOC_FULLSCREEN` / `APOC_TEXT_DENSITY` | 分辨率与字形密度(见上文) |
+| `APOC_NO_SHADER=1` | 强制走无着色器路径(A/B 验证用) |
+| `APOC_PERF` | 打印分段性能(events/update/render/display) |
+| `APOC_AUTOSAVE_SEC` | 自动存档间隔(秒) |
+
+## 维护约定
+
+- **提交**:英文 conventional commits,正文写"为什么",一个改动一个提交;
+  解释踩过的坑。历史里到处是这种记录,是有意保留的。
+- **拆分**:大 TU 按职责拆开;每次拆分都必须**行为零变化**,并用现有测试兜住。
+- **契约用测试钉住**:任何"以后可能被改坏"的性质,写成 `APOC_*` 自测。
+  宁可让门禁 SKIP,也不让它假装通过。
+- **改渲染必须 A/B 逐像素验证**:纯路径(`APOC_NO_SHADER` / 菜单)要求逐字节
+  一致;着色器路径有故意设计的动画 grain,要先量噪声底再判差异。
+  配方见 `tools/README.md`。
+- **中文文案**:改了 UI 字面量要跑 `font` 门,确认字体有对应字形。
+
+## CI
+
+`.github/workflows/ci.yml`,两个 job:
+
+- `gates`(秒级):font + lint + icons,不需要 SFML / CMake / 显示器;
+- `test`:源码构建 SFML 3 → 构建游戏 → `xvfb-run` 下跑全部 12 个门禁。
+
+**CI 里"跳过"判为失败**:没有任何东西是故意缺的,所以绿得毫无内容的 run
+就是假通过。
+
+> 本仓库目前**没有配置 git remote**,workflow 在推送到 GitHub 之后才会触发。

@@ -19,11 +19,16 @@
 | `ruff.toml` | 上面那个 lint 的**规则契约**(不是脚本):固定 ruff 版本漂移下的规则集 | — | — |
 | `shoot.sh` | 确定性截一帧游戏截图(APOC_* 环境变量驱动),并留档出生存档 | `<outdir>/frame_*.png` + `<outdir>.slot.apoc` | 可用显示器 |
 | `png_diff.py` | 逐像素比对两张截图:字节一致 / 差异像素数 / 最大、平均通道差 | 无(打印报告) | Pillow |
+| `check.sh` | 一条命令:configure + build + 全部 12 个门禁 + `cmake-lint`,并**点名列出哪些 SKIP 了**(跳过的检查不算通过) | 无 | bash、cmake |
 
 ## 运行方式
 
 ```bash
-# 从仓库根(推荐;其他 CWD 也行,ROOT 自动解析):
+# 构建 + 全部门禁(推荐;会明确列出哪些 SKIP 了):
+tools/check.sh
+tools/check.sh -R render            # 只跑匹配的测试(参数转发给 ctest)
+
+# 从仓库根跑单个脚本(其他 CWD 也行,ROOT 自动解析):
 python3 tools/generate_effects.py
 python3 tools/generate_sfx.py
 python3 tools/generate_placeholders.py      # 已存在帧 → Skipped
@@ -32,6 +37,7 @@ python3 tools/generate_item_placeholders.py     # 物品图标占位(缺的才�
 python3 tools/gen_steps.py
 python3 tools/check_font_coverage.py        # 缺字形 → exit 1
 python3 tools/lint_python.py                # lint 不干净 → exit 1
+python3 tools/verify_item_icons.py          # 占位图不合格 → exit 1
 
 # 需要 Pillow / fontTools / ruff 时:
 uv run --with pillow python3 tools/generate_effects.py
