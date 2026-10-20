@@ -288,26 +288,14 @@ int Game::nightSelfTest() {
                   MOVE_SPEED * MC_SPRINT_FACTOR,
               "even at the cap a sprint out-runs the chase (escapable by design)");
 
-        // The product wiring itself: midnight must step FURTHER than noon at
-        // the same dt. This is the assertion that would have caught the dead
-        // `night` argument — the call site used to drop it silently.
-        const auto closedDistance = [&](float night) {
-            std::vector<Enemy> foes(1);
-            foes[0].alive = true;
-            foes[0].alerted = true;
-            foes[0].x = kPX + 400.f; // inside SIM_RANGE, so it chases
-            foes[0].y = kPY;
-            foes[0].hp = ENEMY_HP;
-            foes[0].dir = Dir::Left;
-            foes[0].attackCd = ENEMY_FIRST_HIT_DELAY;
-            foes[0].rng = foes[0].id | 1u;
-            const float x0 = foes[0].x;
-            updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, night, 1.f);
-            return x0 - foes[0].x;
-        };
-        check(closedDistance(1.f) > closedDistance(0.f),
-              "midnight closes distance faster than noon (night buff is LIVE)");
+        // The WIRING (that Game::updateGame passes darkness() rather than
+        // dropping the argument) is intentionally NOT asserted here: a unit
+        // test driving updateEnemies directly cannot see what the call site
+        // passed, which is precisely how the dead-night bug survived eleven
+        // green gates. That class of defect is now unrepresentable — the
+        // parameter has no default, so omitting it fails to compile. The
+        // functions' own night behaviour is asserted above; the curve is
+        // asserted here.
     }
 
     if (fails == 0)
