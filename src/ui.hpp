@@ -146,6 +146,61 @@ inline int panelRowFirst(int sel, int avail) {
 // entry, session-gated F1. The craft panel likewise needs no rule here: it
 // lists ONLY sufficient recipes, and its empty-state footer points at F1.)
 
+// ── Craft panel footer: the OVERFLOW marker ──────────────────────────────
+// The panel paints CL_ROWS = 6 rows, but there are now more craftable
+// recipes than that (the table holds 10). A player who sees six rows must be
+// told that more exist and in WHICH direction — otherwise the honest reading
+// of the screen is "these six are all I can make", and the rest of the table
+// is invisible content.
+//
+// The marker used to be a bare "……" appended to the key hint: it hinted at
+// "something" without saying how much or which way. Counting is both
+// clearer and testable.
+//
+// Pure (no window, no font) for the same reason panelRowFirst is pure: the
+// strings can be pinned in game_selftest_content.cpp, so a future edit to the
+// panel cannot quietly drop the marker back to a shrug.
+struct CraftOverflow {
+    int above = 0; // craftable rows scrolled off the top
+    int below = 0; // craftable rows below the last painted row
+    bool any() const { return above > 0 || below > 0; }
+};
+
+// Rows hidden above/below the current window. `first` comes from
+// panelRowFirst (the one window rule), `avail` from recipeVisibleCount.
+// `first` is clamped HERE as well, so a stale/overshot cursor still yields
+// above + CL_ROWS + below == avail — the counts can never claim rows that
+// the panel is not hiding.
+inline CraftOverflow craftOverflow(int first, int avail) {
+    CraftOverflow o;
+    if (avail <= CL_ROWS)
+        return o; // everything fits on one page: nothing hidden
+    const int maxFirst = avail - CL_ROWS;
+    const int f = first < 0 ? 0 : (first > maxFirst ? maxFirst : first);
+    o.above = f;
+    o.below = avail - f - CL_ROWS;
+    return o;
+}
+
+// The marker appended to the footer, or "" when everything fits.
+inline std::string craftOverflowText(bool zh, const CraftOverflow& o) {
+    if (!o.any())
+        return {};
+    std::string out;
+    if (o.above > 0) {
+        out += zh ? "↑ 上面 " + std::to_string(o.above) + " 条"
+                  : "↑ " + std::to_string(o.above) + " more above";
+    }
+    if (o.above > 0 && o.below > 0)
+        out += "  ·  ";
+    if (o.below > 0) {
+        out += zh ? "↓ 下面 " + std::to_string(o.below) + " 条"
+                  : "↓ " + std::to_string(o.below) + " more below";
+    }
+    return out;
+}
+
+
 inline int craftRowAt(float y) {
     if (y < CL_ROW_Y0 || y >= CL_ROW_Y0 + CL_ROWS * CL_ROW_H)
         return -1;

@@ -106,8 +106,14 @@ void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
               : "No recipe is craftable (need more materials) - or stock via F1")
         : (zh ? "↑↓ 选择   回车制作   Esc 关闭"
               : "Up/Down: select   Enter: craft   Esc: close");
-    if (avail > first + CL_ROWS)
-        foot += zh ? "   ……" : " ...";
+    // Overflow marker: COUNT the rows the window is hiding. A bare "……" (the
+    // previous marker) told the player "something" without saying how much or
+    // which way, and the honest reading of six rows with 10 craftable was
+    // "that's all there is". craftOverflow is pure and pinned in the content
+    // self-test, so this line cannot silently regress to a shrug.
+    const std::string of = craftOverflowText(zh, craftOverflow(first, avail));
+    if (!of.empty())
+        foot += "   " + of;
     textMid(window, font, foot, emptyMsg ? 16 : 14,
             emptyMsg ? sf::Color(200, 200, 200) : sf::Color(150, 150, 150),
             WIN_W * 0.5f, CL_HINT_Y);

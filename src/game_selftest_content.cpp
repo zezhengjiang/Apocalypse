@@ -243,6 +243,44 @@ int Game::contentSelfTest() {
         // last craft stopped auto-closing — pinned here against its return).
         check(recipeVisibleCount(inv_) <= recipeCount(),
               "visible rows = sufficient only, never more than the count");
+
+        // ── Overflow marker: the panel paints CL_ROWS rows, the TABLE has
+        //    more craftable recipes than that (10 today). A player looking at
+        //    six rows must be told what is hidden and which way — the old
+        //    marker was a bare "……", which reads as "that's all there is".
+        //    craftOverflow is pure, so the counts are pinned here rather than
+        //    in a screenshot. ──
+        check(!craftOverflow(0, CL_ROWS).any(),
+              "exactly one page fits -> no overflow marker");
+        check(craftOverflowText(true, craftOverflow(0, CL_ROWS)).empty(),
+              "…and the marker text is empty, not a stray separator");
+
+        const CraftOverflow top = craftOverflow(0, 10);
+        check(top.above == 0 && top.below == 10 - CL_ROWS,
+              "cursor on the first page -> rows BELOW the window counted");
+
+        const CraftOverflow bottom = craftOverflow(10 - CL_ROWS, 10);
+        check(bottom.above == 10 - CL_ROWS && bottom.below == 0,
+              "cursor on the last page -> rows ABOVE the window counted");
+
+        const CraftOverflow mid = craftOverflow(2, 10);
+        check(mid.above == 2 && mid.below == 2 &&
+                  mid.above + CL_ROWS + mid.below == 10,
+              "mid window: both directions counted, and they add up to avail");
+
+        // A stale/overshot cursor must not produce a negative count.
+        const CraftOverflow over = craftOverflow(99, 10);
+        check(over.above == 10 - CL_ROWS && over.below == 0,
+              "overshot cursor clamps (never a negative 'more below')");
+
+        const std::string zhTxt = craftOverflowText(true, top);
+        const std::string enTxt = craftOverflowText(false, top);
+        check(zhTxt.find(std::to_string(10 - CL_ROWS)) != std::string::npos &&
+                  zhTxt.find("↓") != std::string::npos,
+              "zh marker names the COUNT and the direction");
+        check(enTxt.find(std::to_string(10 - CL_ROWS)) != std::string::npos &&
+                  enTxt.find("below") != std::string::npos,
+              "en marker names the COUNT and the direction");
     }
 
     if (fails == 0)
