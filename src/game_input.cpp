@@ -185,8 +185,15 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 if (anySaves())
                     openBrowser(); // modal — Enter/click picks the SLOT
             }
-            else if (menuSel_ == MENU_NEW_RUN)
-                startRun();
+            else if (menuSel_ == MENU_NEW_RUN) {
+                // The story is the DOOR to a new run, not a cutscene bolted
+                // on: the run starts when the last page is dismissed (or when
+                // Esc skips), so a returning player never has to sit through
+                // it twice. APOC_AUTOSTART and the harnesses call startRun()
+                // directly and are unaffected.
+                storyPage_ = 0;
+                uiMode_    = UiModal::Story;
+            }
             else if (menuSel_ == MENU_LANGUAGE)
                 lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
             else if (menuSel_ == MENU_DEBUG) {

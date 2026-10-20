@@ -13,6 +13,8 @@
 #include "district.hpp"
 #include "save.hpp"
 #include "sprite_selftest.hpp"
+#include "story.hpp"         // epilogue bands (days survived)
+#include "ui_draw_text.hpp"  // textMid for the epilogue line
 #include "survival.hpp"
 #include "text_cache.hpp"
 #include "ui.hpp"
@@ -433,6 +435,20 @@ void Game::renderGameAndPause(float dt) {
 
     // Death overlay drawn last (after the banner, so both could coexist —
     // though updateGame stops the banner timer on death anyway).
-    if (state_ == GameState::Dead)
+    if (state_ == GameState::Dead) {
         drawDeathOverlay(window_, uiFont_, uiFontOk_, lang_);
+        // ── Story epilogue ──
+        // One authored line under YOU DIED, chosen by how many days the run
+        // survived (epilogueBand). Drawn AFTER the overlay so it lands on the
+        // dim, between the death title and the respawn hint. Purely
+        // presentational: it reads days_, it never writes state, and it is
+        // absent when the font failed (like every other text surface).
+        if (uiFontOk_) {
+            const EpilogueBand band = epilogueBand(days_);
+            const char* line = (lang_ == Lang::ZH) ? epilogueZh(band)
+                                                  : epilogueEn(band);
+            ui_draw::textMid(window_, uiFont_, line, 16,
+                             sf::Color(186, 174, 158), WIN_W * 0.5f, 344.f);
+        }
+    }
 }

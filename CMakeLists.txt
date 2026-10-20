@@ -55,6 +55,7 @@ add_executable(Apocalypse
     src/display_check.cpp
     src/ui.cpp           # menus/browser/confirm + shared UI helpers
     src/ui_craft.cpp     # craft + debug panels (split from ui.cpp)
+    src/story.cpp        # opening narration + death epilogue (pure data)
     src/game_craft.cpp   # craft+debug panel lifecycles (split from game_ui)
     src/ui_hud.cpp        # HUD layer split out of ui.cpp (see ui.hpp file map)
     src/postfx.cpp

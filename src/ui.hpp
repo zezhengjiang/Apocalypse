@@ -49,7 +49,10 @@ enum PauseMenuEntry {
 // new GameStates: the frame keeps rendering whatever is behind them and
 // onKeyPressed routes ALL keys here first while one is open (focus trap —
 // the pause entries underneath must not react).
-enum class UiModal { None, Browser, Confirm, Craft, Debug };
+// Story: the opening narration over the MAIN MENU (a new run's door). It is
+// a modal so every key routes through handleModalKey like the others, and so
+// the frame behind it keeps drawing the menu instead of a half-built run.
+enum class UiModal { None, Browser, Confirm, Craft, Debug, Story };
 
 // One browser row: a SaveMeta localized ONCE when the browser opens, so
 // drawing a frame costs no parsing, no formatting and no string building
@@ -258,6 +261,13 @@ inline int craftRowAt(float x, float y) {
         return -1;
     return r;
 }
+
+// ── Story page (opening narration; modal over the menu) ──────────────
+// Draws one page of the intro: dimmed background, the page text centred, a
+// page counter and the key hint. `page` is clamped by introPage(), so an
+// out-of-range index can never draw a blank screen.
+void drawStoryPage(sf::RenderWindow& window, const sf::Font& font,
+                   bool fontOk, Lang lang, int page);
 
 // ── Craft panel (step D; modal over the frozen run) ──────────────────
 // Only recipes with ENOUGH materials are listed (`avail` =

@@ -1,5 +1,6 @@
 #include "game.hpp"
 
+#include "story.hpp"   // opening narration pages
 #include "district.hpp"
 #include "save.hpp"
 #include "sprite_selftest.hpp"
@@ -49,6 +50,11 @@ void Game::renderMenu(float dt) {
     // hint — a key that does nothing must not be advertised.
     drawMainMenu(window_, uiFont_, uiFontOk_, lang_, menuSel_, has,
                  debugMode_);
+    // Opening narration sits ON TOP of the menu (that is why it is a modal
+    // over Menu rather than a new GameState: the world behind it keeps
+    // drawing, nothing has to be initialized before the run exists).
+    if (uiMode_ == UiModal::Story)
+        drawStoryPage(window_, uiFont_, uiFontOk_, lang_, storyPage_);
     if (uiMode_ == UiModal::Browser)
         drawLoadBrowser(window_, uiFont_, uiFontOk_, lang_, browser_,
                         browserSel_, modalHover());
@@ -262,6 +268,29 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
     if (key == K::M) {
         audio_.setMuted(!audio_.muted());
         return;
+    }
+
+    // ── Opening narration (UiModal::Story): focus-trapped like every other
+    //    modal. Enter/Space turns the page; on the LAST page the same key
+    //    starts the run (so "one more Enter" is the whole contract). Esc
+    //    skips the whole thing and starts the run immediately — a returning
+    //    player must never be trapped in an unskippable cutscene.
+    if (uiMode_ == UiModal::Story) {
+        const int last = introPageCount() - 1;
+        if (key == K::Escape) {
+            closeStory(true); // skip → run begins now
+            return;
+        }
+        if (key == K::Enter || key == K::Space) {
+            if (storyPage_ >= last) {
+                closeStory(true);
+            } else {
+                storyPage_ = storyAdvance(storyPage_, introPageCount());
+                audio_.play(Sfx::MenuMove);
+            }
+            return;
+        }
+        return; // every other key is inert while the narration is up
     }
 
     // ── Debug panel (task 6): focus-trapped like every modal. Rows are

@@ -174,6 +174,7 @@ private:
     void openDebugModal();
     void closeDebugModal();
     void debugAction(int row); // row ∈ DEBUG_UI_COUNT, same order as draw
+    void closeStory(bool startRunNow); // Story modal exit (always starts the run)
     void handleModalKey(sf::Keyboard::Key key);
     void onModalClick(sf::Mouse::Button button, sf::Vector2i pos);
     void activateConfirm(); // 确认 → title (no save, by design)
@@ -296,6 +297,10 @@ private:
     // Main-menu cursor — MENU_* entries in ui.hpp (drawn by drawMainMenu):
     // 0=continue, 1=new run, 2=language, 3=exit.
     int       menuSel_  = 0; // MENU_CONTINUE (Continue first after a reset)
+    // Opening narration cursor (UiModal::Story): which intro page is up.
+    // Reset to 0 every time the story opens, so a skipped story starts over
+    // next time instead of resuming mid-sentence.
+    int       storyPage_ = 0;
     // Pause-menu cursor — PAUSE_* entries in ui.hpp (drawn by
     // drawPauseOverlay): 0=language, 1=continue, 2=save, 3=load,
     // 4=main menu.

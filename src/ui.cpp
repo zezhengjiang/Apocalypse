@@ -1,6 +1,7 @@
 #include "ui.hpp"
 #include "text_cache.hpp" // cachedText + placeText
 #include "ui_draw_text.hpp" // textRow / textMid (shared with ui_hud.cpp)
+#include "story.hpp"        // introPage / introPageCount (narration pages)
 
 #include <algorithm>
 #include <cmath>
@@ -419,4 +420,46 @@ void drawConfirmDialog(sf::RenderWindow& window, const sf::Font& font,
             zh ? "回车确认   Esc 取消   ←→ 选择"
                : "Enter: confirm   Esc: cancel   ←/→: choose",
             14, sf::Color(150, 150, 150), WIN_W * 0.5f, 478.f);
+}
+
+// ── Story page (opening narration) ─────────────────────────────────────
+// One page, centred, over a heavy dim so the menu behind it reads as "paused
+// world" rather than competing for attention. The page counter tells the
+// player the sequence is finite (a cutscene with no visible end is the thing
+// people instinctively skip), and the hint names the skip.
+//
+// Every string here is UI copy already covered by the font gate, and the
+// page index is clamped by introPage(), so no out-of-range state can draw a
+// blank screen.
+void drawStoryPage(sf::RenderWindow& window, const sf::Font& font,
+                   bool fontOk, Lang lang, int page) {
+    modalDim(window, 226);
+    if (!fontOk)
+        return;
+
+    const StoryPage& p = introPage(page);
+    const char* text = (lang == Lang::ZH) ? p.zh : p.en;
+
+    // Page text: one centred line, size chosen per language because CJK
+    // glyphs are ~2x the advance of Latin at the same size.
+    const unsigned bodySize = (lang == Lang::ZH) ? 20u : 18u;
+    textMid(window, font, text, bodySize, sf::Color(238, 238, 244),
+            WIN_W * 0.5f, 360.f);
+
+    // Counter: "1 / 4" — finite sequences get finished.
+    const std::string counter = std::to_string(page + 1) + " / " +
+                                std::to_string(introPageCount());
+    textMid(window, font, counter, 14, sf::Color(140, 146, 160),
+            WIN_W * 0.5f, 430.f);
+
+    // Hint: Enter advances, Esc skips. On the last page Enter STARTS the run,
+    // and the hint says so — the contract must be readable, not surprising.
+    const bool last = (page + 1) >= introPageCount();
+    const char* hint = last
+        ? (lang == Lang::ZH ? "回车开始  ·  Esc 跳过"
+                            : "Enter: begin   ·   Esc: skip")
+        : (lang == Lang::ZH ? "回车继续  ·  Esc 跳过"
+                            : "Enter: next   ·   Esc: skip");
+    textMid(window, font, hint, 14, sf::Color(190, 176, 120),
+            WIN_W * 0.5f, 500.f);
 }

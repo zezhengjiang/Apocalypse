@@ -11,10 +11,12 @@
 
 #include "game.hpp"
 
-#include "district.hpp" // districtAtRoom / LootFlavor (herb law)
+#include "district.hpp"
+#include "story.hpp" // intro pages + epilogue bands // districtAtRoom / LootFlavor (herb law)
 
 #include <algorithm> // std::clamp
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 int Game::contentSelfTest() {
@@ -302,6 +304,55 @@ int Game::contentSelfTest() {
         check(craftRowStats(true, itemDef(ItemType::Torch)).find("120") !=
                   std::string::npos,
               "torch chip shows fuel in SECONDS (dur 240 x 0.5 s)");
+    }
+
+    // ── 3. Story layer: the narration and the epilogue are DATA ────────
+    // The story adds no mechanics, so there is nothing to simulate — but the
+    // pages and bands are what the player reads, and a blank page or a
+    // clamped-to-nothing cursor would be invisible until someone opened the
+    // menu. Pure, so pinned here.
+    {
+        const int pages = introPageCount();
+        check(pages >= 3, "the intro has at least three pages");
+        bool allFilled = true, bilingual = true;
+        for (int i = 0; i < pages; ++i) {
+            const StoryPage& p = introPage(i);
+            if (!p.zh || !*p.zh || !p.en || !*p.en)
+                allFilled = false;
+            if (p.zh && p.en && std::strcmp(p.zh, p.en) == 0)
+                bilingual = false; // a copied string is a missing translation
+        }
+        check(allFilled, "every intro page has zh AND en text");
+        check(bilingual, "no page ships the same string twice (real translations)");
+
+        // Navigation: forward only, clamped at the last page, never negative.
+        check(storyAdvance(0, pages) == 1, "advancing from page 1 goes to 2");
+        check(storyAdvance(pages - 1, pages) == pages - 1,
+              "advancing on the LAST page stays there (the caller starts the run)");
+        check(storyAdvance(-5, pages) == 1,
+              "a negative cursor advances from page 1 (never below zero)");
+        check(storyAdvance(0, 1) == 0, "single-page story cannot advance");
+        check(introPage(-5).zh == introPage(0).zh &&
+                  introPage(999).zh == introPage(pages - 1).zh,
+              "out-of-range page indices clamp instead of reading past the table");
+
+        // Epilogue bands: the thresholds are the story's contract.
+        check(epilogueBand(1) == EpilogueBand::FirstNights &&
+                  epilogueBand(2) == EpilogueBand::FirstNights,
+              "days 1-2 gets the opening-night epilogue");
+        check(epilogueBand(3) == EpilogueBand::LongRun &&
+                  epilogueBand(6) == EpilogueBand::LongRun,
+              "days 3-6 gets the long-run epilogue");
+        check(epilogueBand(7) == EpilogueBand::Legend &&
+                  epilogueBand(99) == EpilogueBand::Legend,
+              "day 7+ gets the legend epilogue");
+        bool epiOk = true;
+        for (EpilogueBand b : {EpilogueBand::FirstNights, EpilogueBand::LongRun,
+                               EpilogueBand::Legend})
+            if (!*epilogueZh(b) || !*epilogueEn(b) ||
+                std::strcmp(epilogueZh(b), epilogueEn(b)) == 0)
+                epiOk = false;
+        check(epiOk, "every epilogue band has distinct zh/en lines");
     }
 
     if (fails == 0)

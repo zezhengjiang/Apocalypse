@@ -6,6 +6,7 @@
 // are session UI, and every action writes ordinary run state.
 
 #include "game.hpp"
+#include "story.hpp" // introPageCount for the narration pins
 
 #include <cmath>
 #include <cstdio>
@@ -148,6 +149,50 @@ int Game::debugSelfTest() {
           "load does NOT grant debugging (flag never crosses the save)");
     debugMode_ = true; // leave the flag as the session found it
     clearAllSaves();
+
+    // ── Opening narration: the menu row opens it, it cannot be escaped by
+    //    accident, and BOTH exits start the run (never the half-entered state
+    //    of "narration gone, no run"). Wiring, so it lives in this harness
+    //    rather than the content one. ──
+    {
+        const int pages = introPageCount();
+        state_   = GameState::Menu;
+        uiMode_  = UiModal::None;
+        menuSel_ = MENU_NEW_RUN;
+        onKeyPressed(K::Enter);
+        check(uiMode_ == UiModal::Story && state_ == GameState::Menu &&
+                  storyPage_ == 0,
+              "New Game opens the narration over the MENU (run not started yet)");
+
+        // Every key that is not Enter/Space/Esc is inert: a stray letter must
+        // not skip the story or leak into the run.
+        handleModalKey(K::A);
+        check(uiMode_ == UiModal::Story && storyPage_ == 0,
+              "other keys are inert while the narration is up (focus trap)");
+
+        handleModalKey(K::Enter);
+        check(uiMode_ == UiModal::Story && storyPage_ == 1,
+              "Enter turns the page");
+        check(uiMode_ == UiModal::Story && state_ == GameState::Menu,
+              "…and the run is still NOT started mid-narration");
+
+        // Walk to the last page, then Enter must start the run.
+        while (storyPage_ < pages - 1) {
+            handleModalKey(K::Enter);
+        }
+        handleModalKey(K::Enter);
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "Enter on the LAST page starts the run");
+
+        // Esc skips from anywhere and also starts the run.
+        state_   = GameState::Menu;
+        uiMode_  = UiModal::Story;
+        storyPage_ = 0;
+        handleModalKey(K::Escape);
+        check(uiMode_ == UiModal::None && state_ == GameState::Game &&
+                  storyPage_ == 0,
+              "Esc SKIPS the narration and starts the run (cursor reset)");
+    }
 
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "

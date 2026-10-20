@@ -31,6 +31,18 @@ void Game::openCraftModal() {
     craftSel_ = 0; // first craftable row
 }
 
+// ── Story modal (the door to a new run) ────────────────────────────────
+// Opened from the menu's New Game row. Closing it IS starting the run:
+// `startRun` is the only exit, whether the player read all pages or skipped
+// with Esc — so the story can never leave the game in a half-entered state
+// (menu with the narration gone but no run started).
+void Game::closeStory(bool startRunNow) {
+    storyPage_ = 0;              // next time starts at page 1
+    uiMode_    = UiModal::None;
+    if (startRunNow)
+        startRun();
+}
+
 void Game::closeCraftModal() {
     audio_.play(Sfx::MenuMove);
     uiMode_  = UiModal::None;
