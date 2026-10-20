@@ -124,6 +124,22 @@ constexpr float NIGHT_FIRST_HIT_MULT   = 0.5f; // ENEMY_FIRST_HIT_DELAY × …
 // Safe-zone rest: the reward for sleeping in the shelter overnight —
 // 1 HP per 2.0 s by day → per 1.4 s at midnight.
 constexpr float NIGHT_SAFE_HEAL_MULT   = 0.7f; // SAFE_HEAL_INTERVAL × …
+// ── Danger escalation: DAYS SURVIVED raises the night pressure ─────────
+// The day counter used to be decoration — every night was the same fight,
+// so surviving had no cost and no arc. This is a small, CAPPED multiplier on
+// the chased step that grows with days; the counterplay is sprinting, which
+// costs hunger, which pulls the player back to loot/craft. Survival itself
+// becomes the thing that makes tomorrow harder.
+//
+// The cap is NOT arbitrary: ENEMY_SPEED × NIGHT_ENEMY_SPEED_MULT × DANGER_MAX
+// must stay under the player's sprint (MOVE_SPEED × MC_SPRINT_FACTOR = 312),
+// or a chase could never be broken off and a long run would become
+// unwinnable rather than hard. Pinned by a static_assert in enemy.cpp.
+//   day 1..2 → ×1.00 (the early game stays exactly as shipped)
+//   +0.06 per day beyond 2, capped
+constexpr float DANGER_STEP_PER_DAY = 0.06f;
+constexpr int   DANGER_GRACE_DAYS   = 2;      // first two nights: baseline
+constexpr float DANGER_MAX          = 1.4f;   // 150×1.3×1.4 = 273 < 312
 
 // ── Lantern (the player's always-on basic light pool) ────────────────────
 // NOT an item (per the batch spec): a pool around the player that the

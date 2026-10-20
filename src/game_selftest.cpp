@@ -281,8 +281,11 @@ int Game::collisionSelfTest() {
 
     float damage = 0.f, maxOv = 0.f;
     for (int i = 0; i < kSteps; ++i) {
+        // Daylight baseline, stated explicitly now that the parameters have
+        // no defaults: this harness pins contact/penetration, not the night
+        // curve or the days escalation (those live in APOC_NIGHT_TEST).
         damage += updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                                /*roomChanged=*/false, 0, 0);
+                                /*roomChanged=*/false, 0, 0, 0.f, 1.f);
         const float ov = std::min(kPY + drawH, foes[0].y + drawH) -
                          std::max(kPY, foes[0].y);
         maxOv = std::max(maxOv, ov);

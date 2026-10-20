@@ -67,7 +67,7 @@ int Game::nightSelfTest() {
         e.rng = e.id | 1u;
         for (int i = 0; i < kSteps; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, night);
+                          /*roomChanged=*/false, 0, 0, night, 1.f);
         return e.y - 100.f;
     };
     // The bit-identical claim, asserted on the formula itself: at night=0
@@ -109,7 +109,7 @@ int Game::nightSelfTest() {
 
         // The player enters room (0,0) at MIDNIGHT: release-then-alert.
         updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                      /*roomChanged=*/true, 0, 0, 1.f);
+                      /*roomChanged=*/true, 0, 0, 1.f, 1.f);
         check(a.alerted, "midnight entry wakes the entered room's zombie");
         check(!b.alerted,
               "neighbour room NOT woken (no cross-room alert; room lock kept)");
@@ -117,7 +117,7 @@ int Game::nightSelfTest() {
         // The player stays: no decay of a's alert, no new wake event.
         for (int i = 0; i < 120; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, 1.f);
+                          /*roomChanged=*/false, 0, 0, 1.f, 1.f);
         check(a.alerted, "alert does NOT decay while the player stays (unchanged)");
         check(!b.alerted, "staying never wakes the neighbour either");
 
@@ -126,7 +126,7 @@ int Game::nightSelfTest() {
         foes[1].alerted = true;
         for (int i = 0; i < 180; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, 1.f);
+                          /*roomChanged=*/false, 0, 0, 1.f, 1.f);
         check(b.x >= ROOM_PX + halfW - 0.01f,
               "room LOCK holds at night: chaser stops flush at its anchor");
     }
@@ -149,7 +149,7 @@ int Game::nightSelfTest() {
         repeat = -1.f;
         for (int i = 1; i <= 600; ++i) {
             const float dmg = updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                                            /*roomChanged=*/false, 0, 0, night);
+                                            /*roomChanged=*/false, 0, 0, night, 1.f);
             if (dmg > 0.f && first < 0.f)
                 first = static_cast<float>(i) * kDt;
             else if (dmg > 0.f && repeat < 0.f)
@@ -268,6 +268,46 @@ int Game::nightSelfTest() {
         frame(600); // tod ≈ 00:00 → still far from dusk
         check(toastTimer_ <= 0.f,
               "no hint in the hours after midnight (window is dusk-only)");
+    }
+
+    // ── Danger escalation (days survived) ───────────────────────────────
+    // The curve is pure, so it is pinned here: grace on the first nights,
+    // a real rise after, a hard cap — and the cap must keep the escalated
+    // chase under the player's sprint, or a long run stops being winnable.
+    {
+        check(nightDangerMul(1) == 1.f && nightDangerMul(2) == 1.f,
+              "days 1-2 are the exact baseline (no escalation on the early game)");
+        check(nightDangerMul(3) > 1.f, "day 3 actually raises the pressure");
+        bool mono = true;
+        for (int d = 1; d < 60; ++d)
+            if (nightDangerMul(d + 1) < nightDangerMul(d)) mono = false;
+        check(mono, "the curve never decreases with days");
+        check(nightDangerMul(1000) == DANGER_MAX,
+              "far-future days clamp to DANGER_MAX (bounded, not unbounded)");
+        check(ENEMY_SPEED * NIGHT_ENEMY_SPEED_MULT * DANGER_MAX <
+                  MOVE_SPEED * MC_SPRINT_FACTOR,
+              "even at the cap a sprint out-runs the chase (escapable by design)");
+
+        // The product wiring itself: midnight must step FURTHER than noon at
+        // the same dt. This is the assertion that would have caught the dead
+        // `night` argument — the call site used to drop it silently.
+        const auto closedDistance = [&](float night) {
+            std::vector<Enemy> foes(1);
+            foes[0].alive = true;
+            foes[0].alerted = true;
+            foes[0].x = kPX + 400.f; // inside SIM_RANGE, so it chases
+            foes[0].y = kPY;
+            foes[0].hp = ENEMY_HP;
+            foes[0].dir = Dir::Left;
+            foes[0].attackCd = ENEMY_FIRST_HIT_DELAY;
+            foes[0].rng = foes[0].id | 1u;
+            const float x0 = foes[0].x;
+            updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                          /*roomChanged=*/false, 0, 0, night, 1.f);
+            return x0 - foes[0].x;
+        };
+        check(closedDistance(1.f) > closedDistance(0.f),
+              "midnight closes distance faster than noon (night buff is LIVE)");
     }
 
     if (fails == 0)

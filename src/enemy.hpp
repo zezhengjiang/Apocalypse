@@ -103,11 +103,37 @@ void generateEnemies(std::vector<Enemy>& out);
 // NIGHT_FIRST_HIT_MULT (1 + dark × (mult − 1) — day path bit-identical).
 // Defaults to 0 (pure daylight), which keeps older call sites and the
 // collision harness on the exact pre-night behaviour.
+// `danger` = nightDangerMul(days survived): a bounded, days-driven multiplier
+// on the same chased step.
+//
+// NEITHER `night` NOR `danger` HAS A DEFAULT, ON PURPOSE. They used to, and
+// the only PRODUCT call site simply never passed `night` — so the whole night
+// buff (speed ×1.3, first-hit mercy ×0.5) was dead in the shipped game while
+// every harness passed it explicitly and stayed green. A default turned a
+// missing argument into a silent behaviour change. Now forgetting one is a
+// compile error: a daylight caller must say `0.f, 1.f` and mean it.
 float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,
                     bool roomChanged, int roomR, int roomC,
-                    float night = 0.f);
+                    float night, float danger);
+
+// ── Danger escalation (pure, bounded) ───────────────────────────────────
+// How much harder the chase gets for a run that has SURVIVED `days` days.
+// Day 1..DANGER_GRACE_DAYS returns exactly 1.0 (the early game is untouched,
+// bit-for-bit); after that it climbs DANGER_STEP_PER_DAY per day, capped at
+// DANGER_MAX so a long run stays hard instead of becoming impossible.
+//
+// The cap keeps ENEMY_SPEED × NIGHT_ENEMY_SPEED_MULT × DANGER_MAX below the
+// player's sprint, i.e. breaking off a chase always works (enemy.cpp holds
+// the static_assert). Pure, so nightSelfTest pins the curve without a window.
+inline float nightDangerMul(int days) {
+    if (days <= DANGER_GRACE_DAYS)
+        return 1.f;
+    const float m = 1.f + DANGER_STEP_PER_DAY *
+                              static_cast<float>(days - DANGER_GRACE_DAYS);
+    return m > DANGER_MAX ? DANGER_MAX : m;
+}
 
 // Player melee (Space, cooldown owned by Game): enemies within
 // ATTACK_RANGE in the facing half-plane take PLAYER_ATTACK_DMG — except at

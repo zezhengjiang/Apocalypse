@@ -270,10 +270,18 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
     // ── Enemy AI: alert/chase/wander/attack (Safe-district players are
     //    immune — updateEnemies itself enforces that and the haven no-entry
     //    rule). Damage feeds survival_ BEFORE the death check below. ──
+    //
+    // FIX: this call used to stop at `rc`, so `night` silently took its old
+    // 0.f default — the night speed buff and the shortened first-hit mercy
+    // were DEAD in the shipped game. Every harness passed `night` explicitly,
+    // which is why eleven green gates never noticed. The defaults are gone
+    // now, so forgetting either argument is a compile error rather than a
+    // quiet behaviour change.
     const float enemyDmg = updateEnemies(enemies_, player_.x, player_.y,
                                           sprites_.halfWidth(),
                                           sprites_.drawHeight(), dt,
-                                          roomChanged, rr, rc);
+                                          roomChanged, rr, rc,
+                                          darkness(), nightDangerMul(days_));
     if (enemyDmg > 0.f) {
         survival_.health = std::max(0.f, survival_.health - enemyDmg);
         hurtFlash_ = PLAYER_HURT_FLASH;

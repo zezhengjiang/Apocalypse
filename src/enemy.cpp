@@ -83,7 +83,7 @@ float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,
                     bool roomChanged, int roomR, int roomC,
-                    float night) {
+                    float night, float danger) {
     // ── Room-entry alerting — runs FIRST, before the per-enemy SIM_RANGE
     //    skip below, so the release reaches EVERY zombie (an alerted zombie
     //    is always in the player's room ≈ ≤1131 px away and never hits that
@@ -127,7 +127,14 @@ float updateEnemies(std::vector<Enemy>& enemies,
     // midnight — 150 → 195 px/s, still below the player's 312 sprint so a
     // chase can always be broken off. night = 0 multiplies by exactly 1.0,
     // so daylight steps ENEMY_SPEED * dt bit-identically to before.
-    const float speedMul = 1.f + night * (NIGHT_ENEMY_SPEED_MULT - 1.f);
+    // The cap is what keeps a long run HARD rather than impossible: even at
+    // DANGER_MAX the chased step stays under MOVE_SPEED × MC_SPRINT_FACTOR,
+    // so a sprint always breaks the chase (static_assert below).
+    static_assert(ENEMY_SPEED * NIGHT_ENEMY_SPEED_MULT * DANGER_MAX <
+                      MOVE_SPEED * MC_SPRINT_FACTOR,
+                  "escalated chase speed must stay below the player's sprint, "
+                  "or a long run becomes unwinnable instead of hard");
+    const float speedMul = (1.f + night * (NIGHT_ENEMY_SPEED_MULT - 1.f)) * danger;
     const float step = (ENEMY_SPEED * speedMul) * dt;
 
     float damage = 0.f;
