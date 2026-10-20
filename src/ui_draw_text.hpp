@@ -58,6 +58,18 @@ inline void textLeft(sf::RenderWindow& window, const sf::Font& font,
     window.draw(ct.text);
 }
 
+// Ink-TOP anchored, RIGHT edge at rightX (right-aligned chips: the craft
+// panel's stat column, so numbers line up regardless of name length).
+inline void textRight(sf::RenderWindow& window, const sf::Font& font,
+                      std::string_view utf8, unsigned size, sf::Color color,
+                      float rightX, float y) {
+    CachedText ct = cachedText(font, utf8, size);
+    ct.text.setFillColor(color);
+    placeText(ct, rightX - ct.bounds.size.x - ct.bounds.position.x,
+              y - ct.bounds.position.y);
+    window.draw(ct.text);
+}
+
 // Modal dim in PIXEL space: drawn in the base view it would only cover the
 // 800×800 area, leaving the letterbox strips bright — they must read as
 // "inactive too". An explicit 1-unit-per-pixel view covers the whole

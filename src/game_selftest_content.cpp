@@ -281,6 +281,27 @@ int Game::contentSelfTest() {
         check(enTxt.find(std::to_string(10 - CL_ROWS)) != std::string::npos &&
                   enTxt.find("below") != std::string::npos,
               "en marker names the COUNT and the direction");
+
+        // ── Stat chips: the row must say WHY to craft it, not just what it
+        //    costs. Without numbers 长矛 (9 dmg / 145 reach) and 铁管
+        //    (10 dmg / 120 reach) look interchangeable, and the whole new
+        //    weapon branch is unreadable. Pure helper, so pinned here. ──
+        const std::string zhSpear = craftRowStats(true, itemDef(ItemType::Spear));
+        const std::string zhPipe = craftRowStats(true, itemDef(ItemType::IronPipe));
+        check(zhSpear.find("145") != std::string::npos &&
+                  zhSpear.find("9") != std::string::npos,
+              "spear chip carries its damage and reach");
+        check(zhSpear != zhPipe,
+              "spear and pipe chips DIFFER (the choice is visible in the panel)");
+
+        check(craftRowStats(true, itemDef(ItemType::Poultice)).find("4") !=
+                  std::string::npos,
+              "consumable chip shows its heal");
+        check(craftRowStats(true, itemDef(ItemType::Cloth)).empty(),
+              "plain material gets NO chip (nothing to decide)");
+        check(craftRowStats(true, itemDef(ItemType::Torch)).find("120") !=
+                  std::string::npos,
+              "torch chip shows fuel in SECONDS (dur 240 x 0.5 s)");
     }
 
     if (fails == 0)

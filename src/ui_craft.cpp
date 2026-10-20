@@ -16,6 +16,7 @@
 namespace {
 using ui_draw::textMid;
 using ui_draw::textLeft;
+using ui_draw::textRight; // stat chip in the craft rows
 using ui_draw::modalDim;
 } // namespace
 
@@ -94,6 +95,15 @@ void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
         textLeft(window, font, line, 18,
                  on ? sf::Color(20, 20, 26) : sf::Color(232, 232, 238),
                  CL_ROW_X + 12.f, y + 12.f);
+
+        // Right-aligned decision numbers (see craftRowStats): WHY this row
+        // and not the one above it. Smaller and dimmer than the name line so
+        // the row still reads as "output ← inputs" first.
+        const std::string chip = craftRowStats(zh, od);
+        if (!chip.empty())
+            textRight(window, font, chip, 14,
+                      on ? sf::Color(70, 52, 16) : sf::Color(168, 174, 190),
+                      CL_ROW_X + CL_ROW_W - 12.f, y + 16.f);
     }
     // ONE footer line now: the hint folds in the empty-state message — THIS is where the
     // F1 stock pointer lives (no second text block to collide with the rows — this panel drew a free

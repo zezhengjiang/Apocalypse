@@ -7,6 +7,7 @@
 
 #include <SFML/Graphics.hpp>
 
+#include <cstdio> // snprintf (compact number formatting)
 #include <string>
 #include <vector>
 
@@ -180,6 +181,51 @@ inline CraftOverflow craftOverflow(int first, int avail) {
     o.above = f;
     o.below = avail - f - CL_ROWS;
     return o;
+}
+
+// ── Craft row STAT CHIP ──────────────────────────────────────────────────
+// The row already names the output and its inputs, which tells the player
+// WHAT they can make but not WHY they would pick it over the row above:
+// 长矛 and 铁管 both want plank-ish loot, so without "距 145" vs "距 120" the
+// whole point of the new weapon is invisible. Content without numbers is
+// content the player cannot choose between.
+//
+// One line per category, and only the numbers that actually decide:
+//   Weapon     → damage · range · cadence (the three axes the weapons
+//                differ on; a weapon winning all three would retire the rest)
+//   Consumable → its primary effect (heal beats food beats thirst)
+//   Material   → the torch's fuel in SECONDS (dur points are half-seconds);
+//                other materials have no number and get no chip
+// Pure, so the strings are pinned in game_selftest_content.cpp instead of
+// being eyeballed in a screenshot.
+inline std::string fmtNum(float v) {
+    char b[32];
+    std::snprintf(b, sizeof(b), "%g", static_cast<double>(v));
+    return std::string(b);
+}
+
+inline std::string craftRowStats(bool zh, const ItemDef& d) {
+    if (d.category == ItemCategory::Weapon) {
+        return (zh ? "伤 " : "dmg ") + fmtNum(d.damage) +
+               (zh ? " · 距 " : " · rng ") + fmtNum(d.range) +
+               (zh ? " · 速 " : " · ") + fmtNum(d.cooldown) + "s";
+    }
+    if (d.category == ItemCategory::Consumable) {
+        if (d.heal > 0.f)
+            return (zh ? "回复 " : "heal ") + fmtNum(d.heal);
+        if (d.hungerRestore > 0.f)
+            return (zh ? "饱食 " : "food ") + fmtNum(d.hungerRestore);
+        if (d.thirstRestore > 0.f)
+            return (zh ? "解渴 " : "water ") + fmtNum(d.thirstRestore);
+        return {};
+    }
+    // Material: the torch's durability is FUEL (1 dur = TORCH_BURN_TICK_SEC
+    // of burning), the only material with a number worth printing.
+    if (d.durability > 0)
+        return (zh ? "燃烧 " : "fuel ") +
+               fmtNum(static_cast<float>(d.durability) * TORCH_BURN_TICK_SEC) +
+               "s";
+    return {};
 }
 
 // The marker appended to the footer, or "" when everything fits.
