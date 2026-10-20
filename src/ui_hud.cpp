@@ -411,7 +411,14 @@ void drawHotbar(sf::RenderWindow& window, const sf::Font& font,
     if (fontOk && sel.count > 0) {
         const ItemDef& d = itemDef(sel.type);
         const char* nm = lang == Lang::ZH ? d.nameZh : d.nameEn;
-        CachedText ct = cachedText(font, std::string_view(nm), 16);
+        // Same numbers the craft panel shows (craftRowStats): the label is
+        // the ONLY place the game tells you what the held thing does, so a
+        // name alone left 长矛 and 铁管 indistinguishable in hand too.
+        // Materials with nothing to decide still get a bare name.
+        const std::string chip = craftRowStats(lang == Lang::ZH, d);
+        const std::string label =
+            chip.empty() ? std::string(nm) : std::string(nm) + "  " + chip;
+        CachedText ct = cachedText(font, std::string_view(label), 16);
         ct.text.setFillColor(A(sf::Color(240, 200, 80, 235)));
         placeText(ct, (WIN_W - ct.bounds.size.x) * 0.5f - ct.bounds.position.x,
                   y0 - 26.f - ct.bounds.position.y);
