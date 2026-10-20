@@ -107,6 +107,106 @@ int Game::contentSelfTest() {
                   have(inv_, ItemType::Cloth) == 0,
               "草药×1+布×1 → 绷带 exact (herb AND cloth spent)");
 
+    // ── 1b. Content batch 2: the rope → spear line ──────────────────────
+    // Same discipline as the herb block above, but each recipe is found BY
+    // OUTPUT instead of by a hardcoded index: this batch appended three more
+    // rows, and while the table is append-only (so the old indices still
+    // point at the old recipes), searching keeps these assertions honest if
+    // a future batch ever inserts instead of appending.
+    {
+        const auto recipeFor = [](ItemType out) -> const Recipe* {
+            for (int i = 0; i < recipeCount(); ++i)
+                if (recipeAt(i).out == out)
+                    return &recipeAt(i);
+            return nullptr;
+        };
+        const Recipe* rope = recipeFor(ItemType::Rope);
+        const Recipe* spear = recipeFor(ItemType::Spear);
+        const Recipe* anti = recipeFor(ItemType::Antiseptic);
+        check(rope != nullptr && spear != nullptr && anti != nullptr,
+              "rope / spear / antiseptic recipes exist");
+
+        if (rope && spear && anti) {
+            // Rope is the first recipe whose input is another CRAFT: exactly
+            // two cloth, no second ingredient.
+            check(rope->in[0].type == ItemType::Cloth &&
+                      rope->in[0].count == 2 && rope->in[1].count == 0,
+                  "绳索 = 布×2 精确 (the first two-step chain)");
+
+            inv_ = Inventory{};
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth);
+            check(canCraftRecipe(inv_, *rope) && craftRecipe(inv_, *rope) &&
+                      have(inv_, ItemType::Rope) == 1 &&
+                      have(inv_, ItemType::Cloth) == 0,
+                  "布×2 → 绳索 精确 (cloth spent)");
+
+            // The spear must NOT be reachable from raw loot alone: plank +
+            // metal is the pipe/knife shape, and it has to refuse.
+            inv_ = Inventory{};
+            inv_.add(ItemType::Plank);
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::MetalParts);
+            check(!canCraftRecipe(inv_, *spear),
+                  "长矛 needs the CRAFTED rope — plank+metal alone is refused");
+
+            inv_.add(ItemType::Rope);
+            check(canCraftRecipe(inv_, *spear) && craftRecipe(inv_, *spear) &&
+                      have(inv_, ItemType::Spear) == 1 &&
+                      have(inv_, ItemType::Rope) == 0 &&
+                      have(inv_, ItemType::Plank) == 0,
+                  "绳×1+木板×1 → 长矛 精确 (rope and plank spent)");
+
+            // A crafted weapon arrives at FULL durability (Inventory::add) —
+            // the value the save's v7 `dur` rules then preserve.
+            int spearDur = -1;
+            for (const ItemStack& st : inv_.slots)
+                if (st.type == ItemType::Spear && st.count > 0)
+                    spearDur = st.durability;
+            check(spearDur ==
+                      static_cast<int>(itemDef(ItemType::Spear).durability),
+                  "crafted spear arrives at full durability");
+
+            // The reach identity, as the numbers the physics actually reads
+            // (the compile-time twins live in items.cpp's static_asserts).
+            check(itemDef(ItemType::Spear).range >
+                          itemDef(ItemType::IronPipe).range &&
+                      itemDef(ItemType::Spear).damage <
+                          itemDef(ItemType::IronPipe).damage,
+                  "长矛 out-ranges the pipe and pays for it in damage");
+
+            // Antiseptic: the two loot-only lines meeting, heal 7 via E.
+            inv_ = Inventory{};
+            inv_.add(ItemType::Alcohol);
+            inv_.add(ItemType::Herb);
+            check(canCraftRecipe(inv_, *anti) && craftRecipe(inv_, *anti) &&
+                      have(inv_, ItemType::Antiseptic) == 1 &&
+                      have(inv_, ItemType::Alcohol) == 0 &&
+                      have(inv_, ItemType::Herb) == 0,
+                  "酒精×1+草药×1 → 消毒剂 精确");
+            inv_.selected = 0;
+            survival_.health = 3.f;
+            check(useSelected(inv_, survival_) && survival_.health == 10.f,
+                  "消毒剂 usable: heals 3 → 10 (heal 7 through the E path)");
+        }
+    }
+
+    // ── 1c. Save v9: the new types survive a write/read ──
+    // The per-version REFUSAL battery (an old build rejecting a newer type)
+    // lives in slotsSelfTest; here it is only write/read of the new values.
+    {
+        inv_ = Inventory{};
+        for (int i = 0; i < 2; ++i) inv_.add(ItemType::Rope);
+        inv_.add(ItemType::Spear);
+        inv_.add(ItemType::Antiseptic);
+        const bool wrote = writeNewSlot();
+        inv_ = Inventory{}; // scramble: only the file can restore this
+        const bool loaded = loadRun();
+        check(wrote && loaded && have(inv_, ItemType::Rope) == 2 &&
+                  have(inv_, ItemType::Spear) == 1 &&
+                  have(inv_, ItemType::Antiseptic) == 1,
+              "v9: rope/spear/antiseptic round-trip through a slot");
+        clearAllSaves();
+    }
+
     // ── 2. Craft-panel window pins: panelRowFirst's pure rule (draw, hover
     //    and click all derive from it), incl. the >CL_ROWS cursor bug this
     //    batch's fix batch killed. Needs an EMPTY bag for the first pin —
@@ -134,7 +234,8 @@ int Game::contentSelfTest() {
 
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
-                    "content recipes, poultice heal, craft window pins)\n");
+                    "content recipes, poultice heal, rope/spear/antiseptic, "
+                    "v9 round-trip, craft window pins)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

@@ -57,6 +57,11 @@ ICONS = {
     "Torch":      ((122,  86,  52), (240, 170,  60)),
     "Herb":       ((110, 176,  96), ( 74, 128,  66)),
     "Poultice":   ((168, 214, 150), (200, 228, 196)),
+    # Content batch 2 — colours mirror the kItemDefs rows in items.cpp, so the
+    # floor colour square, the hotbar icon and the fallback all read the same.
+    "Rope":       ((196, 174, 124), (150, 128,  84)),
+    "Spear":      ((170, 148, 108), (110,  92,  62)),
+    "Antiseptic": ((120, 200, 190), ( 70, 150, 140)),
 }
 
 SIZE = 128          # authored 4x the 32 px draw size (see the module docstring)
@@ -270,6 +275,42 @@ def draw_icon(name, fill, accent):
               (232, 244, 226), 0.9)
         paint(c, lambda x, y: sd_ellipse(x, y, 16.0 * K, 8.6 * K, 2.6 * K, 1.6 * K),
               (120, 186, 100))
+    elif name == "Rope":
+        # A coil: a flattened ring with a wrap band across it. The ring is
+        # |ellipse SDF| - thickness, which is one subtraction away from the
+        # same primitive the other icons use.
+        ring = lambda x, y: abs(sd_ellipse(x, y, 16.0 * K, 16.0 * K, 9.0 * K, 7.0 * K)) - 1.9 * K
+        paint(c, ring, accent)
+        paint(c, lambda x, y: abs(sd_ellipse(x, y, 16.0 * K, 16.0 * K, 9.0 * K, 7.0 * K))
+              - 1.2 * K, fill)
+        # The wrap: a short band over the coil so it reads as bound rope.
+        paint(c, lambda x, y: sd_round_box(x, y, 24.5 * K, 16.0 * K, 1.6 * K, 5.4 * K, 1.2 * K),
+              accent, 1.0)
+        paint(c, lambda x, y: sd_round_box(x, y, 24.5 * K, 16.0 * K, 0.8 * K, 4.6 * K, 0.6 * K),
+              fill, 0.8)
+    elif name == "Spear":
+        # Shaft (wood) + metal head + binding: the reach weapon, drawn along
+        # the same diagonal the Bat uses so the two read as one family.
+        paint(c, lambda x, y: sd_capsule(x, y, 5.0 * K, 26.0 * K, 23.5 * K, 7.5 * K, 1.3 * K),
+              fill)
+        paint(c, lambda x, y: sd_capsule(x, y, 22.0 * K, 9.0 * K, 27.5 * K, 3.5 * K, 2.3 * K),
+              accent)
+        paint(c, lambda x, y: sd_capsule(x, y, 23.2 * K, 7.8 * K, 27.0 * K, 4.0 * K, 1.2 * K),
+              (206, 206, 214), 0.9)
+        # Binding where the head meets the shaft.
+        paint(c, lambda x, y: sd_capsule(x, y, 20.6 * K, 10.4 * K, 22.4 * K, 8.6 * K, 1.0 * K),
+              accent, 0.9)
+    elif name == "Antiseptic":
+        # Squat bottle + cap + a medical cross, so it cannot be confused with
+        # the tall Alcohol bottle (which has a label band instead).
+        body(lambda x, y: sd_round_box(x, y, 16.0 * K, 19.5 * K, 5.8 * K, 6.2 * K, 1.9 * K))
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 12.4 * K, 3.2 * K, 1.9 * K, 0.7 * K),
+              accent)
+        plus = (238, 246, 244)
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 19.5 * K, 3.1 * K, 0.95 * K, 0.5 * K),
+              plus, 0.95)
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 19.5 * K, 0.95 * K, 3.1 * K, 0.5 * K),
+              plus, 0.95)
     else:  # generic block (future types)
         body(lambda x, y: sd_round_box(x, y, 16.0 * K, 16.0 * K, 10.0 * K, 10.0 * K, 2.4 * K))
 

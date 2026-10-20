@@ -67,6 +67,20 @@ constexpr ItemDef kItemDefs[] = {
     // whole job is inputs), POUltice the mid-heal between bread and medkit.
     {"草药",  "Herb",        ItemCategory::Material,    sf::Color(110, 176,  96), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
     {"药膏",  "Poultice",    ItemCategory::Consumable,  sf::Color(168, 214, 150), 0.f,   0.f,   0.f, 0.f,  4.f,  0.f,   0.f,  0.f,   0},
+    // ── Content batch 2: the rope → spear line ──────────────────────────
+    // ROPE gives the craft loop its first two-step chain: Cloth ×2 → Rope,
+    // then Rope + Plank → Spear. Until now every recipe took raw loot, so
+    // cloth was only ever a bandage input.
+    //   Rope       — Material, no effects: inputs only.
+    //   Spear      — the REACH pick: 145 px (fists 110, pipe 120) at 9 dmg
+    //                and 0.80 s — it out-ranges every enemy, but hits softer
+    //                AND slower than the pipe it costs more than. A coward's
+    //                weapon, deliberately: you pay for the reach twice.
+    //   Antiseptic — the herb line's alcohol answer: heals 7, between bandage
+    //                (6) and medkit (10), consuming the loot-only herb.
+    {"绳索",  "Rope",        ItemCategory::Material,    sf::Color(196, 174, 124), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
+    {"长矛",  "Spear",       ItemCategory::Weapon,      sf::Color(170, 148, 108), 0.f,   0.f,   0.f, 0.f,  0.f,  9.f, 145.f, 0.80f, 45},
+    {"消毒剂","Antiseptic",  ItemCategory::Consumable,  sf::Color(120, 200, 190), 0.f,   0.f,   0.f, 0.f,  7.f,  0.f,   0.f,  0.f,   0},
 };
 static_assert(kItemDefs[static_cast<int>(ItemType::Poultice)].heal <
                   kItemDefs[static_cast<int>(ItemType::Bandage)].heal,
@@ -88,6 +102,29 @@ static_assert(kItemDefs[static_cast<int>(ItemType::Knife)].damage /
 static_assert(sizeof(kItemDefs) / sizeof(*kItemDefs) ==
                   static_cast<std::size_t>(ItemType::Count),
               "kItemDefs must cover every ItemType, in enum order");
+// ── Content batch 2 balance: the Spear's identity is REACH, not power ──
+// It costs a rope (two cloth) on top of the plank, so it must be worth the
+// extra step — but only by out-ranging, never by out-hitting: a weapon that
+// beat the pipe on damage, range AND the knife on dps would retire both.
+static_assert(kItemDefs[static_cast<int>(ItemType::Spear)].range >
+                  kItemDefs[static_cast<int>(ItemType::IronPipe)].range,
+              "Spear must own the reach slot (its whole identity)");
+static_assert(kItemDefs[static_cast<int>(ItemType::Spear)].damage <
+                  kItemDefs[static_cast<int>(ItemType::IronPipe)].damage,
+              "Spear pays for the reach with damage; it must not dominate the pipe");
+static_assert(kItemDefs[static_cast<int>(ItemType::Spear)].damage /
+                      kItemDefs[static_cast<int>(ItemType::Spear)].cooldown <
+                  kItemDefs[static_cast<int>(ItemType::Knife)].damage /
+                      kItemDefs[static_cast<int>(ItemType::Knife)].cooldown,
+              "Spear must not steal the dps slot from the Knife");
+// Antiseptic sits between the bandage and the medkit — the herb line's
+// answer to alcohol, never a replacement for the field kit.
+static_assert(kItemDefs[static_cast<int>(ItemType::Antiseptic)].heal >
+                  kItemDefs[static_cast<int>(ItemType::Bandage)].heal,
+              "Antiseptic must beat a bandage or the extra herb is a trap");
+static_assert(kItemDefs[static_cast<int>(ItemType::Antiseptic)].heal <
+                  kItemDefs[static_cast<int>(ItemType::Medkit)].heal,
+              "Antiseptic must stay under the medkit (field kit stays the big one)");
 // The four legacy rows are consumables with IDENTICAL effects to the
 // pre-refactor hard-coded table (step A: byte-for-byte behavior parity —
 // save round-trip and drop distribution must not move).
@@ -125,6 +162,17 @@ constexpr Recipe kRecipes[] = {
     //   shelter alcohol — Wild zones become a medkit farm you must clear.
     {{{ItemType::Herb, 2}, {ItemType::Medkit, 0}}, ItemType::Poultice, 1},
     {{{ItemType::Herb, 1}, {ItemType::Cloth, 1}}, ItemType::Bandage, 1},
+    // ── Content batch 2: the rope → spear chain ────────────────────────
+    //   Rope is the first recipe whose INPUT is another craft (Cloth ×2),
+    //   so the loop finally has depth: loot → rope → spear. It also gives
+    //   cloth a non-bandage sink, which matters once the bandage path is
+    //   covered by herbs.
+    //   Spear spends that rope for reach (145 px, more than anything else);
+    //   Antiseptic is herb + alcohol — the two loot-only lines meeting, and
+    //   the only heal that consumes a herb without needing a medkit.
+    {{{ItemType::Cloth, 2}, {ItemType::Cloth, 0}}, ItemType::Rope, 1}, // 1 input
+    {{{ItemType::Rope, 1}, {ItemType::Plank, 1}}, ItemType::Spear, 1},
+    {{{ItemType::Alcohol, 1}, {ItemType::Herb, 1}}, ItemType::Antiseptic, 1},
 };
 
 

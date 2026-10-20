@@ -32,11 +32,6 @@
 //        Torch) so a save holding craft output round-trips. No new lines —
 //        the craft PANEL is transient UI like the browser's cursor (never
 //        serialized): what matters on disk is the ITEMS it produced.
-//   v8 — content batch: the value gate widens to ≤14 (Herb, Poultice).
-//        No lines, no rule changes: v7's gate is FROZEN on ItemType::Torch
-//        (an old build reading a v8 file rejects a Poultice row instead of
-//        coercing it — same contract the v4→v7 gates followed), and every
-//        durability rule from v7 stands on every version.
 //   v7 — task 4: no new lines; the slot `dur` RULES widen — an ItemDef with
 //        a real lifetime (durability > 0: weapons AND the burning torch)
 //        may carry dur ∈ 1..max while count > 0 (count stays 1 for weapons,
@@ -45,6 +40,16 @@
 //        TORCH_START_DUR on APPLY (updateSave bridge), i.e. exactly the
 //        full torch those builds shipped. Non-lifetime items keep dur == 0
 //        on every version.
+//   v8 — content batch: the value gate widens to ≤14 (Herb, Poultice).
+//        No lines, no rule changes: v7's gate is FROZEN on ItemType::Torch
+//        (an old build reading a v8 file rejects a Poultice row instead of
+//        coercing it — same contract the v4→v7 gates followed), and every
+//        durability rule from v7 stands on every version.
+//   v9 — content batch 2: the value gate widens to ≤17 (Rope, Spear,
+//        Antiseptic). Still no lines: Rope/Antiseptic are ordinary stackable
+//        materials/consumables, and the Spear is just another weapon with
+//        durability, so the v7 `dur` rules already cover it. The v8 gate is
+//        FROZEN on ItemType::Poultice for the same reason as before.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -136,7 +141,7 @@ struct SaveState {
 // Format version written by this build. Readers accept every version from
 // 1 up to this one (per-version upgrade path, see the format history
 // above); any other version fails gracefully.
-inline constexpr int SAVE_VERSION = 8;
+inline constexpr int SAVE_VERSION = 9;
 
 // Rolling store bound: every successful write prunes the oldest slot pair
 // until at most this many remain. Pure rolling — no slot class is exempt.

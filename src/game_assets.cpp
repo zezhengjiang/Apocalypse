@@ -166,7 +166,9 @@ void Game::loadItemArt() {
         // Step D crafted results (bandage/torch placeholders likewise on disk).
         "Bandage", "Torch",
         // Content batch: herb + poultice (placeholders from the same script).
-        "Herb", "Poultice"};
+        "Herb", "Poultice",
+        // Content batch 2: rope → spear line + the alcohol/herb heal.
+        "Rope", "Spear", "Antiseptic"};
     // Per-entry: strip the white background at load time? True ONLY for
     // Water (the white-background one); every other shipped file has real
     // alpha (the four new ones arrive transparent or missing entirely).
@@ -174,7 +176,8 @@ void Game::loadItemArt() {
                                         false, false, false, false,
                                         false, false, false,
                                         false, false,
-                                        false, false};
+                                        false, false,
+                                        false, false, false};
     static_assert(sizeof(kItemTexNames) / sizeof(*kItemTexNames) ==
                       static_cast<std::size_t>(ItemType::Count),
                   "kItemTexNames must cover every ItemType, in enum order");

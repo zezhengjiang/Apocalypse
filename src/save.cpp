@@ -53,6 +53,9 @@ int maxTypeFor(int version) {
     if (version <= 6) return static_cast<int>(ItemType::Torch);   // step D results
     if (version <= 7) return static_cast<int>(ItemType::Torch);   // task 4: gate frozen
     if (version <= 8) return static_cast<int>(ItemType::Poultice); // content batch
+    if (version <= 9) {
+        return static_cast<int>(ItemType::Antiseptic); // content batch 2 (v9)
+    }
     return static_cast<int>(ItemType::Count) - 1; // next step appends here
 }
 

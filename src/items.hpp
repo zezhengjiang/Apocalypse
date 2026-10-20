@@ -28,6 +28,10 @@ enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      // ── content batch: herb-craft line (append-only) ──
                      Herb,     // Material: looted only (Wild/Shelter tables)
                      Poultice, // Consumable, heal 4 — craft output only
+                     // ── content batch 2: rope → spear line (append-only) ──
+                     Rope,       // Material: the first craft whose INPUT is a craft
+                     Spear,      // Weapon: the reach pick, pays for it in damage
+                     Antiseptic, // Consumable, heal 7 — the herb line's alcohol answer
                      Count };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables

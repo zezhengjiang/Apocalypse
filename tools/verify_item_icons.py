@@ -39,11 +39,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 THINGS = os.path.join(ROOT, "models", "things")
 SKIP = 77
 
-# The eleven types generate_item_placeholders.py covers. The curated artworks
+# The fourteen types generate_item_placeholders.py covers. The curated artworks
 # are deliberately NOT in this list: their resolution is a curation decision,
 # and Bread.png (348x192) would fail a "square icon" expectation by design.
 PLACEHOLDERS = ["Cloth", "Plank", "MetalParts", "Alcohol", "Bat", "IronPipe",
-                "Knife", "Bandage", "Torch", "Herb", "Poultice"]
+                "Knife", "Bandage", "Torch", "Herb", "Poultice",
+                # content batch 2: rope → spear line + the antiseptic heal
+                "Rope", "Spear", "Antiseptic"]
 
 MIN_SIDE = 64        # 2x the 32 px hotbar box: the floor for high-DPI use
 MIN_PARTIAL = 20     # see the note in the report about rectilinear icons
