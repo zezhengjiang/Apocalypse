@@ -165,6 +165,19 @@ tools/          素材生成 + 校验脚本 → 见 tools/README.md
   配方见 `tools/README.md`。
 - **中文文案**:改了 UI 字面量要跑 `font` 门,确认字体有对应字形。
 
+## 静态分析
+
+```bash
+run-clang-tidy -p build -quiet src      # 读仓库根的 .clang-tidy
+```
+
+`.clang-tidy` 是**筛过的**规则集(路径敏感的 `clang-analyzer-*` + 少数指针/生命周期
+规则),当前对 `src/` 输出**零告警**,所以任何新告警都值得看一眼。
+
+第一次全量跑(LLVM 23,analyzer + bugprone + performance)是 519 条;triage 后
+**没有真 bug**,全部归为噪声/误报/微优化,每一类排除的原因都写在 `.clang-tidy`
+的注释里。想让分析重跑一遍不重复 triage,就从那个文件开始。
+
 ## CI
 
 `.github/workflows/ci.yml`,两个 job:

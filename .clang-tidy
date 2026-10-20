@@ -1,0 +1,66 @@
+# clang-tidy configuration for Apocalypse.
+#
+# Audience: this file exists so a static-analysis pass is REPEATABLE and quiet
+# enough to act on. The first full run over src/ (LLVM 23, clang-analyzer-* +
+# bugprone-* + performance-*) produced 519 warnings; triage found no real
+# defect and every category below was either noise, a false positive, or a
+# micro-optimisation. Run it with:
+#
+#   run-clang-tidy -p build -quiet src
+#
+# The selection below keeps the checks that catch actual bugs (the path-
+# sensitive analyzer plus the few pointer/lifetime rules that matter for this
+# codebase) and drops the categories that only produced noise here.
+#
+# Deliberately EXCLUDED, with the reason found during triage:
+#   performance-enum-size (318)          — wants smaller enum underlying types;
+#                                          SFML enums are not ours to change,
+#                                          and packing game enums saves nothing.
+#   bugprone-easily-swappable-parameters (88) — fires on every pair of floats;
+#                                          no signature redesign in scope.
+#   performance-avoid-endl (33)          — boot-time logging; the flush is
+#                                          deliberate for crash diagnostics.
+#   bugprone-narrowing-conversions (27)  — almost all are the intentional
+#                                          int/float mixes in geometry code.
+#   clang-analyzer-optin.performance.Padding (19) — struct padding; noise.
+#   bugprone-signed-bitwise (17)         — all 17 are shifts on std::uint32_t /
+#                                          unsigned (hash32, xorshift32). Unsigned
+#                                          shifts are well-defined; no sign-bit
+#                                          UB exists here.
+#   bugprone-multi-level-implicit-pointer-conversion (4) — the dlsym casts in
+#                                          display_check.cpp, already done via
+#                                          memcpy into a correctly-typed slot.
+#   bugprone-incorrect-roundings (1)     — game_world_night.cpp's `+0.5f` cast
+#                                          runs AFTER a clamp to [0,255], so the
+#                                          value is non-negative and truncation
+#                                          is correct; the analyzer cannot see
+#                                          through std::clamp.
+#   clang-analyzer-deadcode.DeadStores (1) — a defensive initialiser that every
+#                                          switch arm overwrites; keeping it is
+#                                          safer, not wasteful.
+#   bugprone-unchecked-string-to-number-conversion / float-loop-counter (3) —
+#                                          atoi/strtof in test harnesses and
+#                                          float loops over fixed small counts.
+
+Checks: >
+  -*,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.FloatLoopCounter,
+  -clang-analyzer-deadcode.DeadStores,
+  bugprone-dangling-handle,
+  bugprone-infinite-loop,
+  bugprone-sizeof-expression,
+  bugprone-suspicious-memory-comparison,
+  bugprone-suspicious-semicolon,
+  bugprone-suspicious-string-compare,
+  bugprone-unhandled-self-assignment,
+  bugprone-undelegated-constructor,
+  bugprone-unique-ptr-array-mismatch,
+  bugprone-use-after-move,
+  bugprone-virtual-near-miss
+
+# The self-test harnesses intentionally do odd things (direct field pokes,
+# deterministic fake scenes) that the analyzer flags without value; keep the
+# signal where the product code lives.
+HeaderFilterRegex: 'src/.*\.(hpp|h)'
