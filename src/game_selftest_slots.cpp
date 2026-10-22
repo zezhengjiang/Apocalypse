@@ -55,9 +55,9 @@ int Game::slotsSelfTest() {
     startRun();
     clearAllSaves();
     std::filesystem::remove(legacySavePath(), ec);
-    if (enemies_.empty() || groundItems_.empty()) {
-        std::printf("[slotstest] FAIL: empty world (enemies=%zu groundItems=%zu)\n",
-                    enemies_.size(), groundItems_.size());
+    if (enemies_.empty() || chests_.empty()) {
+        std::printf("[slotstest] FAIL: empty world (enemies=%zu chests=%zu)\n",
+                    enemies_.size(), chests_.size());
         window_.close();
         return 1;
     }
@@ -132,6 +132,10 @@ int Game::slotsSelfTest() {
     }
 
     // ── 3. Round-trip through a slot (the save-test field battery) ──
+    // The floor starts EMPTY now (world loot lives in chests), so put one
+    // item down before capturing the baseline — otherwise the ground-list
+    // round-trip below would compare 0 with 0 and prove nothing.
+    groundItems_.push_back({ItemType::Bread, 123.f, 456.f});
     const std::size_t groundN = groundItems_.size();
     player_.x += 123.f;
     player_.y -= 45.f;

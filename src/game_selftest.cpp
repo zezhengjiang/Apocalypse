@@ -44,12 +44,19 @@ int Game::saveSelfTest() {
         fail("startRun() did not leave exactly the spawn checkpoint slot");
 
     // 2. Recognizable pattern (an empty world couldn't prove anything).
-    if (enemies_.empty() || groundItems_.empty()) {
-        std::printf("[savetest] FAIL: empty world (enemies=%zu groundItems=%zu)\n",
-                    enemies_.size(), groundItems_.size());
+    // World loot lives in CHESTS now, so "the world has something to
+    // round-trip" means containers, not floor items (the floor is empty by
+    // design until something is dropped).
+    if (enemies_.empty() || chests_.empty()) {
+        std::printf("[savetest] FAIL: empty world (enemies=%zu chests=%zu)\n",
+                    enemies_.size(), chests_.size());
         window_.close();
         return 1;
     }
+    // The floor starts EMPTY now (world loot lives in chests), so put one
+    // item down before capturing the baseline — otherwise the ground-list
+    // round-trip below would compare 0 with 0 and prove nothing.
+    groundItems_.push_back({ItemType::Bread, 123.f, 456.f});
     const std::size_t groundN = groundItems_.size();
     player_.x += 123.f;
     player_.y -= 45.f;

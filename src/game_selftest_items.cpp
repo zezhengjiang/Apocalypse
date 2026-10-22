@@ -82,6 +82,10 @@ int Game::itemsSelfTest() {
     // ── 5. The E gate: material refused with NOTHING spent ──
     // Fresh run also resets the store (spawn checkpoint) — steps 6 uses it.
     startRun();
+    // The floor starts EMPTY now (world loot lives in chests), so put one
+    // item down before capturing the baseline — otherwise the ground-list
+    // round-trip below would compare 0 with 0 and prove nothing.
+    groundItems_.push_back({ItemType::Bread, 123.f, 456.f});
     const std::size_t groundN = groundItems_.size();
     const bool added = inv_.add(ItemType::Cloth);
     int idx = -1;
@@ -180,6 +184,11 @@ int Game::itemsSelfTest() {
                   inv_.slots[HOTBAR_SLOTS].count == 1,
               "v11: a backpack item round-trips through the slot file");
         clearAllSaves();
+        // The load above RESTORED the deliberately-filled bag; leave a clean
+        // one for the weapon block below, which needs free slots (and would
+        // otherwise fail with "the first Bat is locatable" for a reason that
+        // has nothing to do with weapons).
+        inv_ = Inventory{};
     }
 
     // ── 7. Step C — weapons ──────────────────────────────────────────────
