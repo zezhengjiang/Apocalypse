@@ -561,11 +561,17 @@ int Game::slotsSelfTest() {
                 const auto ge = t.find('\n', g);
                 const int n = std::atoi(t.c_str() + g + 7);
                 t.replace(g, ge - g, "ground " + std::to_string(n + 1));
-                const auto e = t.find("\nenemy "); // END of the gitem run —
-                // NOT `end`: enemy records sit between the last gitem and
-                // the end marker, and saveRead reads exactly N gitems right
-                // after `ground` (my first draft inserted past them → the
-                // parser never saw the row and failed as a line-count error).
+                // END of the gitem run: whatever comes after it — `chests`
+                // (v10+) or `enemy` — whichever is EARLIER. saveRead reads
+                // exactly N gitems right after `ground`, so the extra row has
+                // to land before the next block, not after it. (The chests
+                // block made the old "insert before enemy" land past the
+                // containers, and the parse failed on the wrong keyword.)
+                auto e = t.find("\nenemy ");
+                const auto eChests = t.find("\nchests ");
+                if (eChests != std::string::npos &&
+                    (e == std::string::npos || eChests < e))
+                    e = eChests;
                 t.insert(e, "\ngitem 13 500.5 500.5"); // Herb
                 return t;
             };
