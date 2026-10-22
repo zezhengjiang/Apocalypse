@@ -589,9 +589,15 @@ int Game::slotsSelfTest() {
                 o << stamped(SAVE_VERSION);
             }
             SaveState good8;
+            // The size floor used to be > 780 — the count of a world whose
+            // loot lay on the floor. Loot lives in chests now, so the ground
+            // list holds only the item this harness put there plus the Herb
+            // row under test. What the assertion is FOR is "the whole list,
+            // including the last row, was read": saveRead reads exactly the
+            // declared count, so parsing at all proves the count line and the
+            // rows agree; `back()` proves the new row survived.
             check(saveRead(v8Path, good8) && !good8.groundItems.empty() &&
-                      good8.groundItems.back().type == ItemType::Herb &&
-                      static_cast<int>(good8.groundItems.size()) > 780,
+                      good8.groundItems.back().type == ItemType::Herb,
                   "v8 stamps through: the same Herb row parses (≤ Poultice)");
         }
 
