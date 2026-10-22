@@ -206,6 +206,7 @@ void Game::startRun() {
     survival_.reset();
     inv_ = Inventory{};
     generateGroundItems(groundItems_); // deterministic: same world each run
+    generateNPCs(npcs_);               // deterministic NPCs in safe rooms
     generateEnemies(enemies_);         // same zombie map every run
     // Room-entry alert bookkeeping: seed the mirror at the SPAWN room so
     // frame 1 can't fire a phantom alert, and clear every alert flag (fresh
@@ -218,6 +219,7 @@ void Game::startRun() {
     attackCd_ = attackFlash_ = hurtFlash_ = 0.f;
     attackNow_ = false;
     pickupIdx_ = -1;
+    talkNpcIdx_ = -1; // no survivor under the fresh spawn
     pickupTimer_ = 0;
     toastTimer_ = 0.f;
     autoSaveTimer_ = 0.f; // periodic autosave restarts with each run
@@ -256,6 +258,7 @@ void Game::updateGame(float dt) {
     if (!updateEnemiesStep(dt, roomChanged, rr, rc))
         return; // no camera/banner work on the death frame
     updatePickup();
+    updateNPCTalk(); // recompute NPC under player every frame
     updateHudTimers(dt);
     updateCamera(dt);
 

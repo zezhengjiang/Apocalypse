@@ -463,3 +463,43 @@ void drawStoryPage(sf::RenderWindow& window, const sf::Font& font,
     textMid(window, font, hint, 14, sf::Color(190, 176, 120),
             WIN_W * 0.5f, 500.f);
 }
+
+// ── NPC dialogue box ───────────────────────────────────────────────────
+// A bottom-anchored panel (so it never covers the NPC the player is looking
+// at), heavy dim behind it, name in the accent colour, the line centred, and
+// a counter + key hint. The line is clamped by the caller, so an out-of-range
+// cursor cannot draw empty space.
+void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
+                  bool fontOk, Lang lang, const NPCDialogue& d, int line) {
+    modalDim(window, 200);
+    if (!fontOk)
+        return;
+    const bool zh = (lang == Lang::ZH);
+    const int idx = (line < 0) ? 0 : (line >= d.lineCount ? d.lineCount - 1 : line);
+
+    const float boxY = 520.f;
+    const float boxH = 150.f;
+    sf::RectangleShape box({WIN_W - 120.f, boxH});
+    box.setPosition({60.f, boxY});
+    box.setFillColor(sf::Color(18, 22, 30, 235));
+    box.setOutlineColor(sf::Color(120, 210, 230, 200));
+    box.setOutlineThickness(2.f);
+    window.draw(box);
+
+    textLeft(window, font, zh ? d.nameZh : d.nameEn, 20,
+             sf::Color(140, 220, 235), 84.f, boxY + 16.f);
+
+    textMid(window, font, zh ? d.linesZh[idx] : d.linesEn[idx], 18,
+            sf::Color(232, 236, 240), WIN_W * 0.5f, boxY + 58.f);
+
+    const std::string counter = std::to_string(idx + 1) + " / " +
+                                std::to_string(d.lineCount);
+    textMid(window, font, counter, 13, sf::Color(130, 140, 155),
+            WIN_W - 84.f, boxY + 16.f);
+
+    const bool last = (idx + 1) >= d.lineCount;
+    textMid(window, font,
+            zh ? (last ? "回车 结束对话   Esc 关闭" : "回车 继续   Esc 关闭")
+               : (last ? "Enter: end   Esc: close" : "Enter: next   Esc: close"),
+            14, sf::Color(150, 160, 175), WIN_W * 0.5f, boxY + boxH - 30.f);
+}

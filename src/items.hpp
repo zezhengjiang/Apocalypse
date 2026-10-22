@@ -117,6 +117,35 @@ struct GroundItem {
 // carries a starter kit so the loop is playable from second zero.
 void generateGroundItems(std::vector<GroundItem>& out);
 
+// ── NPCs ────────────────────────────────────────────────────────────────
+// Static NPCs placed in the world. Each NPC has a fixed position, a name,
+// and dialogue lines that cycle as the player talks to them. NPCs do not
+// move, fight, or drop loot — they are pure world-building / flavor.
+
+struct NPCDialogue {
+    const char* nameZh;     // NPC name (Chinese)
+    const char* nameEn;     // NPC name (English)
+    const char* linesZh[4]; // dialogue lines (Chinese), up to 4
+    const char* linesEn[4]; // dialogue lines (English), up to 4
+    int         lineCount;  // how many lines are valid (1..4)
+};
+
+struct NPC {
+    int  id = 0;      // index into kNPCDialogue table
+    float x = 0.f;    // world px, top-left of the drawn box
+    float y = 0.f;    // world px, top-left of the drawn box
+    int   line = 0;   // current dialogue line shown to player
+    bool  talked = false; // player has talked to this NPC at least once
+};
+
+int npcDialogueCount();              // how many NPC types exist
+const NPCDialogue& npcDialogue(int id); // dialogue for NPC type `id`
+
+// Deterministic NPC placement: same rooms always get the same NPCs.
+// Safe districts (Shelter etc.) always get at least one NPC; Hazard
+// districts never do. Spawn room (12,12) never gets an NPC.
+void generateNPCs(std::vector<NPC>& out);
+
 // Consume one from the selected stack and apply its effect. MC rule: an
 // item whose meter is already FULL cannot be used (nothing changes, no
 // count is spent — same as "can't eat at full hunger" in vanilla).
@@ -164,3 +193,9 @@ int recipeVisibleNth(const Inventory& inv, int nth); // -1 past the end
 // Axis-aligned overlap of the player box and a ground item's box.
 bool pickupOverlap(float px, float py, float halfW, float drawH,
                    const GroundItem& it);
+
+// Same test for an NPC: an NPC draws in the same ITEM_BOX square, so the
+// "can I reach it" rule is identical to loot — one definition, no drift
+// between what the pickup hint promises and what talking to an NPC needs.
+bool pickupOverlap(float px, float py, float halfW, float drawH,
+                   const NPC& npc);

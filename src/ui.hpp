@@ -52,7 +52,10 @@ enum PauseMenuEntry {
 // Story: the opening narration over the MAIN MENU (a new run's door). It is
 // a modal so every key routes through handleModalKey like the others, and so
 // the frame behind it keeps drawing the menu instead of a half-built run.
-enum class UiModal { None, Browser, Confirm, Craft, Debug, Story };
+// Dialogue: talking to an NPC. A modal over the frozen run (state flips to
+// Pause like the craft panel), so movement/combat stop while the survivor
+// speaks and every key routes through handleModalKey.
+enum class UiModal { None, Browser, Confirm, Craft, Debug, Story, Dialogue };
 
 // One browser row: a SaveMeta localized ONCE when the browser opens, so
 // drawing a frame costs no parsing, no formatting and no string building
@@ -325,6 +328,12 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
 // ── Death overlay (GameState::Dead; drawn last, no clear) ────────────
 void drawDeathOverlay(sf::RenderWindow& window, const sf::Font& font,
                        bool fontOk, Lang lang);
+
+// ── NPC dialogue box ─────────────────────────────────────────────────
+// One speaker at a time: name line, the current dialogue line, a page
+// counter and the key hint. Drawn over the frozen run.
+void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
+                  bool fontOk, Lang lang, const NPCDialogue& d, int line);
 
 // ── Victory overlay (GameState::Won; drawn last, no clear) ────────────
 void drawWinOverlay(sf::RenderWindow& window, const sf::Font& font,

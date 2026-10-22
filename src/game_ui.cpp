@@ -293,6 +293,30 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return; // every other key is inert while the narration is up
     }
 
+    // ── NPC dialogue: focus-trapped. Enter/Space advances the line and
+    //    WRAPS at the end (the survivor always has something to say again),
+    //    Esc closes and returns to the frozen run. `talked` is the only state
+    //    that changes, and only so a future hook can tell first-time contact
+    //    from a repeat visit.
+    if (uiMode_ == UiModal::Dialogue) {
+        if (key == K::Escape) {
+            uiMode_ = UiModal::None;
+            state_  = GameState::Game;
+            audio_.play(Sfx::MenuMove);
+            return;
+        }
+        if ((key == K::Enter || key == K::Space) && talkNpcIdx_ >= 0 &&
+            talkNpcIdx_ < static_cast<int>(npcs_.size())) {
+            NPC& n = npcs_[talkNpcIdx_];
+            const int count = npcDialogue(n.id).lineCount;
+            if (count > 0)
+                n.line = (n.line + 1) % count; // wrap: never a dead end
+            n.talked = true;
+            audio_.play(Sfx::MenuMove);
+        }
+        return; // every other key is inert while someone is talking
+    }
+
     // ── Debug panel (task 6): focus-trapped like every modal. Rows are
     //    ACTIONS: executing never leaves the panel (fire repeatedly — that
     //    is the whole point of a console). F1 closes (the key that opened

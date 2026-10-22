@@ -244,3 +244,67 @@ void Game::drawEntities(sf::RenderTarget& target, float psx, float psy) {
     // same scene RT the grade runs over (see drawAttackFx).
     drawAttackFx(target, ox, oy);
 }
+
+// ── NPCs ────────────────────────────────────────────────────────────────
+// No artwork yet, so a survivor is a two-shape figure (head + body) in a
+// cool slate/teal — deliberately unlike the loot (textures or bright ItemDef
+// colour squares) and unlike the zombies (warm sprite art). At 26 px the
+// silhouette is what has to read, and a head over a body does.
+//
+// The talk target is drawn with the SAME ring-plus-hint treatment the loot
+// highlight uses, so "walk up and press E" looks identical everywhere.
+void Game::drawNPCs(sf::RenderTarget& target) {
+    const float ox = WIN_W * 0.5f - camera_.cx;
+    const float oy = WIN_H * 0.5f - camera_.cy;
+
+    for (int i = 0; i < static_cast<int>(npcs_.size()); ++i) {
+        const NPC& n = npcs_[i];
+        const float sx = n.x + ox;
+        const float sy = n.y + oy;
+        if (sx + ITEM_BOX < 0.f || sx > static_cast<float>(WIN_W) ||
+            sy + ITEM_BOX < 0.f || sy > static_cast<float>(WIN_H))
+            continue; // culled
+
+        // Body: a short coat block, slightly narrower than the box.
+        wallRect_.setSize({ITEM_BOX * 0.62f, ITEM_BOX * 0.52f});
+        wallRect_.setFillColor(sf::Color(74, 96, 106));
+        wallRect_.setPosition({sx + ITEM_BOX * 0.19f, sy + ITEM_BOX * 0.44f});
+        target.draw(wallRect_);
+        // Head: a circle sitting on the shoulders.
+        sf::CircleShape head(ITEM_BOX * 0.19f);
+        head.setFillColor(sf::Color(148, 176, 184));
+        head.setPosition({sx + ITEM_BOX * 0.5f - ITEM_BOX * 0.19f,
+                          sy + ITEM_BOX * 0.10f});
+        target.draw(head);
+
+        if (i == talkNpcIdx_ && state_ == GameState::Game) {
+            sf::RectangleShape hl({ITEM_BOX + 6.f, ITEM_BOX + 6.f});
+            hl.setPosition({sx - 3.f, sy - 3.f});
+            hl.setFillColor(sf::Color(120, 210, 230, 70));
+            hl.setOutlineColor(sf::Color(120, 210, 230, 230));
+            hl.setOutlineThickness(2.f);
+            target.draw(hl);
+
+            if (uiFontOk_) {
+                const NPCDialogue& d = npcDialogue(n.id);
+                const char* nm = lang_ == Lang::ZH ? d.nameZh : d.nameEn;
+                CachedText nameCt = cachedText(uiFont_, std::string_view(nm), 14);
+                nameCt.text.setFillColor(sf::Color(190, 232, 240, 235));
+                placeText(nameCt,
+                          sx + ITEM_BOX * 0.5f - nameCt.bounds.size.x * 0.5f -
+                              nameCt.bounds.position.x,
+                          sy - 40.f);
+                target.draw(nameCt.text);
+
+                const char* hint = lang_ == Lang::ZH ? "按 E 交谈" : "E: talk";
+                CachedText ct = cachedText(uiFont_, std::string_view(hint), 14);
+                ct.text.setFillColor(sf::Color(120, 210, 230, 230));
+                placeText(ct,
+                          sx + ITEM_BOX * 0.5f - ct.bounds.size.x * 0.5f -
+                              ct.bounds.position.x,
+                          sy - 22.f);
+                target.draw(ct.text);
+            }
+        }
+    }
+}

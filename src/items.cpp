@@ -410,6 +410,17 @@ bool pickupOverlap(float px, float py, float halfW, float drawH,
     return l < ir && r > il && t < ib && b > it2;
 }
 
+// Same square, same tolerance, for an NPC (see items.hpp): the reach rule
+// must be identical to loot or the interaction hint would lie.
+bool pickupOverlap(float px, float py, float halfW, float drawH,
+                   const NPC& npc) {
+    const float l = px - halfW, t = py, r = px + halfW, b = py + drawH;
+    const float il = npc.x - ITEM_PICKUP_TOL, it2 = npc.y - ITEM_PICKUP_TOL;
+    const float ir = npc.x + ITEM_BOX + ITEM_PICKUP_TOL;
+    const float ib = npc.y + ITEM_BOX + ITEM_PICKUP_TOL;
+    return l < ir && r > il && t < ib && b > it2;
+}
+
 // ── Loot tables by district flavour (step B) ───────────────────────────
 // One table per LootFlavor (district.cpp defines WHICH each of the 25 rows
 // is); weights are per-100 rolls on the SAME single `roll` the room already
@@ -550,4 +561,121 @@ void generateGroundItems(std::vector<GroundItem>& out) {
     out.push_back({ItemType::CannedFood,C +  60.f, C - 150.f});
     out.push_back({ItemType::Water,     C -  60.f, C - 220.f});
     out.push_back({ItemType::Medkit,    C +  60.f, C - 220.f});
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// NPCs — static survivors placed in the world.
+// NPCs do not move, fight, or drop loot: they are world-building. Each has a
+// name and up to four lines; talking again advances the line and wraps at
+// the end, so a shelter keeps having something to say without a quest system.
+//
+// FIVE types, picked deterministically per safe room: a settler, a trader, a
+// medic, a guard and a librarian. Each one hands out the piece of the world
+// they would actually know (survival, trade, medicine, law, the past), which
+// is how the lore reaches the player without a cutscene.
+namespace {
+
+constexpr NPCDialogue kNPCDialogue[] = {
+    {"老定居者", "Old Settler",
+      {"天黑之后外面不安全，别熬夜赶路。",
+       "末日圣所？有人在广播里提过，没人回来证实。",
+       "我在这片待了三年，进污染区的人多半没出来。",
+       "水和食物永远别嫌多。"},
+      {"It isn't safe out there after dark. Don't travel at night.",
+       "Last Sanctuary? Somebody said it on the radio. Nobody came back "
+       "to confirm it.",
+       "Three years here. Most who walk into a hazard zone don't walk out.",
+       "You can never carry too much water or food."},
+      4},
+    {"流浪商人", "Wandering Trader",
+      {"有好东西就拿来换，我这儿什么都有点。",
+       "武器保命，药品更保命。绷带别随便扔。",
+       "污染区的货值钱，但拿命去换不划算。",
+       "布和木板多囤些，永远用得上。"},
+      {"Bring me something good to trade. I've got a bit of everything.",
+       "A weapon saves your life; medicine saves it twice. Don't throw "
+       "bandages away.",
+       "Hazard-zone loot is worth a fortune, and not worth your life.",
+       "Stockpile cloth and planks. You will always need them."},
+      4},
+    {"流浪医生", "Wandering Medic",
+      {"受伤了？草药能止血，但深伤还得靠医疗包。",
+       "酒精消毒、草药敷伤，两样都别缺。",
+       "夜里更容易受伤，别硬撑，回安全区。",
+       "饿着跑不动，跑不动就活不长。"},
+      {"Hurt? Herbs stop the bleeding, but a deep wound needs a medkit.",
+       "Alcohol to clean it, herbs to dress it. Keep both.",
+       "More people get hurt at night. Don't tough it out — get to a "
+       "safe zone.",
+       "Starving means you can't run. Can't run, don't last."},
+      4},
+    {"幸存者守卫", "Survivor Guard",
+      {"这里是安全区，别带着家伙闹事。",
+       "污染区那边有东西在动，别轻易进去。",
+       "我每天巡逻，不让感染者混进来。",
+       "需要帮忙？我大概帮不上什么大忙。"},
+      {"This is a safe zone. Don't start trouble with that thing in "
+       "your hand.",
+       "Something moves in the hazard zones. Don't wander in casually.",
+       "I walk the perimeter every day. No infected gets in.",
+       "Need help? I probably can't offer much."},
+      4},
+    {"旧图书馆员", "Former Librarian",
+      {"这里曾经有几十万本书，现在只剩纸浆。",
+       "末日圣所那边据说还有个完整的图书馆。",
+       "知识就是力量；现在，知识就是活着。",
+       "找到完好的书就带给我，我拿食物换。"},
+      {"This place held hundreds of thousands of books. Now it's pulp.",
+       "They say the Last Sanctuary still has a whole library.",
+       "Knowledge is power. These days it's survival.",
+       "Bring me an intact book and I'll trade you food for it."},
+      4},
+};
+
+constexpr int kNPCDialogueCount =
+    static_cast<int>(sizeof(kNPCDialogue) / sizeof(kNPCDialogue[0]));
+
+} // namespace
+
+int npcDialogueCount() {
+    return kNPCDialogueCount;
+}
+
+const NPCDialogue& npcDialogue(int id) {
+    if (id < 0)
+        id = 0;
+    if (id >= kNPCDialogueCount)
+        id = kNPCDialogueCount - 1;
+    return kNPCDialogue[id];
+}
+
+void generateNPCs(std::vector<NPC>& out) {
+    out.clear();
+    out.reserve(24);
+
+    // Safe districts only: havens are where people gather. Hazard zones are
+    // there to kill you, Normal ones are empty streets — an NPC standing in
+    // either would read as a bug, and the spawn room stays clear so the
+    // player's first screen is not blocked by a stranger.
+    for (int r = 0; r < ROOMS_N; ++r) {
+        for (int c = 0; c < ROOMS_N; ++c) {
+            if (r == 12 && c == 12)
+                continue;
+            if (district(r / 5, c / 5).tag != DistrictTag::Safe)
+                continue;
+
+            const std::uint32_t h =
+                hash32(static_cast<std::uint32_t>(r * 131 + c + 0x9D1E));
+            if ((h % 100u) >= 40u)
+                continue; // ~40% of safe rooms hold someone
+
+            out.push_back({static_cast<int>((h / 100u) % kNPCDialogueCount),
+                           static_cast<float>(c) * ROOM_PX + 100.f +
+                               static_cast<float>(h % 600u),
+                           static_cast<float>(r) * ROOM_PX + 100.f +
+                               static_cast<float>((h >> 16) % 600u),
+                           0,
+                           false});
+        }
+    }
 }

@@ -385,6 +385,17 @@ void Game::updatePickup() {
     }
 }
 
+// ── NPC talk target: first NPC under the player, recomputed EVERY frame ──
+void Game::updateNPCTalk() {
+    talkNpcIdx_ = -1;
+    for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
+        if (pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
+                          sprites_.drawHeight(), npcs_[i])) {
+            talkNpcIdx_ = i;
+            break;
+        }
+}
+
 // ── Task 4/5: torch fuel ───────────────────────────────────────────────────
 // One dur point per TORCH_BURN_TICK_SEC, gated by items.cpp's PURE
 // burnGate(darkness, held) — "night (strictly past the floor) AND the

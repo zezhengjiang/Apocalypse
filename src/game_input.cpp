@@ -244,6 +244,18 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             if (pickupIdx_ >= 0) {
                 // Standing on loot: the polled pickup in updateGame owns E
                 // this frame — don't also burn the held item.
+            } else if (talkNpcIdx_ >= 0) {
+                // Standing on a survivor: TALK. Priority is deliberate —
+                // loot is the fast verb, conversation is the deliberate one,
+                // and using an item by accident mid-sentence would burn a
+                // medkit for nothing. state_ = Pause freezes the run so the
+                // world cannot act while the box is up (same contract as the
+                // craft panel).
+                uiMode_ = UiModal::Dialogue;
+                state_  = GameState::Pause;
+                if (talkNpcIdx_ < static_cast<int>(npcs_.size()))
+                    npcs_[talkNpcIdx_].talked = true;
+                audio_.play(Sfx::Confirm);
             } else if (useSelected(inv_, survival_)) {
                 audio_.play(Sfx::Use); // consumable actually applied
                 const ItemDef& d = itemDef(inv_.slots[inv_.selected].type);

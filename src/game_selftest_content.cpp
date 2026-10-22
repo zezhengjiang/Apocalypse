@@ -355,6 +355,67 @@ int Game::contentSelfTest() {
         check(epiOk, "every epilogue band has distinct zh/en lines");
     }
 
+    // ── 4. NPCs: content + placement law ───────────────────────────────
+    // NPCs are pure data + deterministic placement, so both are pinned here:
+    // a missing translation, an empty line or an NPC standing in a hazard
+    // zone would otherwise only show up by walking the whole map.
+    {
+        const int types = npcDialogueCount();
+        check(types >= 4, "at least four survivor types exist");
+        bool contentOk = true, bilingual = true;
+        for (int i = 0; i < types; ++i) {
+            const NPCDialogue& d = npcDialogue(i);
+            if (!d.nameZh || !*d.nameZh || !d.nameEn || !*d.nameEn)
+                contentOk = false;
+            if (d.lineCount < 1 || d.lineCount > 4)
+                contentOk = false;
+            for (int k = 0; k < d.lineCount; ++k)
+                if (!d.linesZh[k] || !*d.linesZh[k] || !d.linesEn[k] ||
+                    !*d.linesEn[k])
+                    contentOk = false;
+            if (d.nameZh && d.nameEn && std::strcmp(d.nameZh, d.nameEn) == 0)
+                bilingual = false;
+            for (int k = 0; k < d.lineCount; ++k)
+                if (d.linesZh[k] && d.linesEn[k] &&
+                    std::strcmp(d.linesZh[k], d.linesEn[k]) == 0)
+                    bilingual = false; // a copied line is a missing translation
+        }
+        check(contentOk, "every survivor has a name and 1-4 filled lines");
+        check(bilingual, "no survivor ships a copied zh/en string");
+
+        // Placement law: twice identical (deterministic), only in Safe rooms,
+        // never in the spawn room, and at least a couple exist to find.
+        std::vector<NPC> a, b;
+        generateNPCs(a);
+        generateNPCs(b);
+        bool same = a.size() == b.size();
+        if (same)
+            for (std::size_t i = 0; i < a.size(); ++i)
+                if (a[i].id != b[i].id || a[i].x != b[i].x || a[i].y != b[i].y)
+                    same = false;
+        check(same, "NPC placement is deterministic (same world every run)");
+        check(!a.empty(), "at least one survivor exists in the world");
+
+        bool onlySafe = true, inBounds = true, spawnClear = true;
+        for (const NPC& n : a) {
+            if (n.id < 0 || n.id >= types)
+                onlySafe = false;
+            // Room coords from the world position (the same clamp the rest of
+            // the code uses), then the block lookup the generator read.
+            const int rr = std::clamp(static_cast<int>(n.y / ROOM_PX), 0, ROOMS_N - 1);
+            const int cc = std::clamp(static_cast<int>(n.x / ROOM_PX), 0, ROOMS_N - 1);
+            if (districtAtRoom(rr, cc).tag != DistrictTag::Safe)
+                onlySafe = false;
+            if (n.x < 0.f || n.y < 0.f || n.x >= WORLD_PX || n.y >= WORLD_PX)
+                inBounds = false;
+            if (rr == 12 && cc == 12)
+                spawnClear = false;
+        }
+        check(onlySafe, "survivors ONLY stand in Safe districts");
+        check(inBounds, "every survivor is inside the world bounds");
+        check(spawnClear, "the spawn room is clear (no stranger blocks frame 1)");
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "

@@ -194,6 +194,51 @@ int Game::debugSelfTest() {
               "Esc SKIPS the narration and starts the run (cursor reset)");
     }
 
+    // ── NPC dialogue wiring: E opens it, Enter advances (and wraps), Esc
+    //    closes back to the live run. Same freeze contract as the panels —
+    //    state flips to Pause so the world cannot act mid-sentence. ──
+    {
+        generateNPCs(npcs_);
+        check(!npcs_.empty(), "the world places at least one survivor");
+        if (!npcs_.empty()) {
+            groundItems_.clear(); // no loot competing for E at this spot
+            player_.x = npcs_[0].x;
+            player_.y = npcs_[0].y;
+            updateNPCTalk();
+            check(talkNpcIdx_ == 0,
+                  "standing on a survivor sets the talk target");
+
+            uiMode_ = UiModal::None;
+            state_  = GameState::Game;
+            onKeyPressed(K::E);
+            check(uiMode_ == UiModal::Dialogue && state_ == GameState::Pause,
+                  "E on a survivor opens the dialogue over the FROZEN run");
+
+            const int count = npcDialogue(npcs_[0].id).lineCount;
+            const int before = npcs_[0].line;
+            handleModalKey(K::Enter);
+            check(count > 0 &&
+                      npcs_[0].line == (before + 1) % count,
+                  "Enter advances the survivor's line");
+
+            // Wrap: land on the last line, then advance once more.
+            npcs_[0].line = count - 1;
+            handleModalKey(K::Enter);
+            check(npcs_[0].line == 0,
+                  "advancing past the last line WRAPS (never a dead end)");
+
+            // Other keys are inert while someone is talking.
+            const int held = npcs_[0].line;
+            handleModalKey(K::A);
+            check(uiMode_ == UiModal::Dialogue && npcs_[0].line == held,
+                  "other keys are inert during dialogue (focus trap)");
+
+            handleModalKey(K::Escape);
+            check(uiMode_ == UiModal::None && state_ == GameState::Game,
+                  "Esc closes the dialogue back to the live run");
+        }
+    }
+
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
                     "session-only flag, materials x4)\n");

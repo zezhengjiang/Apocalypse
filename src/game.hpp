@@ -102,6 +102,7 @@ private:
     void updateSurvivalStep(float dt, const sf::Vector2f& before, bool sprint);
     bool updateEnemiesStep(float dt, bool roomChanged, int rr, int rc); // false ⇒ death frame
     void updatePickup();                // recompute target + hold-E grab
+    void updateNPCTalk();               // recompute talk target every frame
     void updateHudTimers(float dt);     // toast + autosave badge
     void updateCamera(float dt);        // camera lerp + animation + footstep
 
@@ -212,6 +213,7 @@ private:
     // where the identical draw calls land.
     void drawWorld(sf::RenderTarget& target);
     void drawGroundItems(sf::RenderTarget& target); // world-space loot squares (+ pickup highlight)
+    void drawNPCs(sf::RenderTarget& target);        // static survivors (+ talk highlight)
     // Zombies + the player, feet-Y sorted so the "lower" body draws on top.
     void drawEntities(sf::RenderTarget& target, float psx, float psy);
 
@@ -318,6 +320,10 @@ private:
     // ── Items: world loot + 9-slot hotbar ──
     std::vector<GroundItem> groundItems_;
     Inventory               inv_;
+
+    // ── NPCs: static world NPCs with dialogue ──
+    std::vector<NPC> npcs_;
+    int talkNpcIdx_ = -1; // which NPC the player is talking to (-1 = none)
 
     // ── Enemies: world spawns + melee state ──
     std::vector<Enemy> enemies_;

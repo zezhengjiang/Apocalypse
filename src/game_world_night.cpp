@@ -247,6 +247,7 @@ void Game::renderGameAndPause(float dt) {
     drawWorld(*target);
     const auto s1 = tick();
     drawGroundItems(*target); // world loot under the player sprite
+    drawNPCs(*target);        // survivors stand on the ground like loot
     const auto s1b = tick();
 
     const float psx = (player_.x - camera_.cx) + WIN_W * 0.5f;
@@ -426,6 +427,12 @@ void Game::renderGameAndPause(float dt) {
                        recipeVisibleCount(inv_));
         if (toastTimer_ > 0.f) // crafted / full / missing says so ON the panel
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
+    } else if (uiMode_ == UiModal::Dialogue) {
+        if (talkNpcIdx_ >= 0 && talkNpcIdx_ < static_cast<int>(npcs_.size())) {
+            const NPC& n = npcs_[talkNpcIdx_];
+            drawDialogue(window_, uiFont_, uiFontOk_, lang_, npcDialogue(n.id),
+                         n.line);
+        }
     } else if (uiMode_ == UiModal::Debug) {
         drawDebugPanel(window_, uiFont_, uiFontOk_, lang_, debugSel_,
                        modalHover());
