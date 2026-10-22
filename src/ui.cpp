@@ -497,9 +497,13 @@ void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
     textMid(window, font, counter, 13, sf::Color(130, 140, 155),
             WIN_W - 84.f, boxY + 16.f);
 
+    // The last page PROMISES what Enter now actually does (it closes): the
+    // earlier version promised "end" and then wrapped back to line 1, which
+    // is how a survivor ended up repeating themselves forever.
     const bool last = (idx + 1) >= d.lineCount;
     textMid(window, font,
-            zh ? (last ? "回车 结束对话   Esc 关闭" : "回车 继续   Esc 关闭")
-               : (last ? "Enter: end   Esc: close" : "Enter: next   Esc: close"),
-            14, sf::Color(150, 160, 175), WIN_W * 0.5f, boxY + boxH - 30.f);
+            zh ? (last ? "按下 Enter 键结束" : "回车 继续   Esc 关闭")
+               : (last ? "Press Enter to end" : "Enter: next   Esc: close"),
+            15, last ? sf::Color(240, 210, 120) : sf::Color(150, 160, 175),
+            WIN_W * 0.5f, boxY + boxH - 30.f);
 }

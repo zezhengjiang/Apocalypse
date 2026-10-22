@@ -293,26 +293,33 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return; // every other key is inert while the narration is up
     }
 
-    // ── NPC dialogue: focus-trapped. Enter/Space advances the line and
-    //    WRAPS at the end (the survivor always has something to say again),
-    //    Esc closes and returns to the frozen run. `talked` is the only state
-    //    that changes, and only so a future hook can tell first-time contact
-    //    from a repeat visit.
+    // ── NPC dialogue: focus-trapped. Lines advance LINEARLY and the LAST one
+    //    ENDS the conversation — Enter on it closes, exactly as the hint says.
+    //    (The first version wrapped with `% count`, so a survivor repeated
+    //    themselves forever while the footer promised "Enter: end" — the
+    //    behaviour contradicted its own prompt.) Esc closes at any time.
+    //    Both exits go through closeDialogue(), which resets the cursor so the
+    //    next conversation starts from the first line.
     if (uiMode_ == UiModal::Dialogue) {
         if (key == K::Escape) {
-            uiMode_ = UiModal::None;
-            state_  = GameState::Game;
-            audio_.play(Sfx::MenuMove);
+            closeDialogue();
             return;
         }
-        if ((key == K::Enter || key == K::Space) && talkNpcIdx_ >= 0 &&
-            talkNpcIdx_ < static_cast<int>(npcs_.size())) {
+        if (key == K::Enter || key == K::Space) {
+            if (talkNpcIdx_ < 0 ||
+                talkNpcIdx_ >= static_cast<int>(npcs_.size())) {
+                closeDialogue(); // stale target: never a dead end
+                return;
+            }
             NPC& n = npcs_[talkNpcIdx_];
             const int count = npcDialogue(n.id).lineCount;
-            if (count > 0)
-                n.line = (n.line + 1) % count; // wrap: never a dead end
-            n.talked = true;
-            audio_.play(Sfx::MenuMove);
+            if (count <= 0 || n.line >= count - 1) {
+                closeDialogue(); // last line: the survivor is done
+            } else {
+                ++n.line;
+                n.talked = true;
+                audio_.play(Sfx::MenuMove);
+            }
         }
         return; // every other key is inert while someone is talking
     }

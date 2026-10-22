@@ -221,13 +221,19 @@ int Game::debugSelfTest() {
                       npcs_[0].line == (before + 1) % count,
                   "Enter advances the survivor's line");
 
-            // Wrap: land on the last line, then advance once more.
+            // The LAST line ENDS the conversation (it does not wrap — a
+            // survivor who repeats themselves forever reads as broken, and
+            // it contradicted the footer's own "Enter: end").
             npcs_[0].line = count - 1;
             handleModalKey(K::Enter);
+            check(uiMode_ == UiModal::None && state_ == GameState::Game,
+                  "Enter on the LAST line ENDS the dialogue");
             check(npcs_[0].line == 0,
-                  "advancing past the last line WRAPS (never a dead end)");
+                  "…and the cursor resets so the next chat starts at line 1");
 
-            // Other keys are inert while someone is talking.
+            // Other keys are inert while someone is talking: re-open and try.
+            uiMode_ = UiModal::Dialogue;
+            state_  = GameState::Pause;
             const int held = npcs_[0].line;
             handleModalKey(K::A);
             check(uiMode_ == UiModal::Dialogue && npcs_[0].line == held,

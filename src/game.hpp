@@ -176,6 +176,7 @@ private:
     void closeDebugModal();
     void debugAction(int row); // row ∈ DEBUG_UI_COUNT, same order as draw
     void closeStory(bool startRunNow); // Story modal exit (always starts the run)
+    void closeDialogue();              // Dialogue exit (resets the NPC cursor)
     void handleModalKey(sf::Keyboard::Key key);
     void onModalClick(sf::Mouse::Button button, sf::Vector2i pos);
     void activateConfirm(); // 确认 → title (no save, by design)

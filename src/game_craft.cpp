@@ -36,6 +36,19 @@ void Game::openCraftModal() {
 // `startRun` is the only exit, whether the player read all pages or skipped
 // with Esc — so the story can never leave the game in a half-entered state
 // (menu with the narration gone but no run started).
+// ── NPC dialogue exit ──────────────────────────────────────────────────
+// Both exits (Esc, and Enter on the last line) land here. Resetting the
+// cursor is part of the contract: lines advance LINEARLY and the last one
+// ENDS the conversation, so leaving `line` on the last page would make every
+// later chat open on "press Enter to end" and say nothing.
+void Game::closeDialogue() {
+    if (talkNpcIdx_ >= 0 && talkNpcIdx_ < static_cast<int>(npcs_.size()))
+        npcs_[talkNpcIdx_].line = 0;
+    uiMode_ = UiModal::None;
+    state_  = GameState::Game;
+    audio_.play(Sfx::MenuMove);
+}
+
 void Game::closeStory(bool startRunNow) {
     storyPage_ = 0;              // next time starts at page 1
     uiMode_    = UiModal::None;
