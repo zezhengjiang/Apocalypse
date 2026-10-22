@@ -679,3 +679,65 @@ void generateNPCs(std::vector<NPC>& out) {
         }
     }
 }
+
+// ═════════════════════════════════════════════════════════════════════════
+// Chests — the world's loot, in containers.
+// Same rolls, same tables, same determinism as the old floor spawns: what
+// changed is only the DELIVERY. A room that used to scatter N items now
+// holds one chest with those N items inside, so the economy is untouched
+// and the floor stops reading as debris.
+
+void generateChests(std::vector<Chest>& out) {
+    out.clear();
+    out.reserve(64);
+
+    for (int r = 0; r < ROOMS_N; ++r) {
+        for (int c = 0; c < ROOMS_N; ++c) {
+            if (r == 12 && c == 12)
+                continue; // spawn room gets its own chest below
+
+            const std::uint32_t h =
+                hash32(static_cast<std::uint32_t>(r * 131 + c + 0x5EED));
+            const District& dist = district(r / 5, c / 5);
+            const DistrictTag tag = dist.tag;
+            const LootFlavor flavor = dist.flavor;
+
+            int n = static_cast<int>((h >> 3) % 3u); // 0..2 items/room
+            if (tag == DistrictTag::Hazard)
+                ++n;
+            if (tag == DistrictTag::Safe && n == 0)
+                n = 1;
+            if (n <= 0)
+                continue; // nothing in this room: no empty chest clutter
+
+            Chest chest;
+            chest.x = static_cast<float>(c) * ROOM_PX + 100.f +
+                      static_cast<float>(h % 600u);
+            chest.y = static_cast<float>(r) * ROOM_PX + 100.f +
+                      static_cast<float>((h >> 16) % 600u);
+            for (int i = 0; i < n; ++i) {
+                const std::uint32_t h1 =
+                    hash32(h + static_cast<std::uint32_t>(i) * 7919u);
+                const int roll = static_cast<int>((h1 >> 8) % 100u);
+                ItemType t = lootTypeFor(flavor, roll);
+                if (tag == DistrictTag::Safe && t == ItemType::Medkit)
+                    t = ItemType::Water; // havens stock sustenance, not kits
+                chest.items.push_back(t);
+            }
+            out.push_back(std::move(chest));
+        }
+    }
+
+    // Spawn room: ONE chest holding the old starter kit, right where the kit
+    // used to lie (just above the player), so the first thing a new run does
+    // is open something — the container teaches itself.
+    {
+        constexpr float C = 12.5f * ROOM_PX;
+        Chest kit;
+        kit.x = C - 60.f;
+        kit.y = C - 150.f;
+        kit.items = {ItemType::Bread, ItemType::Bread, ItemType::Bread,
+                     ItemType::CannedFood, ItemType::Water, ItemType::Medkit};
+        out.push_back(std::move(kit));
+    }
+}

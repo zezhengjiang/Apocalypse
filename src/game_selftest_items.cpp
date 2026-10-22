@@ -28,62 +28,55 @@ int Game::itemsSelfTest() {
     };
 
     // ── 1. Determinism: two back-to-back generations are field-identical ──
-    // (rule 1: the roll depends only on room coords; the flavour switch
-    // reads only district metadata — neither touches a clock or rand()).
-    std::vector<GroundItem> a, b;
-    generateGroundItems(a);
-    generateGroundItems(b);
+    // World loot now lives in CHESTS (the floor starts empty), so the law is
+    // asserted on the containers: same rooms, same chests, same contents.
+    std::vector<Chest> a, b;
+    generateChests(a);
+    generateChests(b);
     bool same = a.size() == b.size() && !a.empty();
     for (std::size_t i = 0; same && i < a.size(); ++i)
-        same = a[i].type == b[i].type && a[i].x == b[i].x && a[i].y == b[i].y;
-    check(same, "two generations identical (type + exact x,y per entry)");
+        same = a[i].x == b[i].x && a[i].y == b[i].y &&
+               a[i].items == b[i].items;
+    check(same, "two chest generations identical (positions + contents)");
 
     // ── 2/3. Flavour placement + the legacy Safe rule, world-wide ──
-    // The Safe "never a medkit" rule governs the ROLLED table only — the
-    // hand-placed spawn kit (last 6 entries, step 4 below) has shipped a
-    // Medkit in the Safe spawn room since day one and must keep doing so.
-    // So: scan the rolled prefix (everything before the kit).
-    const std::size_t rolled = a.size() >= 6 ? a.size() - 6 : a.size();
+    // The Safe "never a medkit" rule governs the ROLLED containers only —
+    // the spawn chest (last entry, step 4) has always held a Medkit and must
+    // keep doing so. So: scan every chest except the last one.
+    const std::size_t rolled = a.size() >= 1 ? a.size() - 1 : a.size();
     bool sawMaterial = false, materialInGeneral = false, safeMedkit = false;
     int mats = 0;
     for (std::size_t gi = 0; gi < rolled; ++gi) {
-        const GroundItem& g = a[gi];
-        const int ti = static_cast<int>(g.type);
-        const int rr = std::clamp(static_cast<int>(g.y / ROOM_PX), 0, ROOMS_N - 1);
-        const int cc = std::clamp(static_cast<int>(g.x / ROOM_PX), 0, ROOMS_N - 1);
+        const Chest& ch = a[gi];
+        const int rr = std::clamp(static_cast<int>(ch.y / ROOM_PX), 0, ROOMS_N - 1);
+        const int cc = std::clamp(static_cast<int>(ch.x / ROOM_PX), 0, ROOMS_N - 1);
         const District& d = districtAtRoom(rr, cc);
-        if (ti >= static_cast<int>(ItemType::Cloth)) {
-            sawMaterial = true;
-            ++mats;
-            if (d.flavor == LootFlavor::General)
-                materialInGeneral = true; // General must stay legacy-only
+        for (ItemType t : ch.items) {
+            if (static_cast<int>(t) >= static_cast<int>(ItemType::Cloth)) {
+                sawMaterial = true;
+                ++mats;
+                if (d.flavor == LootFlavor::General)
+                    materialInGeneral = true; // General stays legacy-only
+            }
+            if (d.tag == DistrictTag::Safe && t == ItemType::Medkit)
+                safeMedkit = true; // the Safe override rides ON TOP of flavour
         }
-        if (d.tag == DistrictTag::Safe && g.type == ItemType::Medkit)
-            safeMedkit = true; // the Safe override rides ON TOP of flavour
     }
-    check(sawMaterial, "materials spawn somewhere (flavour tables wired in)");
-    std::printf("[items]     … %d material drop(s) over the whole world\n", mats);
+    check(sawMaterial, "materials appear in chests (flavour tables wired in)");
+    std::printf("[items]     … %d material(s) across %zu chests\n", mats, a.size());
     check(!materialInGeneral,
           "General-flavoured rooms contain ONLY the legacy types 0..3");
-    check(!safeMedkit, "Safe rooms never drop a medkit (legacy rule kept)");
+    check(!safeMedkit, "Safe rooms never hold a medkit (legacy rule kept)");
 
-    // ── 4. The spawn kit is byte-stable (6 documented entries) ──
+    // ── 4. The spawn chest holds the byte-stable starter kit ──
     {
-        constexpr float C = 12.5f * ROOM_PX;
-        const struct { ItemType t; float x, y; } kit[6] = {
-            {ItemType::Bread, C - 120.f, C - 150.f},
-            {ItemType::Bread, C -  60.f, C - 150.f},
-            {ItemType::Bread, C -   0.f, C - 150.f},
-            {ItemType::CannedFood, C + 60.f, C - 150.f},
-            {ItemType::Water, C -  60.f, C - 220.f},
-            {ItemType::Medkit, C + 60.f, C - 220.f},
-        };
-        bool ok = a.size() >= 6;
-        for (int i = 0; i < 6 && ok; ++i) {
-            const GroundItem& g = a[a.size() - 6 + i];
-            ok = g.type == kit[i].t && g.x == kit[i].x && g.y == kit[i].y;
-        }
-        check(ok, "spawn-room starter kit unchanged (types + exact coords)");
+        const Chest& kit = a.back();
+        const std::vector<ItemType> want = {
+            ItemType::Bread, ItemType::Bread, ItemType::Bread,
+            ItemType::CannedFood, ItemType::Water, ItemType::Medkit};
+        check(kit.items == want,
+              "spawn-room starter kit unchanged (types, in order)");
+        check(!kit.empty(), "the spawn chest actually has something in it");
     }
 
     // ── 5. The E gate: material refused with NOTHING spent ──
@@ -131,10 +124,19 @@ int Game::itemsSelfTest() {
     // (the value gate itself — v3 files refusing type ≥4 — lives in
     // slotsSelfTest's upgrade battery; here the WRITE/READ of v4 files.)
     const int clothCount = idx >= 0 ? inv_.slots[idx].count : 0;
+    // CHESTS are part of the payload now (v10): remember one chest's
+    // contents, empty it, and prove the file — not the generator — restores
+    // it. That is the difference between "chests persist" and "chests are
+    // regenerated and your loot came back".
+    const std::size_t chestN = chests_.size();
+    std::vector<ItemType> firstChestItems;
+    if (!chests_.empty())
+        firstChestItems = chests_.front().items;
     if (!writeNewSlot())
         check(false, "v4 slot written");
     inv_ = Inventory{};      // scramble: only the file can restore this
     groundItems_.clear();
+    chests_.clear();
     const bool loaded = loadRun();
     check(loaded, "v4 slot loads");
     int clothBack = 0;
@@ -146,8 +148,39 @@ int Game::itemsSelfTest() {
               "material slot (type + count) round-trips");
         check(groundItems_.size() == groundN,
               "material-bearing ground list round-trips (size)");
+        check(chests_.size() == chestN,
+              "v10: every chest round-trips (count)");
+        check(!chests_.empty() && chests_.front().items == firstChestItems,
+              "v10: a chest's CONTENTS round-trip (not regenerated)");
     }
     clearAllSaves();
+
+    // ── 6b. The bag: 36 slots, hotbar first, and it all round-trips ──
+    // The hotbar is 9 and the backpack 27; add() walks them in order, so an
+    // item added to a full hotbar must land in slot 9 (the first backpack
+    // slot) — that is the whole feature in one assertion.
+    {
+        inv_ = Inventory{};
+        for (int i = 0; i < HOTBAR_SLOTS; ++i)
+            inv_.slots[static_cast<std::size_t>(i)] = {ItemType::Bread, 1, 0};
+        inv_.selected = 0;
+        check(inv_.add(ItemType::Cloth), "a full hotbar accepts into the backpack");
+        check(inv_.slots[HOTBAR_SLOTS].count == 1 &&
+                  inv_.slots[HOTBAR_SLOTS].type == ItemType::Cloth,
+              "…and it lands in slot 9, the first backpack slot");
+        check(INV_SLOTS == 36 && BACKPACK_SLOTS == 27,
+              "the bag is 9 hotbar + 27 backpack (36 total)");
+
+        // Round-trip: the backpack slot survives a save/load (v11).
+        if (!writeNewSlot())
+            check(false, "v11 slot written");
+        inv_ = Inventory{};
+        const bool ok = loadRun();
+        check(ok && inv_.slots[HOTBAR_SLOTS].type == ItemType::Cloth &&
+                  inv_.slots[HOTBAR_SLOTS].count == 1,
+              "v11: a backpack item round-trips through the slot file");
+        clearAllSaves();
+    }
 
     // ── 7. Step C — weapons ──────────────────────────────────────────────
     {
@@ -357,27 +390,29 @@ int Game::itemsSelfTest() {
         //     die at the output-fit scan, exactly what this block promises.
         {
             inv_ = Inventory{};
-            const ItemType fill[9] = {ItemType::Bread, ItemType::CannedFood,
-                    ItemType::Water, ItemType::Medkit, ItemType::Cloth,
-                    ItemType::Plank, ItemType::MetalParts, ItemType::Alcohol,
-                    ItemType::Torch};
-            for (ItemType t : fill) inv_.add(t); // one per slot, all full
-            for (int i = 0; i < 2; ++i)
-                inv_.add(ItemType::Cloth); // merge into the Cloth slot → 3 ≥ 2
+            // Fill EVERY slot (hotbar + backpack) by hand: add() MERGES same
+            // types, so 36 add() calls would only ever occupy one slot per
+            // type — the bag would look full to add() and empty to this
+            // check. Writing the slots directly is the honest way to build
+            // the state the assertion is about.
+            inv_.slots[0] = {ItemType::Cloth, 2, 0};   // recipe inputs present
+            inv_.slots[1] = {ItemType::Alcohol, 1, 0};
+            for (int i = 2; i < INV_SLOTS; ++i)
+                inv_.slots[static_cast<std::size_t>(i)] = {ItemType::Bread, 1, 0};
             int freeSlots = 0;
             for (const ItemStack& st : inv_.slots)
                 if (st.count == 0) ++freeSlots;
-            check(freeSlots == 0, "hotbar filled to 0 free slots");
+            check(freeSlots == 0, "bag filled to 0 free slots (all 36)");
             const Recipe& band = recipeAt(0);
             check(canCraftRecipe(inv_, band),
-                  "materials SUFFICIENT while the hotbar is full (precondition)");
+                  "materials SUFFICIENT while the bag is full (precondition)");
             const int c0 = have(inv_, ItemType::Cloth);
             const int a0 = have(inv_, ItemType::Alcohol);
             const bool made = craftRecipe(inv_, band);
             check(!made && have(inv_, ItemType::Cloth) == c0 &&
                       have(inv_, ItemType::Alcohol) == a0 &&
                       have(inv_, ItemType::Bandage) == 0,
-                  "full hotbar: fit-check refuses, inputs untouched (no half-craft)");
+                  "full bag: fit-check refuses, inputs untouched (no half-craft)");
         }
 
         // (d) the single-input (count 0 sentinel) recipe and the WEAPON

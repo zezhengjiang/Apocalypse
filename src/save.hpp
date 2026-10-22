@@ -50,6 +50,13 @@
 //        materials/consumables, and the Spear is just another weapon with
 //        durability, so the v7 `dur` rules already cover it. The v8 gate is
 //        FROZEN on ItemType::Poultice for the same reason as before.
+//   v10 — chests: a new `chests <n>` block plus one `chest <x> <y> <n> <type…>`
+//        line per container, written after the ground list. v≤9 files have no
+//        such block; the apply bridge rebuilds the containers from the
+//        deterministic generator, so an old save still gets a lootable world.
+//   v11 — the bag grows: 9 hotbar + 27 backpack slots, so `slot` lines go from
+//        9 to 36. v≤10 files have 9 and the reader stops there; `selected`
+//        still indexes the HOTBAR only (a weapon must be moved down to be used).
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -89,6 +96,12 @@
 // recomputes it from the keys every frame). Everything else maps 1:1 onto
 // its runtime type: Survival, Inventory, GroundItem and Enemy contain
 // exactly the fields the format persists — nothing more.
+// Format version written by this build. Readers accept every version from
+// 1 up to this one (per-version upgrade path, see the format history above);
+// any other version fails gracefully. Declared BEFORE SaveState so the struct
+// can default its `version` field to it.
+inline constexpr int SAVE_VERSION = 11;
+
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──
     float playerX = 0.f;
@@ -118,7 +131,15 @@ struct SaveState {
 
     // FULL vectors, never a diff against the generated world: world-gen has
     // already changed once today and saves must never couple to it.
+    // Format version this state was READ from (SAVE_VERSION for a fresh
+    // write). The apply bridge uses it to tell "v≤9 predates chests" apart
+    // from "a v10 file whose chests are all empty", which an empty vector
+    // alone cannot express.
+    int version = SAVE_VERSION;
+
     std::vector<GroundItem> groundItems;
+    // v10: the world's containers (position + what is still inside).
+    std::vector<Chest> chests;
     std::vector<Enemy>      enemies;
 
     Lang lang = Lang::ZH;
@@ -138,10 +159,6 @@ struct SaveState {
     bool  nightWarned = false;
 };
 
-// Format version written by this build. Readers accept every version from
-// 1 up to this one (per-version upgrade path, see the format history
-// above); any other version fails gracefully.
-inline constexpr int SAVE_VERSION = 9;
 
 // Rolling store bound: every successful write prunes the oldest slot pair
 // until at most this many remain. Pure rolling — no slot class is exempt.

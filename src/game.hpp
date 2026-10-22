@@ -103,6 +103,7 @@ private:
     bool updateEnemiesStep(float dt, bool roomChanged, int rr, int rc); // false ⇒ death frame
     void updatePickup();                // recompute target + hold-E grab
     void updateNPCTalk();               // recompute talk target every frame
+    void updateChestTarget();           // recompute chest under the player
     void updateHudTimers(float dt);     // toast + autosave badge
     void updateCamera(float dt);        // camera lerp + animation + footstep
 
@@ -215,6 +216,7 @@ private:
     void drawWorld(sf::RenderTarget& target);
     void drawGroundItems(sf::RenderTarget& target); // world-space loot squares (+ pickup highlight)
     void drawNPCs(sf::RenderTarget& target);        // static survivors (+ talk highlight)
+    void drawChests(sf::RenderTarget& target);      // world containers (+ open highlight)
     // Zombies + the player, feet-Y sorted so the "lower" body draws on top.
     void drawEntities(sf::RenderTarget& target, float psx, float psy);
 
@@ -325,6 +327,13 @@ private:
     // ── NPCs: static world NPCs with dialogue ──
     std::vector<NPC> npcs_;
     int talkNpcIdx_ = -1; // which NPC the player is talking to (-1 = none)
+
+    // Bag cursor (UiModal::Inventory): walks all 36 slots.
+    int invCursor_ = 0;
+
+    // ── Chests: the world's loot, in containers ──
+    std::vector<Chest> chests_;
+    int chestIdx_ = -1; // chest under the player (-1 = none)
 
     // ── Enemies: world spawns + melee state ──
     std::vector<Enemy> enemies_;

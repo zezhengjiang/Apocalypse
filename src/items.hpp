@@ -70,7 +70,14 @@ struct ItemDef {
 // Reading it through this function keeps every call site unchanged.
 const ItemDef& itemDef(ItemType t);
 
-constexpr int    HOTBAR_SLOTS = 9;
+constexpr int    HOTBAR_SLOTS = 9;   // the bottom row: the only slots you can USE from
+// Backpack: 27 more slots (3 rows of 9), Minecraft-style. They hold Items
+// but are NOT usable in place — a weapon or a medkit must be moved into the
+// hotbar first, which is what makes the hotbar a decision instead of a
+// formality. `selected` (and therefore useSelected / the swing) only ever
+// points INTO the hotbar.
+constexpr int    BACKPACK_SLOTS = 27;
+constexpr int    INV_SLOTS      = HOTBAR_SLOTS + BACKPACK_SLOTS; // 36
 constexpr int    STACK_MAX    = 64; // MC stack size
 constexpr float  ITEM_BOX     = 26.f; // drawn size in world px (square)
 constexpr float  ITEM_PICKUP_TOL = 6.f; // pickup slightly reaches out
@@ -87,7 +94,10 @@ struct ItemStack {
 };
 
 struct Inventory {
-    std::array<ItemStack, HOTBAR_SLOTS> slots{};
+    // 0..8 = hotbar, 9..35 = backpack. One flat array on purpose: every
+    // existing scanner (crafting, save round-trip, pickup) already walks
+    // `slots`, so growing the bag needed no second container to keep in sync.
+    std::array<ItemStack, INV_SLOTS> slots{};
     int selected = 0; // hotbar cursor, 0..8
 
     // Stack into an existing partial pile of the same type, else the first
@@ -145,6 +155,28 @@ const NPCDialogue& npcDialogue(int id); // dialogue for NPC type `id`
 // Safe districts (Shelter etc.) always get at least one NPC; Hazard
 // districts never do. Spawn room (12,12) never gets an NPC.
 void generateNPCs(std::vector<NPC>& out);
+
+// ── Chests ──────────────────────────────────────────────────────────────
+// World loot lives in CHESTS, not on the floor: a scattered bread loaf
+// reads as debris, a chest reads as "someone put this here". The container
+// also gives the loot a reason to exist (you open it deliberately) and the
+// take-all button a home.
+//
+// A chest is a position plus a list of items. Emptying it is the only
+// mutation; an empty chest stays in the world (drawn open) so the player can
+// see they have already been through the room.
+struct Chest {
+    float x = 0.f;   // world px, top-left of the drawn box
+    float y = 0.f;
+    std::vector<ItemType> items; // what is still inside
+
+    bool empty() const { return items.empty(); }
+};
+
+// Deterministic chest placement + contents: same rooms, same chests, same
+// loot — the flavour tables that used to scatter floor items now fill these.
+// The spawn room gets ONE chest holding the old starter kit.
+void generateChests(std::vector<Chest>& out);
 
 // Consume one from the selected stack and apply its effect. MC rule: an
 // item whose meter is already FULL cannot be used (nothing changes, no

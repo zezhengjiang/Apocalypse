@@ -308,3 +308,61 @@ void Game::drawNPCs(sf::RenderTarget& target) {
         }
     }
 }
+
+// ── Chests ──────────────────────────────────────────────────────────────
+// A chest is a box with a lid seam and a gold latch — three rectangles, no
+// artwork needed, and it reads as "container" at 26 px. An EMPTIED chest is
+// drawn darker with the lid open (a raised flap), so a cleared room is
+// visibly cleared instead of hiding a second visit behind an identical
+// sprite.
+void Game::drawChests(sf::RenderTarget& target) {
+    const float ox = WIN_W * 0.5f - camera_.cx;
+    const float oy = WIN_H * 0.5f - camera_.cy;
+
+    for (int i = 0; i < static_cast<int>(chests_.size()); ++i) {
+        const Chest& c = chests_[i];
+        const float sx = c.x + ox;
+        const float sy = c.y + oy;
+        if (sx + ITEM_BOX < 0.f || sx > static_cast<float>(WIN_W) ||
+            sy + ITEM_BOX < 0.f || sy > static_cast<float>(WIN_H))
+            continue; // culled
+
+        const bool spent = c.empty();
+        // Body.
+        wallRect_.setSize({ITEM_BOX, ITEM_BOX * 0.62f});
+        wallRect_.setFillColor(spent ? sf::Color(74, 58, 44) : sf::Color(120, 86, 52));
+        wallRect_.setPosition({sx, sy + ITEM_BOX * 0.38f});
+        target.draw(wallRect_);
+        // Lid: flat when full, tilted-up (a shorter band lifted) when empty.
+        wallRect_.setSize({ITEM_BOX, ITEM_BOX * (spent ? 0.20f : 0.30f)});
+        wallRect_.setFillColor(spent ? sf::Color(92, 70, 52) : sf::Color(146, 106, 66));
+        wallRect_.setPosition({sx, sy + ITEM_BOX * (spent ? 0.10f : 0.08f)});
+        target.draw(wallRect_);
+        // Latch.
+        wallRect_.setSize({ITEM_BOX * 0.16f, ITEM_BOX * 0.18f});
+        wallRect_.setFillColor(spent ? sf::Color(120, 104, 80) : sf::Color(226, 190, 96));
+        wallRect_.setPosition({sx + ITEM_BOX * 0.42f, sy + ITEM_BOX * 0.34f});
+        target.draw(wallRect_);
+
+        if (i == chestIdx_ && state_ == GameState::Game) {
+            sf::RectangleShape hl({ITEM_BOX + 6.f, ITEM_BOX + 6.f});
+            hl.setPosition({sx - 3.f, sy - 3.f});
+            hl.setFillColor(sf::Color(226, 190, 96, 60));
+            hl.setOutlineColor(sf::Color(240, 210, 120, 230));
+            hl.setOutlineThickness(2.f);
+            target.draw(hl);
+
+            if (uiFontOk_) {
+                const char* hint = c.empty()
+                    ? (lang_ == Lang::ZH ? "空箱子" : "Empty")
+                    : (lang_ == Lang::ZH ? "按 E 打开" : "E: open");
+                CachedText ct = cachedText(uiFont_, std::string_view(hint), 14);
+                ct.text.setFillColor(sf::Color(240, 210, 120, 230));
+                placeText(ct, sx + ITEM_BOX * 0.5f - ct.bounds.size.x * 0.5f -
+                                  ct.bounds.position.x,
+                          sy - 22.f);
+                target.draw(ct.text);
+            }
+        }
+    }
+}

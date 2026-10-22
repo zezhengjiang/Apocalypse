@@ -74,6 +74,7 @@ SaveState Game::makeSaveState() const {
     s.toast = toast_;
 
     s.groundItems = groundItems_; // full vector — never a world-gen diff
+    s.chests = chests_;           // containers: position + remaining items
     s.enemies = enemies_;         // full vector, every zombie field
     s.lang = lang_;
     s.days = days_;               // day/night clock (save format v2)
@@ -198,6 +199,13 @@ void Game::applySaveState(SaveState&& s) {
     hudAlpha_ = s.hudAlpha;
     toast_ = std::move(s.toast);
     groundItems_ = std::move(s.groundItems);
+    // v10 carries chests; a v≤9 file predates them, so regenerate the
+    // deterministic container layout instead of leaving the world empty of
+    // loot (the same generator startRun uses, so the map matches).
+    if (s.version >= 10)
+        chests_ = std::move(s.chests);
+    else
+        generateChests(chests_); // v≤9 predates containers: rebuild the map
     enemies_ = std::move(s.enemies);
     lang_ = s.lang;
     days_ = s.days;           // v1 saves keep SaveState's defaults (1 / 0 /

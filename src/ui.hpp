@@ -55,7 +55,11 @@ enum PauseMenuEntry {
 // Dialogue: talking to an NPC. A modal over the frozen run (state flips to
 // Pause like the craft panel), so movement/combat stop while the survivor
 // speaks and every key routes through handleModalKey.
-enum class UiModal { None, Browser, Confirm, Craft, Debug, Story, Dialogue };
+// Chest: the container panel. A modal over the frozen run (state_ = Pause),
+// listing what is still inside; Enter takes everything that fits.
+// Inventory: the 36-slot bag view (hotbar + backpack), toggled with 0.
+enum class UiModal { None, Browser, Confirm, Craft, Debug, Story, Dialogue,
+                     Chest, Inventory };
 
 // One browser row: a SaveMeta localized ONCE when the browser opens, so
 // drawing a frame costs no parsing, no formatting and no string building
@@ -328,6 +332,26 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
 // ── Death overlay (GameState::Dead; drawn last, no clear) ────────────
 void drawDeathOverlay(sf::RenderWindow& window, const sf::Font& font,
                        bool fontOk, Lang lang);
+
+// ── Inventory panel (the bag) ────────────────────────────────────────
+// 27 backpack slots in three rows, the 9 hotbar slots in a fourth. The
+// cursor walks all 36; Enter swaps the cursor slot with the SELECTED hotbar
+// slot, which is the whole move-an-item mechanic. `selected` only ever
+// indexes the hotbar — that is what makes "put the weapon on the bar" a
+// decision rather than a formality.
+void drawInventoryPanel(
+    sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
+    const Inventory& inv, int cursor,
+    const std::array<sf::Texture,
+                     static_cast<std::size_t>(ItemType::Count)>& itemTex,
+    const std::array<bool,
+                     static_cast<std::size_t>(ItemType::Count)>& itemTexOk);
+
+// ── Chest panel ──────────────────────────────────────────────────────
+// Lists the container's remaining contents and the take-all/close keys.
+// `chest` is read-only here: the caller owns the mutation.
+void drawChestPanel(sf::RenderWindow& window, const sf::Font& font,
+                    bool fontOk, Lang lang, const Chest& chest);
 
 // ── NPC dialogue box ─────────────────────────────────────────────────
 // One speaker at a time: name line, the current dialogue line, a page

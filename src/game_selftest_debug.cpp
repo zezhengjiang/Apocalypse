@@ -245,6 +245,36 @@ int Game::debugSelfTest() {
         }
     }
 
+    // ── Bag view: 0 opens the 36-slot inventory, arrows move the cursor,
+    //    Enter swaps with the selected hotbar slot, 0/Esc close. ──
+    {
+        inv_ = Inventory{};
+        inv_.slots[0] = {ItemType::Bat, 1, 40};      // hotbar: selected
+        inv_.slots[HOTBAR_SLOTS] = {ItemType::Medkit, 1, 0}; // first backpack
+        inv_.selected = 0;
+        state_   = GameState::Game;
+        uiMode_  = UiModal::None;
+        onKeyPressed(K::Num0);
+        check(uiMode_ == UiModal::Inventory && state_ == GameState::Pause,
+              "0 opens the bag over the frozen run");
+        check(invCursor_ == 0, "the cursor starts on the selected hotbar slot");
+
+        handleModalKey(K::Down); // +9: first backpack slot
+        check(invCursor_ == HOTBAR_SLOTS,
+              "Down moves the cursor into the backpack (+1 row)");
+
+        const ItemType hotBefore = inv_.slots[0].type;
+        const ItemType bagBefore = inv_.slots[HOTBAR_SLOTS].type;
+        handleModalKey(K::Enter);
+        check(inv_.slots[0].type == bagBefore &&
+                  inv_.slots[HOTBAR_SLOTS].type == hotBefore,
+              "Enter swaps the cursor slot with the selected hotbar slot");
+
+        handleModalKey(K::Num0);
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "0 closes the bag back to the live run");
+    }
+
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
                     "session-only flag, materials x4)\n");

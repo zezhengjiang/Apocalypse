@@ -396,6 +396,27 @@ void Game::updateNPCTalk() {
         }
 }
 
+// ── Chest target: first container under the player, recomputed every frame ──
+void Game::updateChestTarget() {
+    chestIdx_ = -1;
+    for (int i = 0; i < static_cast<int>(chests_.size()); ++i) {
+        const Chest& c = chests_[i];
+        // Same reach square as loot/NPCs (see pickupOverlap), expressed on
+        // the chest's own box so all three interactions feel identical.
+        const float l = player_.x - sprites_.halfWidth();
+        const float r = player_.x + sprites_.halfWidth();
+        const float t = player_.y;
+        const float b = player_.y + sprites_.drawHeight();
+        const float cl = c.x - ITEM_PICKUP_TOL, ct = c.y - ITEM_PICKUP_TOL;
+        const float cr = c.x + ITEM_BOX + ITEM_PICKUP_TOL;
+        const float cb = c.y + ITEM_BOX + ITEM_PICKUP_TOL;
+        if (l < cr && r > cl && t < cb && b > ct) {
+            chestIdx_ = i;
+            break;
+        }
+    }
+}
+
 // ── Task 4/5: torch fuel ───────────────────────────────────────────────────
 // One dur point per TORCH_BURN_TICK_SEC, gated by items.cpp's PURE
 // burnGate(darkness, held) — "night (strictly past the floor) AND the

@@ -293,6 +293,92 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return; // every other key is inert while the narration is up
     }
 
+    // ── Inventory (the bag): focus-trapped. Arrows walk the 36 slots, Enter
+    //    SWAPS the cursor slot with the SELECTED hotbar slot (the one move
+    //    the design needs: bring something down to use it, or put it away),
+    //    0/Esc close. `selected` never leaves 0..8, so a backpack weapon
+    //    cannot be swung until the player moves it down on purpose.
+    if (uiMode_ == UiModal::Inventory) {
+        if (key == K::Escape || key == K::Num0) {
+            uiMode_ = UiModal::None;
+            state_  = GameState::Game;
+            audio_.play(Sfx::MenuMove);
+            return;
+        }
+        const int total = INV_SLOTS;
+        int c = std::clamp(invCursor_, 0, total - 1);
+        if (key == K::Left || key == K::A) {
+            c = (c > 0) ? c - 1 : total - 1;
+            audio_.play(Sfx::MenuMove);
+        } else if (key == K::Right || key == K::D) {
+            c = (c + 1) % total;
+            audio_.play(Sfx::MenuMove);
+        } else if (key == K::Up || key == K::W) {
+            c = (c - HOTBAR_SLOTS + total) % total;
+            audio_.play(Sfx::MenuMove);
+        } else if (key == K::Down || key == K::S) {
+            c = (c + HOTBAR_SLOTS) % total;
+            audio_.play(Sfx::MenuMove);
+        } else if (key == K::Enter || key == K::Space) {
+            std::swap(inv_.slots[static_cast<std::size_t>(c)],
+                      inv_.slots[static_cast<std::size_t>(inv_.selected)]);
+            audio_.play(Sfx::Confirm);
+            invCursor_ = c;
+            return;
+        }
+        invCursor_ = std::clamp(c, 0, total - 1);
+        return; // every other key is inert while the bag is open
+    }
+
+    // ── Chest: focus-trapped. Enter takes EVERYTHING that fits and closes
+    //    when the chest ends up empty; a full inventory keeps the panel open
+    //    with a toast, so leftovers are visible instead of silently lost.
+    //    Esc closes at any time (contents stay put).
+    if (uiMode_ == UiModal::Chest) {
+        if (key == K::Escape) {
+            uiMode_ = UiModal::None;
+            state_  = GameState::Game;
+            audio_.play(Sfx::MenuMove);
+            return;
+        }
+        if (key == K::Enter || key == K::Space) {
+            if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(chests_.size())) {
+                uiMode_ = UiModal::None;
+                state_  = GameState::Game;
+                return; // stale target: never a dead end
+            }
+            Chest& c = chests_[chestIdx_];
+            int taken = 0;
+            for (std::size_t i = 0; i < c.items.size();) {
+                if (inv_.add(c.items[i])) {
+                    c.items.erase(c.items.begin() + static_cast<std::ptrdiff_t>(i));
+                    ++taken;
+                } else {
+                    ++i; // no room: leave this one and try the next type
+                }
+            }
+            if (taken > 0) {
+                audio_.play(Sfx::Pickup);
+                char buf[64];
+                std::snprintf(buf, sizeof buf,
+                              lang_ == Lang::ZH ? "取出 %d 件" : "Took %d item(s)",
+                              taken);
+                toast_ = buf;
+                toastTimer_ = 1.6f;
+            }
+            if (c.empty()) {
+                uiMode_ = UiModal::None;
+                state_  = GameState::Game;
+                audio_.play(Sfx::Confirm);
+            } else {
+                audio_.play(Sfx::Fail);
+                toast_ = lang_ == Lang::ZH ? "背包已满" : "Inventory full";
+                toastTimer_ = 1.2f;
+            }
+        }
+        return; // every other key is inert while the chest is open
+    }
+
     // ── NPC dialogue: focus-trapped. Lines advance LINEARLY and the LAST one
     //    ENDS the conversation — Enter on it closes, exactly as the hint says.
     //    (The first version wrapped with `% count`, so a survivor repeated

@@ -218,6 +218,15 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
         // on this same event can't also fire (same trap as the pause bug
         // noted above). A Pause state never reaches here: Escape returns
         // before this block and Pause's other keys are swallowed earlier.
+        if (key == K::Num0) {
+            // The bag. Focus-trapped like every other modal: opening freezes
+            // the run, and the same key closes it again (see handleModalKey).
+            uiMode_    = UiModal::Inventory;
+            state_     = GameState::Pause;
+            invCursor_ = inv_.selected; // start on the slot you were using
+            audio_.play(Sfx::MenuMove);
+            return;
+        }
         if (key >= K::Num1 && key <= K::Num9) {
             inv_.selected = static_cast<int>(key) - static_cast<int>(K::Num1);
         } else if (key == K::Space) {
@@ -244,6 +253,14 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             if (pickupIdx_ >= 0) {
                 // Standing on loot: the polled pickup in updateGame owns E
                 // this frame — don't also burn the held item.
+            } else if (chestIdx_ >= 0) {
+                // A container under the player: OPEN it. Priority above the
+                // held item (using a medkit by accident while reaching for a
+                // chest would be the worst possible verb), below loot/NPC so
+                // the fast interactions never change meaning.
+                uiMode_ = UiModal::Chest;
+                state_  = GameState::Pause;
+                audio_.play(Sfx::Confirm);
             } else if (talkNpcIdx_ >= 0) {
                 // Standing on a survivor: TALK. Priority is deliberate —
                 // loot is the fast verb, conversation is the deliberate one,

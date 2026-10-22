@@ -507,3 +507,183 @@ void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
             15, last ? sf::Color(240, 210, 120) : sf::Color(150, 160, 175),
             WIN_W * 0.5f, boxY + boxH - 30.f);
 }
+
+// ── Chest panel ────────────────────────────────────────────────────────
+// A compact list, not a grid: chests hold at most a handful of items, and
+// names are far more legible than icons at this size. Counts are aggregated
+// so "Bread ×3" is one row.
+void drawChestPanel(sf::RenderWindow& window, const sf::Font& font,
+                    bool fontOk, Lang lang, const Chest& chest) {
+    modalDim(window, 200);
+    if (!fontOk)
+        return;
+    const bool zh = (lang == Lang::ZH);
+
+    const float boxW = 420.f;
+    const float boxH = 260.f;
+    const float boxX = (WIN_W - boxW) * 0.5f;
+    const float boxY = (WIN_H - boxH) * 0.5f;
+    sf::RectangleShape box({boxW, boxH});
+    box.setPosition({boxX, boxY});
+    box.setFillColor(sf::Color(24, 20, 16, 240));
+    box.setOutlineColor(sf::Color(226, 190, 96, 210));
+    box.setOutlineThickness(2.f);
+    window.draw(box);
+
+    textMid(window, font, zh ? "木箱" : "Chest", 22,
+            sf::Color(240, 210, 120), WIN_W * 0.5f, boxY + 16.f);
+
+    // Aggregate by type, in first-seen order (chest contents are tiny).
+    struct Row { ItemType t; int n; };
+    std::array<Row, 16> rows{};
+    int rowCount = 0;
+    for (ItemType t : chest.items) {
+        bool merged = false;
+        for (int i = 0; i < rowCount; ++i)
+            if (rows[i].t == t) {
+                ++rows[i].n;
+                merged = true;
+                break;
+            }
+        if (!merged && rowCount < static_cast<int>(rows.size()))
+            rows[rowCount++] = {t, 1};
+    }
+
+    if (rowCount == 0) {
+        textMid(window, font, zh ? "（空）" : "(empty)", 18,
+                sf::Color(150, 150, 150), WIN_W * 0.5f, boxY + 110.f);
+    } else {
+        for (int i = 0; i < rowCount && i < 8; ++i) {
+            const ItemDef& d = itemDef(rows[i].t);
+            const char* nm = zh ? d.nameZh : d.nameEn;
+            const std::string line =
+                std::string(nm) + (rows[i].n > 1 ? " ×" + std::to_string(rows[i].n)
+                                                 : std::string());
+            textLeft(window, font, line, 18, sf::Color(235, 232, 226),
+                     boxX + 28.f, boxY + 58.f + static_cast<float>(i) * 24.f);
+        }
+    }
+
+    textMid(window, font,
+            zh ? "Enter 全部取出   Esc 关闭" : "Enter: take all   Esc: close",
+            15, sf::Color(200, 180, 120), WIN_W * 0.5f, boxY + boxH - 32.f);
+}
+
+// ── Inventory panel (the bag) ──────────────────────────────────────────
+// 4 rows of 9: rows 0-2 are the backpack (slots 9-35), row 3 is the hotbar
+// (slots 0-8) drawn with its own border and the `selected` marker, so the
+// difference between "I own it" and "I can use it" is visible at a glance.
+void drawInventoryPanel(
+    sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
+    const Inventory& inv, int cursor,
+    const std::array<sf::Texture,
+                     static_cast<std::size_t>(ItemType::Count)>& itemTex,
+    const std::array<bool,
+                     static_cast<std::size_t>(ItemType::Count)>& itemTexOk) {
+    modalDim(window, 215);
+    if (!fontOk)
+        return;
+    const bool zh = (lang == Lang::ZH);
+
+    constexpr float SLOT = 46.f;
+    constexpr float GAP = 6.f;
+    constexpr int COLS = 9;
+    constexpr int ROWS = 4; // 3 backpack + 1 hotbar
+    const float gridW = COLS * SLOT + (COLS - 1) * GAP;
+    const float gridH = ROWS * SLOT + (ROWS - 1) * GAP;
+    const float x0 = (WIN_W - gridW) * 0.5f;
+    const float y0 = (WIN_H - gridH) * 0.5f + 10.f;
+
+    textMid(window, font, zh ? "背包" : "Inventory", 20,
+            sf::Color(226, 220, 200), WIN_W * 0.5f, y0 - 46.f);
+
+    for (int i = 0; i < INV_SLOTS; ++i) {
+        // Slot order on screen: backpack (9..35) first, hotbar (0..8) last,
+        // so the bar physically sits where it sits in-game.
+        const int row = (i < BACKPACK_SLOTS) ? (i / COLS) : 3;
+        const int col = (i < BACKPACK_SLOTS) ? (i % COLS) : (i - BACKPACK_SLOTS);
+        const int slotIdx = (i < BACKPACK_SLOTS) ? (i + HOTBAR_SLOTS) : i - BACKPACK_SLOTS;
+
+        const float sx = x0 + static_cast<float>(col) * (SLOT + GAP);
+        const float sy = y0 + static_cast<float>(row) * (SLOT + GAP);
+        const bool isHotbar = (row == 3);
+        const bool isCursor = (slotIdx == cursor);
+
+        sf::RectangleShape cell({SLOT, SLOT});
+        cell.setPosition({sx, sy});
+        cell.setFillColor(sf::Color(26, 26, 34, 235));
+        cell.setOutlineThickness(isCursor ? 3.f : 1.f);
+        cell.setOutlineColor(isCursor ? sf::Color(255, 214, 110)
+                                      : (isHotbar ? sf::Color(150, 130, 70)
+                                                  : sf::Color(90, 90, 104)));
+        window.draw(cell);
+
+        const ItemStack& st = inv.slots[static_cast<std::size_t>(slotIdx)];
+        if (st.count > 0) {
+            const std::size_t ti = static_cast<std::size_t>(st.type);
+            if (itemTexOk[ti]) {
+                const sf::Vector2u sz = itemTex[ti].getSize();
+                const float inner = SLOT - 10.f;
+                const float sc = std::min(inner / static_cast<float>(sz.x),
+                                          inner / static_cast<float>(sz.y));
+                sf::Sprite spr(itemTex[ti]);
+                spr.setScale({sc, sc});
+                spr.setPosition({sx + (SLOT - static_cast<float>(sz.x) * sc) * 0.5f,
+                                 sy + (SLOT - static_cast<float>(sz.y) * sc) * 0.5f});
+                window.draw(spr);
+            } else {
+                const ItemDef& d = itemDef(st.type);
+                sf::RectangleShape sq({SLOT - 16.f, SLOT - 16.f});
+                sq.setPosition({sx + 8.f, sy + 8.f});
+                sq.setFillColor(d.color);
+                window.draw(sq);
+            }
+            if (st.count > 1) {
+                const std::string n = std::to_string(st.count);
+                textLeft(window, font, n, 13, sf::Color(240, 240, 230),
+                         sx + SLOT - 6.f - static_cast<float>(n.size()) * 7.f,
+                         sy + SLOT - 18.f);
+            }
+            // A weapon's remaining life, only while it is worth showing.
+            const ItemDef& d = itemDef(st.type);
+            if (d.category == ItemCategory::Weapon && d.durability > 0) {
+                const float frac = std::clamp(
+                    static_cast<float>(st.durability) /
+                        static_cast<float>(d.durability), 0.f, 1.f);
+                sf::RectangleShape bar({(SLOT - 12.f) * frac, 3.f});
+                bar.setPosition({sx + 6.f, sy + SLOT - 6.f});
+                bar.setFillColor(frac > 0.35f ? sf::Color(140, 210, 120)
+                                              : sf::Color(230, 120, 90));
+                window.draw(bar);
+            }
+        }
+        // The hotbar's live cursor marker (what E/Space act on).
+        if (isHotbar && slotIdx == inv.selected) {
+            sf::RectangleShape dot({6.f, 6.f});
+            dot.setPosition({sx + SLOT * 0.5f - 3.f, sy - 4.f});
+            dot.setFillColor(sf::Color(255, 214, 110));
+            window.draw(dot);
+        }
+    }
+
+    // Name of the slot under the cursor, so a grid of icons stays legible.
+    {
+        const ItemStack& st = inv.slots[static_cast<std::size_t>(cursor)];
+        std::string line;
+        if (st.count > 0) {
+            const ItemDef& d = itemDef(st.type);
+            line = zh ? d.nameZh : d.nameEn;
+            if (const std::string chip = craftRowStats(zh, d); !chip.empty())
+                line += "   " + chip;
+        } else {
+            line = zh ? "（空）" : "(empty)";
+        }
+        textMid(window, font, line, 16, sf::Color(226, 220, 200),
+                WIN_W * 0.5f, y0 + gridH + 26.f);
+    }
+
+    textMid(window, font,
+            zh ? "方向键 移动   回车 与选中格交换   0/Esc 关闭"
+               : "Arrows: move   Enter: swap with selected   0/Esc: close",
+            14, sf::Color(160, 160, 172), WIN_W * 0.5f, y0 + gridH + 54.f);
+}

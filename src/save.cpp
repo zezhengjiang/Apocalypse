@@ -122,7 +122,9 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
     // v5: slot gains durability (weapons' whole state; 0 for everything
     // else, which the reader verifies — a non-zero dur on a non-weapon is
     // corrupt, not tolerated).
-    for (int i = 0; i < HOTBAR_SLOTS; ++i)
+    // v11: the whole bag (hotbar + backpack). v≤10 files carry 9 lines and
+    // the reader stops after nine for them, so an old save still loads.
+    for (int i = 0; i < INV_SLOTS; ++i)
         out << "slot " << i << ' '
             << static_cast<int>(s.inv.slots[i].type) << ' '
             << s.inv.slots[i].count << ' '
@@ -140,6 +142,18 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
     for (const GroundItem& g : s.groundItems)
         out << "gitem " << static_cast<int>(g.type) << ' ' << g.x << ' '
             << g.y << '\n';
+
+    // v10: chests — position plus the items still inside. Written before
+    // `enemy` so the reader's order stays a stable prefix: v≤9 files simply
+    // stop after the ground list (their reader never looks for this line,
+    // and the apply bridge regenerates containers deterministically).
+    out << "chests " << s.chests.size() << '\n';
+    for (const Chest& c : s.chests) {
+        out << "chest " << c.x << ' ' << c.y << ' ' << c.items.size();
+        for (ItemType t : c.items)
+            out << ' ' << static_cast<int>(t);
+        out << '\n';
+    }
 
     out << "enemy " << s.enemies.size() << '\n';
     for (const Enemy& e : s.enemies)
@@ -191,6 +205,7 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         return false;
     if (version < 1 || version > SAVE_VERSION)
         return false;
+    s.version = version; // remembered for version-gated apply steps
 
     // lang <0|1>
     int lang = 0;
@@ -266,7 +281,11 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
     // v5 adds `dur`; v≤4 files stop after count (dur defaults 0 — see the
     // value gate: their type bound (≤7) predates weapons, so no v≤4 file
     // can legally name one and 0 is the only honest default).
-    for (int i = 0; i < HOTBAR_SLOTS; ++i) {
+    // 9 slots on v≤10 (hotbar only), 36 from v11 (backpack included). The
+    // rest of the bag stays default-empty for old files, which is exactly
+    // what those builds had.
+    const int slotCount = (version >= 11) ? INV_SLOTS : HOTBAR_SLOTS;
+    for (int i = 0; i < slotCount; ++i) {
         int idx = -1, type = 0, count = 0, dur = 0;
         if (version >= 5) {
             if (!next() || !parseLine(line, "slot", idx, type, count, dur))
@@ -347,6 +366,48 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
             !inWorld(x) || !inWorld(y))
             return false;
         s.groundItems.push_back({static_cast<ItemType>(type), x, y});
+    }
+
+    // chests <count> + chest <x> <y> <n> <type...>   (v10)
+    // Absent on v≤9: those files predate containers, and the apply bridge
+    // regenerates them deterministically, so nothing is lost.
+    if (version >= 10) {
+        int cCount = 0;
+        if (!next() || !parseLine(line, "chests", cCount) ||
+            !inRange(cCount, 0, MAX_COUNT))
+            return false;
+        s.chests.clear();
+        s.chests.reserve(static_cast<std::size_t>(cCount));
+        for (int i = 0; i < cCount; ++i) {
+            if (!next())
+                return false;
+            // Variable-length tail, so this one cannot use parseLine (which
+            // demands the line be fully consumed by a FIXED argument list).
+            // Same strictness by hand: keyword, three fields, exactly n types,
+            // then EOF — trailing junk fails the read.
+            std::istringstream is(line);
+            std::string w;
+            int n = 0;
+            float x = 0.f, y = 0.f;
+            if (!(is >> w) || w != "chest" || !(is >> x >> y >> n) ||
+                !inRange(n, 0, 16) || !allFinite(x, y) || !inWorld(x) ||
+                !inWorld(y))
+                return false;
+            Chest c;
+            c.x = x;
+            c.y = y;
+            c.items.reserve(static_cast<std::size_t>(n));
+            for (int k = 0; k < n; ++k) {
+                int type = 0;
+                if (!(is >> type) || !inRange(type, 0, maxTypeFor(version)))
+                    return false;
+                c.items.push_back(static_cast<ItemType>(type));
+            }
+            is >> std::ws;
+            if (!is.eof())
+                return false;
+            s.chests.push_back(std::move(c));
+        }
     }
 
     // enemy <count>

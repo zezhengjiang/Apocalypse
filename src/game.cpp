@@ -205,7 +205,11 @@ void Game::startRun() {
     lastStepToggle_ = player_.stepToggle; // no phantom footstep on spawn
     survival_.reset();
     inv_ = Inventory{};
-    generateGroundItems(groundItems_); // deterministic: same world each run
+    // The world's loot lives in CHESTS now (generated below); ground items
+    // remain only for what ENEMIES drop during a run, so the floor starts
+    // empty and every pickup was either opened or dropped on purpose.
+    groundItems_.clear();
+    generateChests(chests_);           // deterministic containers + contents
     generateNPCs(npcs_);               // deterministic NPCs in safe rooms
     generateEnemies(enemies_);         // same zombie map every run
     // Room-entry alert bookkeeping: seed the mirror at the SPAWN room so
@@ -220,6 +224,7 @@ void Game::startRun() {
     attackNow_ = false;
     pickupIdx_ = -1;
     talkNpcIdx_ = -1; // no survivor under the fresh spawn
+    chestIdx_ = -1;   // no chest under the fresh spawn
     pickupTimer_ = 0;
     toastTimer_ = 0.f;
     autoSaveTimer_ = 0.f; // periodic autosave restarts with each run
@@ -259,6 +264,7 @@ void Game::updateGame(float dt) {
         return; // no camera/banner work on the death frame
     updatePickup();
     updateNPCTalk(); // recompute NPC under player every frame
+    updateChestTarget(); // recompute chest under player every frame
     updateHudTimers(dt);
     updateCamera(dt);
 
