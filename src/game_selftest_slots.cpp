@@ -235,6 +235,25 @@ int Game::slotsSelfTest() {
                     out += "apoc-save " + std::to_string(toVersion) + '\n';
                     continue;
                 }
+                // STRUCTURAL trims for the two format GROWTHS. Stamping an
+                // older version onto a current body is only faithful if the
+                // body also has the older SHAPE: a v≤10 reader stops after 9
+                // slot lines (the bag widened to 36 in v11) and a v≤9 reader
+                // knows nothing about the chests block (added in v10). Without
+                // these, every fixture failed to parse — which is exactly what
+                // a real old build would do with a new file, but not what
+                // these upgrade tests are about.
+                if (toVersion < 11 && l.rfind("slot ", 0) == 0) {
+                    std::istringstream ss(l);
+                    std::string kw3;
+                    int si = -1;
+                    ss >> kw3 >> si;
+                    if (si >= HOTBAR_SLOTS)
+                        continue; // backpack rows did not exist before v11
+                }
+                if (toVersion < 10 &&
+                    (l.rfind("chests ", 0) == 0 || l.rfind("chest ", 0) == 0))
+                    continue; // containers did not exist before v10
                 const bool dropWarn = toVersion < 3 && l.rfind("warn ", 0) == 0;
                 const bool dropClock = toVersion < 2 &&
                     (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);
@@ -500,10 +519,15 @@ int Game::slotsSelfTest() {
             }
 
             // Same file at v7: a live torch MUST carry fuel → rejected.
+            // Stamped **7**, not SAVE_VERSION: `out` came from strip(6), so
+            // its body is the v6/v7 shape (9 slots, no chests). Claiming the
+            // current version would make the reader fail on the LINE COUNT
+            // and the assertion would pass for the wrong reason — the vacuous
+            // pass this file has been bitten by before.
             std::string bad = out;
             const auto hd = bad.find("apoc-save ");
             const auto he = bad.find('\n', hd);
-            bad.replace(hd, he - hd, "apoc-save " + std::to_string(SAVE_VERSION));
+            bad.replace(hd, he - hd, "apoc-save 7");
             const std::filesystem::path v7Path = upgDir / "v7_fuelless_torch.apoc";
             {
                 std::ofstream o(v7Path, std::ios::binary | std::ios::trunc);
@@ -524,7 +548,12 @@ int Game::slotsSelfTest() {
             // LINE-COUNT error and the rejection below would pass VACUOUSLY
             // (right answer, wrong reason — and the v8 half would not parse).
             auto stamped = [&](int ver) {
-                std::string t = strip(7);
+                // The BODY must match the CLAIMED version: strip() also trims
+                // the bag to 9 slots for v<11 and drops the chests block for
+                // v<10, so the current-version half of this test needs a
+                // current-shaped body (it used to be strip(7) for both, which
+                // was only right while every version had 9 slots).
+                std::string t = strip(ver);
                 const auto hd = t.find("apoc-save ");
                 t.replace(hd, t.find('\n', hd) - hd,
                           "apoc-save " + std::to_string(ver));

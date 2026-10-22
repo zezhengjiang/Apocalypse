@@ -536,11 +536,30 @@ int Game::itemsSelfTest() {
                     const auto g = text.find("ground ");
                     const auto ge = text.find('\n', g);
                     text.replace(g, ge - g, "ground 0");
+                    // Same structural trim the slots harness applies: a real
+                    // v6 file has 9 slot lines (the bag was 9 wide) and no
+                    // chests block (containers arrived in v10). Keeping them
+                    // would make this fixture unparseable — which is what an
+                    // old BUILD does with a NEW file, not what an upgrade
+                    // test is about.
                     std::istringstream ls(text);
                     std::string ln, out2;
-                    while (std::getline(ls, ln))
-                        if (ln.rfind("gitem ", 0) != 0)
-                            out2 += ln + "\n";
+                    while (std::getline(ls, ln)) {
+                        if (ln.rfind("gitem ", 0) == 0)
+                            continue;
+                        if (ln.rfind("chests ", 0) == 0 ||
+                            ln.rfind("chest ", 0) == 0)
+                            continue; // v10 containers
+                        if (ln.rfind("slot ", 0) == 0) {
+                            std::istringstream ss(ln);
+                            std::string kw;
+                            int si = -1;
+                            ss >> kw >> si;
+                            if (si >= HOTBAR_SLOTS)
+                                continue; // v11 backpack rows
+                        }
+                        out2 += ln + "\n";
+                    }
                     text = std::move(out2);
                 }
                 const auto sl = text.rfind("slot 8 "); // the torch row
