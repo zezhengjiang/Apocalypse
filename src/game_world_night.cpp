@@ -450,5 +450,7 @@ void Game::renderGameAndPause(float dt) {
             ui_draw::textMid(window_, uiFont_, line, 16,
                              sf::Color(186, 174, 158), WIN_W * 0.5f, 344.f);
         }
+    if (state_ == GameState::Won)
+        drawWinOverlay(window_, uiFont_, uiFontOk_, lang_);
     }
 }

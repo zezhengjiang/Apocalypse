@@ -89,6 +89,9 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
         } else if (state_ == GameState::Dead) {
             state_ = GameState::Menu;
             menuSel_ = MENU_LOAD; // first entry — clamped in renderMenu if none
+        } else if (state_ == GameState::Won) {
+            state_ = GameState::Menu;
+            menuSel_ = MENU_NEW_RUN; // another run — same greeting door
         }
         return;
     }
@@ -105,10 +108,10 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
     // menuSel_==MENU_LOAD (the browser) or MENU_NEW_RUN (startRun).
     const GameState s = state_;
 
-    if (s == GameState::Dead) {
-        // Enter/Space = respawn for a new run; Esc (handled above) = menu.
+    if (s == GameState::Won) {
+        // Enter/Space = start another run; Esc (handled above) = menu.
         if (key == K::Enter || key == K::Space) {
-            audio_.play(Sfx::Confirm); // respawn counts as an activation
+            audio_.play(Sfx::Confirm); // new run counts as an activation
             startRun();
         }
     } else if (s == GameState::Pause) {

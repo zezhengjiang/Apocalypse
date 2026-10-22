@@ -266,6 +266,32 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
     // base view; the caller restores whatever it needs next).
 }
 
+void drawWinOverlay(sf::RenderWindow& window, const sf::Font& font,
+                       bool fontOk, Lang lang) {
+    // Heavy dim, but softer than death — victory is relief, not dread.
+    sf::RectangleShape dim({static_cast<float>(WIN_W), static_cast<float>(WIN_H)});
+    dim.setFillColor(sf::Color(10, 30, 20, 170));
+    dim.setPosition({0.f, 0.f});
+    window.draw(dim);
+
+    if (!fontOk) return;
+    const bool zh = (lang == Lang::ZH);
+
+    textRow(window, font,
+            zh ? "你活了整整50天" : "You survived fifty days",
+            56, sf::Color(100, 220, 100), 280.f);
+
+    textRow(window, font,
+            zh ? "末日圣所的门，真的存在。你走了进去。"
+               : "The Last Sanctuary's door was real. You walked in.",
+            20, sf::Color(220, 220, 200), 400.f);
+
+    textRow(window, font,
+            zh ? "回车 新游戏   Esc 返回主菜单"
+               : "Enter: New Game   Esc: Main Menu",
+            20, sf::Color(200, 200, 200), 480.f);
+}
+
 void drawDeathOverlay(sf::RenderWindow& window, const sf::Font& font,
                        bool fontOk, Lang lang) {
     // Heavy dim first — feedback even without a font.

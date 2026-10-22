@@ -61,6 +61,8 @@ cd build
 APOC_WIN_SCALE=2  ./Apocalypse         # 1600×1600,字体/图标明显更清晰
 APOC_FULLSCREEN=1 ./Apocalypse         # 铺满桌面,800² 视图居中加黑边
 APOC_TEXT_DENSITY=2 ./Apocalypse       # 手动钉死字形栅格密度(默认跟随窗口比例)
+
+**胜利条件**: 活到第 **50 天**,游戏正常结束,弹出结局画面。之后按回车开始新游戏,ESC 回主菜单。天数显示在 HUD 左上角(`第 N 天` / `Day N`)。
 ```
 
 窗口本身可缩放/全屏;缩放时场景渲染目标会按设备像素重建,不重采样。

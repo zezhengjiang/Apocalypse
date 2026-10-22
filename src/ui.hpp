@@ -326,6 +326,9 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
 void drawDeathOverlay(sf::RenderWindow& window, const sf::Font& font,
                        bool fontOk, Lang lang);
 
+// ── Victory overlay (GameState::Won; drawn last, no clear) ────────────
+void drawWinOverlay(sf::RenderWindow& window, const sf::Font& font,
+                     bool fontOk, Lang lang);
 // ── Hotbar: 9 slots, bottom-centre, selected slot highlighted ────────
 // Drawn in the caller's current view (baseView). `alpha` fades it with the
 // rest of the HUD. `itemTex`/`itemTexOk` are the Game's item-artwork arrays

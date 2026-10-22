@@ -89,6 +89,22 @@ void Game::updateClock(float dt) {
                                    : "Nightfall soon — head for shelter";
         toastTimer_ = DUSK_TOAST_SEC;
     }
+
+    // ── Victory: surviving WIN_DAYS nights ends the run WELL ──
+    // Checked here because this function is the only writer of days_, so the
+    // goal is evaluated exactly when the counter can cross it — no polling in
+    // the update chain, no chance of missing the frame.
+    //   • guarded on Game: a paused or already-ended run must not flip again,
+    //     and APOC_NIGHT_TEST drives updateClock directly.
+    //   • the win freezes the world exactly like death (run() calls updateGame
+    //     only while state_ == Game), so the last frame is the one the player
+    //     actually reached.
+    if (state_ == GameState::Game && days_ >= WIN_DAYS) {
+        state_ = GameState::Won;
+        audio_.play(Sfx::Confirm);
+        toastTimer_ = 0.f; // the victory card speaks for itself
+        std::printf("[win] survived %d days — Last Sanctuary reached\n", days_);
+    }
 }
 
 std::tuple<int, int> Game::updateInput() {

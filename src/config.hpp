@@ -141,6 +141,32 @@ constexpr float DANGER_STEP_PER_DAY = 0.06f;
 constexpr int   DANGER_GRACE_DAYS   = 2;      // first two nights: baseline
 constexpr float DANGER_MAX          = 1.4f;   // 150×1.3×1.4 = 273 < 312
 
+// ── Victory ──────────────────────────────────────────────────────────
+// Survive WIN_DAYS days and the run ends in victory instead of death.
+// 50 nights is long enough to see every district, craft every recipe and
+// feel every step of the danger escalation. Hard-coded here (days are
+// transient run state, never serialized) so the goal cannot drift with the
+// save format.
+//
+// The lines close the arc the intro opens: the narration promises a rumour
+// ("head for the Last Sanctuary"), page 3 warns the nights get worse — and
+// this is what surviving all fifty of them buys. `const char*` (not
+// `char*`): a string literal is const, and C++11 forbids dropping that.
+constexpr int WIN_DAYS = 50;
+constexpr char  WIN_TITLE_ZH[] = "末日圣所";
+constexpr char  WIN_TITLE_EN[] = "Last Sanctuary";
+constexpr const char* WIN_TEXT_ZH[] = {
+    "第五十天。你活到了没人活到的日子。",
+    "末日圣所的门，真的存在。",
+    "你走了进去。",
+};
+constexpr const char* WIN_TEXT_EN[] = {
+    "Day fifty. You lived to a day nobody else reached.",
+    "The Last Sanctuary's door was real.",
+    "You walked in.",
+};
+constexpr int WIN_TEXT_COUNT = 3;
+
 // ── Lantern (the player's always-on basic light pool) ────────────────────
 // NOT an item (per the batch spec): a pool around the player that the
 // postfx night pass keeps clear. Radius in VIEW-FRACTION units (0..1 of the
@@ -359,5 +385,8 @@ constexpr float CRAFT_TOAST_SEC = 1.6f; // 已制作 / Crafted toast lifetime
 enum class Dir   { Down, Up, Left, Right, Count = 4 };
 enum class Frame { Idle = 0, StepLeft = 1, StepRight = 2, Count = 3 };
 
-enum class GameState { Menu, Pause, Game, Dead };
+// Won is Dead's mirror: the run ENDED well. It freezes the world the same
+// way (updateGame stops) and takes the same keys, but draws a victory card
+// instead of the death screen.
+enum class GameState { Menu, Pause, Game, Dead, Won };
 enum class Lang      { ZH, EN };
