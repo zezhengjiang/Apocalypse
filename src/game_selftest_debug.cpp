@@ -253,58 +253,61 @@ int Game::debugSelfTest() {
         return k;
     };
 
-    // ── Chest panel: a GRID with a cursor, like the bag. E opens it over the
-    //    frozen run, arrows walk the aggregated stacks, Enter takes the
-    //    selected stack (not everything), and the panel closes when the chest
-    //    ends up empty. ──
+    // ── Container screen: chest (36 cells) above, bag below, one cursor over
+    //    both halves. Enter moves a stack in the direction its half implies;
+    //    a full destination refuses without eating anything. ──
     {
         chests_.clear();
         Chest c;
         c.x = 400.f;
         c.y = 400.f;
-        c.items = {ItemType::Bread, ItemType::Bread, ItemType::Water};
+        chestAdd(c, ItemType::Bread, 1);
+        chestAdd(c, ItemType::Bread, 1);
+        chestAdd(c, ItemType::Water, 1);
         chests_.push_back(c);
 
-        player_.x = c.x;
-        player_.y = c.y;
+        player_.x = 400.f;
+        player_.y = 400.f;
         groundItems_.clear();
-        npcs_.clear();          // nothing else competing for E
+        npcs_.clear();
         updateChestTarget();
         check(chestIdx_ == 0, "standing on a chest sets the target");
 
         uiMode_   = UiModal::None;
         state_    = GameState::Game;
-        chestSel_ = 3;          // stale cursor must be clamped on open/use
+        chestSel_ = 0;
         onKeyPressed(K::E);
         check(uiMode_ == UiModal::Chest && state_ == GameState::Pause,
-              "E opens the chest grid over the FROZEN run");
+              "E opens the container screen over the FROZEN run");
 
-        ChestStack st[9];
-        int n = chestStacks(chests_[0], st, 9);
-        check(n == 2 && st[0].type == ItemType::Bread && st[0].count == 2,
-              "the grid aggregates identical types (Bread x2 + Water)");
+        // Chest cell 0 holds Bread x2 (chestAdd merged them).
+        check(chests_[0].slots[0].type == ItemType::Bread &&
+                  chests_[0].slots[0].count == 2,
+              "the chest merged two breads into ONE stack (36 cells, not 64)");
 
+        // Enter on a chest cell moves that stack into the bag.
         inv_ = Inventory{};
         chestSel_ = 0;
-        handleModalKey(K::Right);
-        check(chestSel_ == 1, "Right moves the grid cursor to the next stack");
-        handleModalKey(K::Left);
-        check(chestSel_ == 0, "Left moves it back");
-
-        // Enter takes ONLY the selected stack.
         handleModalKey(K::Enter);
         check(have(inv_, ItemType::Bread) == 2 &&
-                  have(inv_, ItemType::Water) == 0,
-              "Enter takes the SELECTED stack only (Water untouched)");
-        check(uiMode_ == UiModal::Chest, "…the panel stays open (still loot)");
+                  chests_[0].slots[0].count == 0,
+              "Enter moves the CHEST stack into the bag");
 
-        // Now take the last stack: the chest empties and the panel closes.
-        chestSel_ = 0;
+        // Down (+9) walks into the bag half, and Enter moves it back.
+        chestSel_ = CT_SLOTS; // first bag cell
         handleModalKey(K::Enter);
+        check(have(inv_, ItemType::Bread) == 0 &&
+                  chests_[0].slots[1].count == 2,
+              "Enter on a BAG cell moves the stack back into the chest");
+
+        // Emptying the chest closes the screen.
+        chestSel_ = 0;
+        handleModalKey(K::Enter); // bread stack back to the bag
+        chestSel_ = 1;
+        handleModalKey(K::Enter); // water
         check(chests_[0].empty() && uiMode_ == UiModal::None &&
                   state_ == GameState::Game,
-              "taking the LAST stack empties the chest and closes the panel");
-        check(chestSel_ == 0, "…and the cursor resets for the next chest");
+              "emptying the chest closes the container screen");
     }
 
     // ── Bag view: 0 opens the 36-slot inventory, arrows move the cursor,

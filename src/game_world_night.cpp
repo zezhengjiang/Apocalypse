@@ -408,7 +408,7 @@ void Game::renderGameAndPause(float dt) {
     // not what you opened, so its rows must not compete with the recipes).
     if (state_ == GameState::Pause && uiMode_ == UiModal::None)
         drawPauseOverlay(window_, uiFont_, uiFontOk_, lang_, pauseSel_,
-                         anySaves());
+                         anySaves(), modalHover());
 
     // ── Save-system modals over everything drawn so far (they are only ever
     //    opened FROM the pause list), then the toast on top of them. ──
@@ -434,7 +434,7 @@ void Game::renderGameAndPause(float dt) {
     } else if (uiMode_ == UiModal::Chest) {
         if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(chests_.size()))
             drawChestPanel(window_, uiFont_, uiFontOk_, lang_, chests_[chestIdx_],
-                           chestSel_, itemTex_, itemTexOk_);
+                           inv_, chestSel_, modalHover(), itemTex_, itemTexOk_);
         if (toastTimer_ > 0.f)
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Dialogue) {

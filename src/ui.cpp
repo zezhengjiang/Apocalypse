@@ -126,7 +126,8 @@ int stepMainMenuEntry(int cur, int dir, bool hasSave) {
 }
 
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, int menuSel, bool hasSave, bool debugMode) {
+                  Lang lang, int menuSel, bool hasSave, bool debugMode,
+                  int hover) {
     window.clear(sf::Color(15, 15, 25));
     if (!fontOk) return;
     const bool zh = (lang == Lang::ZH);
@@ -148,7 +149,11 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     const auto row = [&](int id, const char* zhS, const char* enS) {
         std::string s = (id == menuSel ? "> " : "   ");
         s += zh ? zhS : enS;
+        // Hover is a THIRD state (dim gold), so "the mouse is over this row"
+        // and "the keyboard selection is here" stay distinguishable — a click
+        // selects first, exactly like every other list in this game.
         const sf::Color c = (id == menuSel) ? sf::Color::Yellow
+                            : (id == hover) ? sf::Color(206, 186, 120)
                                             : sf::Color::White;
         textRow(window, font, s, 28, c, y);
         y += 52.f;
@@ -508,99 +513,127 @@ void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
             WIN_W * 0.5f, boxY + boxH - 30.f);
 }
 
-// ── Chest panel ────────────────────────────────────────────────────────
-// A 9-cell grid, the same shape as the bag, because a chest IS a small
-// container: one row reads as "here is what is inside" at a glance, where the
-// old name list read like a receipt. Cells aggregate identical types
-// (chestStacks) so "Bread x3" is one cell, and the cursor walks those
-// aggregated cells — the same list the key handler consumes, so the highlight
-// can never point at a stack Enter would not take.
+// ── Container screen: chest above, the player's bag below ──────────────
+// The Minecraft layout, and the reason it works: both halves are the SAME
+// grid, so moving something is a two-click gesture (click it in the chest,
+// click a free cell in the bag) rather than a modal round trip. Cell
+// geometry is ui.hpp's containerCellAt(), shared with the hover and click
+// tests — the highlight and the click can never disagree.
+//
+// The chest is a flat list of single items (one per cell) while the bag is
+// 36 stacks; that asymmetry is real and is why the two halves are drawn from
+// different sources but with identical cells.
 void drawChestPanel(
     sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
-    const Chest& chest, int sel,
+    const Chest& chest, const Inventory& inv, int sel, int hover,
     const std::array<sf::Texture,
                      static_cast<std::size_t>(ItemType::Count)>& itemTex,
     const std::array<bool,
                      static_cast<std::size_t>(ItemType::Count)>& itemTexOk) {
-    modalDim(window, 205);
+    modalDim(window, 210);
     if (!fontOk)
         return;
     const bool zh = (lang == Lang::ZH);
+    const float x0 = ctX0();
 
-    constexpr int CELLS = 9;
-    constexpr float SLOT = 46.f;
-    constexpr float GAP = 6.f;
-    const float gridW = CELLS * SLOT + (CELLS - 1) * GAP;
-    const float x0 = (WIN_W - gridW) * 0.5f;
-    const float y0 = (WIN_H - SLOT) * 0.5f;
-
-    ChestStack stacks[CELLS];
-    const int n = chestStacks(chest, stacks, CELLS);
-
-    textMid(window, font, zh ? "木箱" : "Chest", 20,
-            sf::Color(240, 210, 120), WIN_W * 0.5f, y0 - 56.f);
-
-    for (int i = 0; i < CELLS; ++i) {
-        const float sx = x0 + static_cast<float>(i) * (SLOT + GAP);
-        const bool isCursor = (i == sel && i < n);
-
-        sf::RectangleShape cell({SLOT, SLOT});
-        cell.setPosition({sx, y0});
-        cell.setFillColor(sf::Color(28, 24, 18, 235));
-        cell.setOutlineThickness(isCursor ? 3.f : 1.f);
-        cell.setOutlineColor(isCursor ? sf::Color(255, 214, 110)
-                                      : sf::Color(140, 118, 74));
-        window.draw(cell);
-
-        if (i >= n)
-            continue;
-        const std::size_t ti = static_cast<std::size_t>(stacks[i].type);
+    // One cell: outline (cursor > hover > plain), icon, count.
+    const auto cell = [&](float cx, float cy, ItemType t, int count, bool isSel,
+                          bool isHover, bool hotbarRow) {
+        sf::RectangleShape box({CT_CELL, CT_CELL});
+        box.setPosition({cx, cy});
+        box.setFillColor(sf::Color(26, 24, 20, 235));
+        box.setOutlineThickness(isSel ? 2.5f : 1.f);
+        box.setOutlineColor(isSel   ? sf::Color(255, 214, 110)
+                            : isHover ? sf::Color(210, 190, 140)
+                            : hotbarRow ? sf::Color(150, 130, 70)
+                                        : sf::Color(96, 90, 78));
+        window.draw(box);
+        if (count <= 0)
+            return;
+        const std::size_t ti = static_cast<std::size_t>(t);
         if (itemTexOk[ti]) {
             const sf::Vector2u sz = itemTex[ti].getSize();
-            const float inner = SLOT - 10.f;
+            const float inner = CT_CELL - 8.f;
             const float sc = std::min(inner / static_cast<float>(sz.x),
                                       inner / static_cast<float>(sz.y));
             sf::Sprite spr(itemTex[ti]);
             spr.setScale({sc, sc});
-            spr.setPosition({sx + (SLOT - static_cast<float>(sz.x) * sc) * 0.5f,
-                             y0 + (SLOT - static_cast<float>(sz.y) * sc) * 0.5f});
+            spr.setPosition({cx + (CT_CELL - static_cast<float>(sz.x) * sc) * 0.5f,
+                             cy + (CT_CELL - static_cast<float>(sz.y) * sc) * 0.5f});
             window.draw(spr);
         } else {
-            const ItemDef& d = itemDef(stacks[i].type);
-            sf::RectangleShape sq({SLOT - 16.f, SLOT - 16.f});
-            sq.setPosition({sx + 8.f, y0 + 8.f});
+            const ItemDef& d = itemDef(t);
+            sf::RectangleShape sq({CT_CELL - 14.f, CT_CELL - 14.f});
+            sq.setPosition({cx + 7.f, cy + 7.f});
             sq.setFillColor(d.color);
             window.draw(sq);
         }
-        if (stacks[i].count > 1) {
-            const std::string c = std::to_string(stacks[i].count);
-            textLeft(window, font, c, 13, sf::Color(245, 240, 225),
-                     sx + SLOT - 6.f - static_cast<float>(c.size()) * 7.f,
-                     y0 + SLOT - 18.f);
+        if (count > 1) {
+            const std::string c = std::to_string(count);
+            textLeft(window, font, c, 12, sf::Color(245, 240, 225),
+                     cx + CT_CELL - 4.f - static_cast<float>(c.size()) * 6.f,
+                     cy + CT_CELL - 15.f);
+        }
+    };
+
+    // ── Chest half ──
+    textMid(window, font, zh ? "木箱" : "Chest", 17, sf::Color(240, 210, 120),
+            WIN_W * 0.5f, CT_TOP_Y - 30.f);
+    for (int i = 0; i < CT_SLOTS; ++i) {
+        const int row = i / CT_COLS, col = i % CT_COLS;
+        const float cx = x0 + static_cast<float>(col) * (CT_CELL + CT_GAP);
+        const float cy = CT_TOP_Y + static_cast<float>(row) * (CT_CELL + CT_GAP);
+        const ItemStack& cs = chest.slots[static_cast<std::size_t>(i)];
+        cell(cx, cy, cs.type, cs.count, i == sel, i == hover, false);
+    }
+
+    // ── Player half ──
+    textMid(window, font, zh ? "背包" : "Inventory", 17, sf::Color(200, 200, 190),
+            WIN_W * 0.5f, CT_BOT_Y - 30.f);
+    for (int i = 0; i < CT_SLOTS; ++i) {
+        const int row = i / CT_COLS, col = i % CT_COLS;
+        const float cx = x0 + static_cast<float>(col) * (CT_CELL + CT_GAP);
+        const float cy = CT_BOT_Y + static_cast<float>(row) * (CT_CELL + CT_GAP);
+        const int slotIdx = bagSlotForCell(CT_SLOTS + i);
+        const ItemStack& st = inv.slots[static_cast<std::size_t>(slotIdx)];
+        cell(cx, cy, st.type, st.count, (CT_SLOTS + i) == sel,
+             (CT_SLOTS + i) == hover, row == CT_ROWS - 1);
+    }
+
+    // ── Description of whatever the cursor is on ──
+    std::string desc;
+    if (sel >= 0 && sel < CT_SLOTS) {
+        const ItemStack& cs = chest.slots[static_cast<std::size_t>(sel)];
+        if (cs.count > 0) {
+            const ItemDef& d = itemDef(cs.type);
+            desc = (zh ? d.nameZh : d.nameEn);
+            if (cs.count > 1)
+                desc += " ×" + std::to_string(cs.count);
+            if (const std::string chip = craftRowStats(zh, d); !chip.empty())
+                desc += "   " + chip;
+        }
+    } else if (sel >= CT_SLOTS && sel < 2 * CT_SLOTS) {
+        const int slotIdx = bagSlotForCell(sel);
+        const ItemStack& st = inv.slots[static_cast<std::size_t>(slotIdx)];
+        if (st.count > 0) {
+            const ItemDef& d = itemDef(st.type);
+            desc = (zh ? d.nameZh : d.nameEn);
+            if (st.count > 1)
+                desc += " ×" + std::to_string(st.count);
+            if (const std::string chip = craftRowStats(zh, d); !chip.empty())
+                desc += "   " + chip;
         }
     }
-
-    // Selected stack description (name + the craft panel's stat chip), or the
-    // empty state — a grid of empty cells alone does not say "already looted".
-    std::string desc;
-    if (n == 0) {
-        desc = zh ? "（空箱）" : "(empty)";
-    } else if (sel >= 0 && sel < n) {
-        const ItemDef& d = itemDef(stacks[sel].type);
-        desc = zh ? d.nameZh : d.nameEn;
-        if (stacks[sel].count > 1)
-            desc += " ×" + std::to_string(stacks[sel].count);
-        if (const std::string chip = craftRowStats(zh, d); !chip.empty())
-            desc += "   " + chip;
-    }
-    textMid(window, font, desc, 16, sf::Color(232, 226, 210),
-            WIN_W * 0.5f, y0 + SLOT + 18.f);
+    if (desc.empty())
+        desc = zh ? "（空格）" : "(empty cell)";
+    textMid(window, font, desc, 15, sf::Color(232, 226, 210), WIN_W * 0.5f,
+            CT_BOT_Y + CT_ROWS * (CT_CELL + CT_GAP) + 16.f);
 
     textMid(window, font,
-            n == 0 ? (zh ? "Esc 关闭" : "Esc: close")
-                   : (zh ? "方向键 选择   回车 取出   Esc 关闭"
-                         : "Arrows: pick   Enter: take   Esc: close"),
-            14, sf::Color(160, 150, 128), WIN_W * 0.5f, y0 + SLOT + 46.f);
+            zh ? "点击物品移入/移出   回车 转移   Esc 关闭"
+               : "Click: move between halves   Enter: move   Esc: close",
+            13, sf::Color(160, 150, 128), WIN_W * 0.5f,
+            CT_BOT_Y + CT_ROWS * (CT_CELL + CT_GAP) + 42.f);
 }
 
 
@@ -620,14 +653,14 @@ void drawInventoryPanel(
         return;
     const bool zh = (lang == Lang::ZH);
 
-    constexpr float SLOT = 46.f;
-    constexpr float GAP = 6.f;
+    // Geometry comes from ui.hpp (invX0/invY0/INV_CELL): the hit-test and the
+    // drawing must agree pixel for pixel or clicks land on the wrong cell.
+    constexpr float SLOT = INV_CELL;
+    constexpr float GAP  = INV_GAP;
     constexpr int COLS = 9;
     constexpr int ROWS = 4; // 3 backpack + 1 hotbar
-    const float gridW = COLS * SLOT + (COLS - 1) * GAP;
-    const float gridH = ROWS * SLOT + (ROWS - 1) * GAP;
-    const float x0 = (WIN_W - gridW) * 0.5f;
-    const float y0 = (WIN_H - gridH) * 0.5f + 10.f;
+    const float x0 = invX0();
+    const float y0 = invY0();
 
     textMid(window, font, zh ? "背包" : "Inventory", 20,
             sf::Color(226, 220, 200), WIN_W * 0.5f, y0 - 46.f);
@@ -714,11 +747,12 @@ void drawInventoryPanel(
             line = zh ? "（空）" : "(empty)";
         }
         textMid(window, font, line, 16, sf::Color(226, 220, 200),
-                WIN_W * 0.5f, y0 + gridH + 26.f);
+                WIN_W * 0.5f, y0 + 4.f * (SLOT + GAP) + 26.f);
     }
 
     textMid(window, font,
             zh ? "方向键 移动   回车 与选中格交换   0/Esc 关闭"
                : "Arrows: move   Enter: swap with selected   0/Esc: close",
-            14, sf::Color(160, 160, 172), WIN_W * 0.5f, y0 + gridH + 54.f);
+            14, sf::Color(160, 160, 172), WIN_W * 0.5f,
+            y0 + 4.f * (SLOT + GAP) + 54.f);
 }

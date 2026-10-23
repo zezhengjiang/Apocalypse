@@ -49,7 +49,7 @@ void Game::renderMenu(float dt) {
     // The row prints unconditionally; debugMode_ gates ONLY the F1 footer
     // hint — a key that does nothing must not be advertised.
     drawMainMenu(window_, uiFont_, uiFontOk_, lang_, menuSel_, has,
-                 debugMode_);
+                 debugMode_, modalHover());
     // Opening narration sits ON TOP of the menu (that is why it is a modal
     // over Menu rather than a new GameState: the world behind it keeps
     // drawing, nothing has to be initialized before the run exists).
@@ -191,9 +191,19 @@ int Game::modalHover() const {
     // differed across 37k px of panel rows — the keyboard-leak family again).
     // inputMuted_ gates the click already; this is its read twin, so a shot
     // frames the KEYBOARD state (cursor row), which is reproducible.
-    if (uiMode_ == UiModal::None || inputMuted_)
+    if (inputMuted_)
         return -1;
     const sf::Vector2f p = logicalMouse();
+    // No modal open: the main menu and the pause list are clickable too, so
+    // hover works there as well (drawn as a dim-gold row, distinct from the
+    // yellow keyboard selection).
+    if (uiMode_ == UiModal::None) {
+        if (state_ == GameState::Menu)
+            return mainMenuRowAt(p.y, anySaves());
+        if (state_ == GameState::Pause)
+            return pauseRowAt(p.y);
+        return -1;
+    }
     if (uiMode_ == UiModal::Browser) {
         const int r = browserRowAt(p.x, p.y);
         if (r < 0 || r >= static_cast<int>(browser_.size()))
@@ -211,6 +221,10 @@ int Game::modalHover() const {
         const int abs = panelRowFirst(craftSel_, n) + r;
         return abs < n ? abs : -1;
     }
+    if (uiMode_ == UiModal::Chest)
+        return containerCellAt(p.x, p.y); // 0..71 or -1
+    if (uiMode_ == UiModal::Inventory)
+        return invCellAt(p.x, p.y);       // bag slot index or -1
     if (uiMode_ == UiModal::Debug) {
         // Same window → absolute rule as craft: hover is the DRAW's row.
         const int r = craftRowAt(p.x, p.y);
@@ -330,75 +344,39 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return; // every other key is inert while the bag is open
     }
 
-    // ── Chest: focus-trapped, GRID cursor like the bag. Arrows walk the
-    //    aggregated stacks (chestStacks — the same list the panel draws, so
-    //    the highlight cannot point at a stack Enter would not take); Enter
-    //    takes that whole stack and closes once the chest is empty; a full
-    //    bag keeps the panel open with a toast. Esc closes and leaves the
-    //    contents alone.
+    // ── Container screen: chest above, bag below, one cursor over both
+    //    halves (0..71). Arrows move it, Enter transfers the stack in the
+    //    direction its half implies; clicking does the same thing directly
+    //    (see onModalClick). Esc closes.
     if (uiMode_ == UiModal::Chest) {
         if (key == K::Escape) {
-            uiMode_ = UiModal::None;
-            state_  = GameState::Game;
-            audio_.play(Sfx::MenuMove);
+            closeChestPanel();
             return;
         }
         if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(chests_.size())) {
-            uiMode_ = UiModal::None;
-            state_  = GameState::Game;
+            closeChestPanel();
             return; // stale target: never a dead end
         }
-        Chest& c = chests_[chestIdx_];
-        ChestStack stacks[9];
-        const int n = chestStacks(c, stacks, 9);
-        chestSel_ = std::clamp(chestSel_, 0, n > 0 ? n - 1 : 0);
-
-        if (key == K::Left || key == K::A || key == K::Up || key == K::W) {
-            if (n > 0)
-                chestSel_ = (chestSel_ + n - 1) % n;
+        const int total = 2 * CT_SLOTS;
+        int c = std::clamp(chestSel_, 0, total - 1);
+        if (key == K::Left || key == K::A) {
+            c = (c % CT_COLS == 0) ? c + CT_COLS - 1 : c - 1;
             audio_.play(Sfx::MenuMove);
-            return;
-        }
-        if (key == K::Right || key == K::D || key == K::Down || key == K::S) {
-            if (n > 0)
-                chestSel_ = (chestSel_ + 1) % n;
+        } else if (key == K::Right || key == K::D) {
+            c = (c % CT_COLS == CT_COLS - 1) ? c - (CT_COLS - 1) : c + 1;
             audio_.play(Sfx::MenuMove);
+        } else if (key == K::Up || key == K::W) {
+            c = (c - CT_COLS + total) % total;
+            audio_.play(Sfx::MenuMove);
+        } else if (key == K::Down || key == K::S) {
+            c = (c + CT_COLS) % total;
+            audio_.play(Sfx::MenuMove);
+        } else if (key == K::Enter || key == K::Space) {
+            transferChestCell(c);
             return;
         }
-        if (key == K::Enter || key == K::Space) {
-            if (n == 0) {
-                closeChestPanel();
-                return;
-            }
-            const ItemType want = stacks[chestSel_].type;
-            int taken = 0;
-            for (std::size_t i = 0; i < c.items.size();) {
-                if (c.items[i] == want && inv_.add(want)) {
-                    c.items.erase(c.items.begin() +
-                                  static_cast<std::ptrdiff_t>(i));
-                    ++taken;
-                } else {
-                    ++i;
-                }
-            }
-            if (taken > 0) {
-                audio_.play(Sfx::Pickup);
-                char buf[64];
-                std::snprintf(buf, sizeof buf,
-                              lang_ == Lang::ZH ? "取出 %d 件" : "Took %d",
-                              taken);
-                toast_ = buf;
-                toastTimer_ = 1.4f;
-            } else {
-                audio_.play(Sfx::Fail);
-                toast_ = lang_ == Lang::ZH ? "背包已满" : "Inventory full";
-                toastTimer_ = 1.2f;
-            }
-            if (c.empty())
-                closeChestPanel();
-            return;
-        }
-        return; // every other key is inert while the chest is open
+        chestSel_ = std::clamp(c, 0, total - 1);
+        return; // every other key is inert while the container is open
     }
 
     // ── NPC dialogue: focus-trapped. Lines advance LINEARLY and the LAST one
@@ -545,9 +523,63 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
 }
 
 void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
-    if (uiMode_ == UiModal::None || button != sf::Mouse::Button::Left)
+    if (button != sf::Mouse::Button::Left || inputMuted_)
         return; // plain gameplay clicks are untouched
     const sf::Vector2f p = window_.mapPixelToCoords(pos, baseView_);
+
+    // ── No modal: the main menu and the pause list accept clicks ──
+    // A click both SELECTS and activates, by re-entering the keyboard path
+    // (onKeyPressed(Enter)) instead of duplicating the activation logic —
+    // one behaviour, two input devices, so they cannot drift.
+    if (uiMode_ == UiModal::None) {
+        if (state_ == GameState::Menu) {
+            const int row = mainMenuRowAt(p.y, anySaves());
+            if (row < 0)
+                return;
+            menuSel_ = row;
+            onKeyPressed(sf::Keyboard::Key::Enter);
+        } else if (state_ == GameState::Pause) {
+            const int row = pauseRowAt(p.y);
+            if (row < 0)
+                return;
+            pauseSel_ = row;
+            onKeyPressed(sf::Keyboard::Key::Enter);
+        }
+        return;
+    }
+
+    // ── Container screen: a click moves that stack, the same action Enter
+    //    performs on the cursor. Chest cells go INTO the bag, bag cells go
+    //    INTO the chest (transferChestCell decides by half).
+    if (uiMode_ == UiModal::Chest) {
+        const int cell = containerCellAt(p.x, p.y);
+        if (cell < 0)
+            return;
+        chestSel_ = cell;
+        transferChestCell(cell);
+        return;
+    }
+
+    // ── Bag: click selects the cell; clicking the SELECTED cell swaps it with
+    //    the hotbar's active slot (the same move Enter makes).
+    if (uiMode_ == UiModal::Inventory) {
+        const int slot = invCellAt(p.x, p.y);
+        if (slot < 0)
+            return;
+        if (invCursor_ == slot)
+            handleModalKey(sf::Keyboard::Key::Enter);
+        else {
+            invCursor_ = slot;
+            audio_.play(Sfx::MenuMove);
+        }
+        return;
+    }
+
+    // ── Story / dialogue: a click is the Enter key (advance or end) ──
+    if (uiMode_ == UiModal::Story || uiMode_ == UiModal::Dialogue) {
+        handleModalKey(sf::Keyboard::Key::Enter);
+        return;
+    }
     if (uiMode_ == UiModal::Debug) {
         // Mouse = keyboard (the craft panel's exact contract): click selects,
         // click the SELECTED row again runs it.

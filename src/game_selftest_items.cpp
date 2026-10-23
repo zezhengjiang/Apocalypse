@@ -34,9 +34,15 @@ int Game::itemsSelfTest() {
     generateChests(a);
     generateChests(b);
     bool same = a.size() == b.size() && !a.empty();
-    for (std::size_t i = 0; same && i < a.size(); ++i)
-        same = a[i].x == b[i].x && a[i].y == b[i].y &&
-               a[i].items == b[i].items;
+    for (std::size_t i = 0; same && i < a.size(); ++i) {
+        same = a[i].x == b[i].x && a[i].y == b[i].y;
+        for (int k = 0; same && k < CHEST_SLOTS; ++k) {
+            const ItemStack& l = a[i].slots[static_cast<std::size_t>(k)];
+            const ItemStack& r = b[i].slots[static_cast<std::size_t>(k)];
+            same = l.type == r.type && l.count == r.count &&
+                   l.durability == r.durability;
+        }
+    }
     check(same, "two chest generations identical (positions + contents)");
 
     // ── 2/3. Flavour placement + the legacy Safe rule, world-wide ──
@@ -51,7 +57,10 @@ int Game::itemsSelfTest() {
         const int rr = std::clamp(static_cast<int>(ch.y / ROOM_PX), 0, ROOMS_N - 1);
         const int cc = std::clamp(static_cast<int>(ch.x / ROOM_PX), 0, ROOMS_N - 1);
         const District& d = districtAtRoom(rr, cc);
-        for (ItemType t : ch.items) {
+        for (const ItemStack& stk : ch.slots) {
+            if (stk.count <= 0)
+                continue;
+            const ItemType t = stk.type;
             if (static_cast<int>(t) >= static_cast<int>(ItemType::Cloth)) {
                 sawMaterial = true;
                 ++mats;
@@ -72,9 +81,13 @@ int Game::itemsSelfTest() {
     {
         const Chest& kit = a.back();
         const std::vector<ItemType> want = {
-            ItemType::Bread, ItemType::Bread, ItemType::Bread,
-            ItemType::CannedFood, ItemType::Water, ItemType::Medkit};
-        check(kit.items == want,
+            ItemType::Bread, ItemType::CannedFood, ItemType::Water,
+            ItemType::Medkit};
+        std::vector<ItemType> got;
+        for (const ItemStack& stk : kit.slots)
+            if (stk.count > 0)
+                got.push_back(stk.type);
+        check(got == want,
               "spawn-room starter kit unchanged (types, in order)");
         check(!kit.empty(), "the spawn chest actually has something in it");
     }
@@ -133,9 +146,9 @@ int Game::itemsSelfTest() {
     // it. That is the difference between "chests persist" and "chests are
     // regenerated and your loot came back".
     const std::size_t chestN = chests_.size();
-    std::vector<ItemType> firstChestItems;
+    std::array<ItemStack, CHEST_SLOTS> firstChestSlots{};
     if (!chests_.empty())
-        firstChestItems = chests_.front().items;
+        firstChestSlots = chests_.front().slots;
     if (!writeNewSlot())
         check(false, "v4 slot written");
     inv_ = Inventory{};      // scramble: only the file can restore this
@@ -154,8 +167,8 @@ int Game::itemsSelfTest() {
               "material-bearing ground list round-trips (size)");
         check(chests_.size() == chestN,
               "v10: every chest round-trips (count)");
-        check(!chests_.empty() && chests_.front().items == firstChestItems,
-              "v10: a chest's CONTENTS round-trip (not regenerated)");
+        check(!chests_.empty() && chests_.front().slots == firstChestSlots,
+              "v12: a chest's SLOTS round-trip (contents, not regenerated)");
     }
     clearAllSaves();
 
@@ -548,8 +561,9 @@ int Game::itemsSelfTest() {
                         if (ln.rfind("gitem ", 0) == 0)
                             continue;
                         if (ln.rfind("chests ", 0) == 0 ||
-                            ln.rfind("chest ", 0) == 0)
-                            continue; // v10 containers
+                            ln.rfind("chest ", 0) == 0 ||
+                            ln.rfind("cs ", 0) == 0)
+                            continue; // containers (v10+, v12 stack rows)
                         if (ln.rfind("slot ", 0) == 0) {
                             std::istringstream ss(ln);
                             std::string kw;

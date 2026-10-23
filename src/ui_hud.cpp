@@ -23,7 +23,7 @@ using ui_draw::textRow; // the one helper this block shares with ui.cpp
 } // namespace
 
 void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                      Lang lang, int pauseSel, bool hasSave) {
+                      Lang lang, int pauseSel, bool hasSave, int hover) {
     // Dim backdrop first: it must appear even if the font failed to load,
     // otherwise pausing has no visible feedback at all.
     sf::RectangleShape dim({static_cast<float>(WIN_W), static_cast<float>(WIN_H)});
@@ -45,7 +45,9 @@ void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontO
     for (int i = 0; i < PAUSE_COUNT; ++i) {
         std::string s = (i == pauseSel ? "> " : "   ");
         s += zh ? itemsZh[i] : itemsEn[i];
-        sf::Color c = (i == pauseSel) ? sf::Color::Yellow : sf::Color::White;
+        sf::Color c = (i == pauseSel) ? sf::Color::Yellow
+                     : (i == hover)  ? sf::Color(206, 186, 120)
+                                     : sf::Color::White;
         if (i == PAUSE_LOAD && !hasSave)
             c.a = 110; // nothing to read → dim, but stay selectable
                        // (identical to the main-menu 继续/Continue affordance)

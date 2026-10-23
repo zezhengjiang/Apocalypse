@@ -180,6 +180,7 @@ private:
     void closeStory(bool startRunNow); // Story modal exit (always starts the run)
     void closeDialogue();              // Dialogue exit (resets the NPC cursor)
     void closeChestPanel();            // Chest exit (resets the stack cursor)
+    void transferChestCell(int cell);  // move one stack between chest and bag
     void handleModalKey(sf::Keyboard::Key key);
     void onModalClick(sf::Mouse::Button button, sf::Vector2i pos);
     void activateConfirm(); // 确认 → title (no save, by design)

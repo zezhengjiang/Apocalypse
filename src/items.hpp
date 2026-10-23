@@ -83,6 +83,10 @@ constexpr float  ITEM_BOX     = 26.f; // drawn size in world px (square)
 constexpr float  ITEM_PICKUP_TOL = 6.f; // pickup slightly reaches out
 
 struct ItemStack {
+    // Value equality: tests compare whole chest/bag contents, and the save
+    // round-trip asserts "the slots came back", not just the types.
+    friend bool operator==(const ItemStack&, const ItemStack&) = default;
+
     ItemType type = ItemType::Bread;
     int      count = 0;        // 0 ⇒ empty slot
     // Weapon durability — hits left until the item breaks (step C). Lives
@@ -157,20 +161,26 @@ const NPCDialogue& npcDialogue(int id); // dialogue for NPC type `id`
 void generateNPCs(std::vector<NPC>& out);
 
 // ── Chests ──────────────────────────────────────────────────────────────
-// World loot lives in CHESTS, not on the floor: a scattered bread loaf
-// reads as debris, a chest reads as "someone put this here". The container
-// also gives the loot a reason to exist (you open it deliberately) and the
-// take-all button a home.
+// World loot lives in CHESTS, not on the floor: a scattered bread loaf reads
+// as debris, a chest reads as "someone put this here".
 //
-// A chest is a position plus a list of items. Emptying it is the only
-// mutation; an empty chest stays in the world (drawn open) so the player can
-// see they have already been through the room.
-struct Chest {
-    float x = 0.f;   // world px, top-left of the drawn box
-    float y = 0.f;
-    std::vector<ItemType> items; // what is still inside
+// A chest is a 36-SLOT container with the same stack model as the player's
+// bag (type + count + durability). It has to be stacks, not a bare list of
+// items: putting a 64-stack of bread into a chest must take ONE cell, not
+// sixty-four.
+constexpr int CHEST_SLOTS = 36;
 
-    bool empty() const { return items.empty(); }
+struct Chest {
+    float x = 0.f; // world px, top-left of the drawn box
+    float y = 0.f;
+    std::array<ItemStack, CHEST_SLOTS> slots{};
+
+    bool empty() const {
+        for (const ItemStack& st : slots)
+            if (st.count > 0)
+                return false;
+        return true;
+    }
 };
 
 // Deterministic chest placement + contents: same rooms, same chests, same
@@ -178,17 +188,23 @@ struct Chest {
 // The spawn room gets ONE chest holding the old starter kit.
 void generateChests(std::vector<Chest>& out);
 
-// One displayed stack of a chest (identical types merged, first-seen order).
-struct ChestStack {
-    ItemType type = ItemType::Bread;
-    int      count = 0;
-};
+// First free cell, or -1 when the chest is full. Used by the transfer code
+// and by generation.
+int chestFreeSlot(const Chest& chest);
 
-// Collapse `chest.items` into up to `cap` stacks and return how many were
-// written. Shared by the panel's drawing and its key handling so the cursor
-// can never point at a different stack than the one Enter takes — the same
-// "one source for draw/hover/click" rule the craft panel follows.
-int chestStacks(const Chest& chest, ChestStack* out, int cap);
+// Put one item into the chest, merging into a matching stack when possible.
+// Returns false when there is no room.
+bool chestAdd(Chest& chest, ItemType t, int count = 1);
+
+// Move a whole stack from `src` into `inv`, PRESERVING durability (a worn bat
+// must not arrive at full life — that would be a free repair). Empties `src`
+// on success and returns true; leaves it untouched and returns false when the
+// destination cannot take everything.
+bool invMoveIn(Inventory& inv, ItemStack& src);
+
+// Same, into a chest. Weapons land in their own cell; everything else merges
+// into a matching stack first.
+bool chestMoveIn(Chest& chest, ItemStack& src);
 
 // Solid world entities: would the box [l,r]x[t,b] enter a chest or a survivor
 // that the CURRENT box [cl,cr]x[ct,cb] is not already inside?

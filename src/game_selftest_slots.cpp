@@ -251,9 +251,21 @@ int Game::slotsSelfTest() {
                     if (si >= HOTBAR_SLOTS)
                         continue; // backpack rows did not exist before v11
                 }
-                if (toVersion < 10 &&
-                    (l.rfind("chests ", 0) == 0 || l.rfind("chest ", 0) == 0))
-                    continue; // containers did not exist before v10
+                // Containers: v≤9 has no block at all; v10/v11 had the OLD
+                // shape (bare types, one item per cell) which the v12 rows
+                // cannot be re-expressed as without buffering the cs lines.
+                // Zeroing the block is a faithful file for those versions —
+                // these fixtures test the SLOT/clock/gate ladders, not loot.
+                if (toVersion < 10 && l.rfind("chests ", 0) == 0) {
+                    continue; // no chests block before v10
+                }
+                if (toVersion < 12 && l.rfind("chests ", 0) == 0) {
+                    out += "chests 0\n";
+                    continue;
+                }
+                if (toVersion < 12 &&
+                    (l.rfind("chest ", 0) == 0 || l.rfind("cs ", 0) == 0))
+                    continue;
                 const bool dropWarn = toVersion < 3 && l.rfind("warn ", 0) == 0;
                 const bool dropClock = toVersion < 2 &&
                     (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);

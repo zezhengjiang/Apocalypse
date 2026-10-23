@@ -36,6 +36,40 @@ void Game::openCraftModal() {
 // `startRun` is the only exit, whether the player read all pages or skipped
 // with Esc — so the story can never leave the game in a half-entered state
 // (menu with the narration gone but no run started).
+// ── Container transfer ─────────────────────────────────────────────────
+// One stack per call, direction decided by WHICH HALF the cell is in:
+// chest cells (0..35) move INTO the bag, bag cells (36..71) move INTO the
+// chest. Whole stacks move, and weapons keep their durability (invMoveIn /
+// chestMoveIn) — a worn bat must not come back repaired.
+void Game::transferChestCell(int cell) {
+    if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(chests_.size()))
+        return;
+    if (cell < 0 || cell >= 2 * CT_SLOTS)
+        return;
+    Chest& ch = chests_[chestIdx_];
+    bool moved = false;
+    if (cell < CT_SLOTS) {
+        ItemStack& src = ch.slots[static_cast<std::size_t>(cell)];
+        if (src.count > 0)
+            moved = invMoveIn(inv_, src);
+    } else {
+        ItemStack& src = inv_.slots[static_cast<std::size_t>(bagSlotForCell(cell))];
+        if (src.count > 0)
+            moved = chestMoveIn(ch, src);
+    }
+    if (moved)
+        audio_.play(Sfx::Pickup);
+    else {
+        audio_.play(Sfx::Fail);
+        toast_ = (cell < CT_SLOTS)
+                     ? (lang_ == Lang::ZH ? "背包已满" : "Bag is full")
+                     : (lang_ == Lang::ZH ? "箱子已满" : "Chest is full");
+        toastTimer_ = 1.2f;
+    }
+    if (ch.empty())
+        closeChestPanel();
+}
+
 // ── Chest panel exit ───────────────────────────────────────────────────
 // One place for the three ways out (Esc, Enter on an empty chest, and the
 // last stack leaving), so the cursor reset can never be forgotten on one of

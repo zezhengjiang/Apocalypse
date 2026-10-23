@@ -93,8 +93,92 @@ int stepMainMenuEntry(int cur, int dir, bool hasSave);
 // The 调试 row is printed UNCONDITIONALLY (it IS the entry — see
 // MainMenuEntry). `debugMode` gates only the F1 footer HINT: a key that
 // does nothing must not be advertised, and F1 lives for the process only.
+// ── Row hit-tests (menus) ────────────────────────────────────────────────
+// Same rule as the panels: the 6 px gap belongs to the row ABOVE it, and the
+// label rows start where they are drawn. Draw, hover and click all take the
+// answer from here, so a clickable row is always the row drawn at that y.
+constexpr float MENU_ROW_Y0    = 256.f;
+constexpr float MENU_ROW_PITCH = 52.f;
+constexpr float PAUSE_ROW_Y0    = 330.f;
+constexpr float PAUSE_ROW_PITCH = 62.f;
+
+// MENU_* id at that y, or -1. `hasSave` decides whether the Load row exists
+// (it is the only conditional entry, and it is FIRST).
+inline int mainMenuRowAt(float y, bool hasSave) {
+    const int rows = hasSave ? MENU_COUNT : MENU_COUNT - 1;
+    for (int i = 0; i < rows; ++i) {
+        const float top = MENU_ROW_Y0 + static_cast<float>(i) * MENU_ROW_PITCH - 6.f;
+        if (y >= top && y < top + MENU_ROW_PITCH) {
+            // Without a save the drawn order is NEW_RUN..EXIT = ids 1..4.
+            return hasSave ? i : i + 1;
+        }
+    }
+    return -1;
+}
+
+// PAUSE_* id at that y, or -1 (all five entries are always drawn).
+inline int pauseRowAt(float y) {
+    for (int i = 0; i < PAUSE_COUNT; ++i) {
+        const float top = PAUSE_ROW_Y0 + static_cast<float>(i) * PAUSE_ROW_PITCH - 6.f;
+        if (y >= top && y < top + PAUSE_ROW_PITCH)
+            return i;
+    }
+    return -1;
+}
+
+// ── Container screen (chest on top, the player's bag below) ──────────────
+// Geometry for the DRAW, the hover test and the click test: one definition,
+// so a cell can never highlight where a click would land somewhere else.
+//   0..35  = the chest's 36 cells (4 rows of 9)
+//   36..71 = the player's 36 slots (3 backpack rows + the hotbar row)
+constexpr int   CT_COLS  = 9;
+constexpr int   CT_ROWS  = 4;
+constexpr int   CT_SLOTS = CT_COLS * CT_ROWS; // 36 per grid
+constexpr float CT_CELL  = 36.f;
+constexpr float CT_GAP   = 4.f;
+constexpr float CT_W     = CT_COLS * CT_CELL + (CT_COLS - 1) * CT_GAP;
+constexpr float CT_TOP_Y = 168.f;  // chest grid top
+constexpr float CT_BOT_Y = 386.f;  // player grid top
+
+inline float ctX0() { return (WIN_W - CT_W) * 0.5f; }
+
+// Cell under a logical point: 0..71, or -1. Gaps and the space between the
+// two grids are dead, so a click there does nothing.
+inline int containerCellAt(float x, float y) {
+    const float x0 = ctX0();
+    if (x < x0 || x >= x0 + CT_W)
+        return -1;
+    const int col = static_cast<int>((x - x0) / (CT_CELL + CT_GAP));
+    if (col < 0 || col >= CT_COLS)
+        return -1;
+    if (x - x0 - static_cast<float>(col) * (CT_CELL + CT_GAP) >= CT_CELL)
+        return -1; // the gap between columns
+    for (int g = 0; g < 2; ++g) {
+        const float gy = (g == 0) ? CT_TOP_Y : CT_BOT_Y;
+        if (y < gy || y >= gy + CT_ROWS * (CT_CELL + CT_GAP))
+            continue;
+        const int row = static_cast<int>((y - gy) / (CT_CELL + CT_GAP));
+        if (row < 0 || row >= CT_ROWS)
+            return -1;
+        if (y - gy - static_cast<float>(row) * (CT_CELL + CT_GAP) >= CT_CELL)
+            return -1; // the gap between rows
+        return g * CT_SLOTS + row * CT_COLS + col;
+    }
+    return -1;
+}
+
+// Player-grid cell (36..71) -> Inventory slot index (0..35), matching the
+// drawing order: backpack first, hotbar last.
+inline int bagSlotForCell(int cell) {
+    const int i = cell - CT_SLOTS;
+    return (i < CT_SLOTS - HOTBAR_SLOTS) ? (i + HOTBAR_SLOTS) : (i - (CT_SLOTS - HOTBAR_SLOTS));
+}
+
+// `hover` is the MENU_* id under the cursor (-1 = none): drawn as a subtle
+// marker so the clickable row is visible before it is clicked.
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, int menuSel, bool hasSave, bool debugMode);
+                  Lang lang, int menuSel, bool hasSave, bool debugMode,
+                  int hover = -1);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger
@@ -312,7 +396,7 @@ inline int confirmButtonAt(float x, float y) {
 // `hasSave` dims the 读取/Load entry when there is no slot to read —
 // the same affordance the main menu uses for 继续/Continue.
 void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                      Lang lang, int pauseSel, bool hasSave);
+                      Lang lang, int pauseSel, bool hasSave, int hover = -1);
 
 // ── HUD: status bars (top-left, bilingual labels) ───────────────────
 // Bars display on a 0..100 scale (STAT_DISPLAY_SCALE × the 0..20 MC model).
@@ -333,6 +417,33 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
 void drawDeathOverlay(sf::RenderWindow& window, const sf::Font& font,
                        bool fontOk, Lang lang);
 
+// Bag panel geometry (draw + hit-test share it, so a cell cannot highlight
+// somewhere a click would not land): 4 rows of 9, backpack first.
+constexpr float INV_CELL = 46.f;
+constexpr float INV_GAP  = 6.f;
+inline float invX0() { return (WIN_W - (9.f * INV_CELL + 8.f * INV_GAP)) * 0.5f; }
+inline float invY0() { return (WIN_H - (4.f * INV_CELL + 3.f * INV_GAP)) * 0.5f + 10.f; }
+
+// Bag SLOT index (0..35) under a logical point, or -1. The drawing order is
+// backpack rows first and the hotbar last, which is the same mapping
+// bagSlotForCell uses for the container screen.
+inline int invCellAt(float x, float y) {
+    const float x0 = invX0(), y0 = invY0();
+    const float pitch = INV_CELL + INV_GAP;
+    if (x < x0 || x >= x0 + 9.f * pitch || y < y0 || y >= y0 + 4.f * pitch)
+        return -1;
+    const int col = static_cast<int>((x - x0) / pitch);
+    const int row = static_cast<int>((y - y0) / pitch);
+    if (col < 0 || col >= 9 || row < 0 || row >= 4)
+        return -1;
+    if (x - x0 - static_cast<float>(col) * pitch >= INV_CELL ||
+        y - y0 - static_cast<float>(row) * pitch >= INV_CELL)
+        return -1; // the gaps are dead
+    const int i = row * 9 + col;
+    return (i < CT_SLOTS - HOTBAR_SLOTS) ? (i + HOTBAR_SLOTS)
+                                         : (i - (CT_SLOTS - HOTBAR_SLOTS));
+}
+
 // ── Inventory panel (the bag) ────────────────────────────────────────
 // 27 backpack slots in three rows, the 9 hotbar slots in a fourth. The
 // cursor walks all 36; Enter swaps the cursor slot with the SELECTED hotbar
@@ -350,9 +461,11 @@ void drawInventoryPanel(
 // ── Chest panel ──────────────────────────────────────────────────────
 // Lists the container's remaining contents and the take-all/close keys.
 // `chest` is read-only here: the caller owns the mutation.
+// Container screen: the chest's 36 cells on top, the player's 36 below.
+// `sel`/`hover` are container CELLS (0..71, see containerCellAt).
 void drawChestPanel(
     sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
-    const Chest& chest, int sel,
+    const Chest& chest, const Inventory& inv, int sel, int hover,
     const std::array<sf::Texture,
                      static_cast<std::size_t>(ItemType::Count)>& itemTex,
     const std::array<bool,

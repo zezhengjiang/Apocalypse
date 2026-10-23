@@ -687,6 +687,39 @@ void generateNPCs(std::vector<NPC>& out) {
 // holds one chest with those N items inside, so the economy is untouched
 // and the floor stops reading as debris.
 
+int chestFreeSlot(const Chest& chest) {
+    for (int i = 0; i < CHEST_SLOTS; ++i)
+        if (chest.slots[static_cast<std::size_t>(i)].count == 0)
+            return i;
+    return -1;
+}
+
+bool chestAdd(Chest& chest, ItemType t, int count) {
+    if (count <= 0)
+        return false;
+    const ItemDef& d = itemDef(t);
+    // Weapons never merge (durability lives on the instance) — the same rule
+    // Inventory::add follows, so two bats are two cells.
+    if (d.category != ItemCategory::Weapon) {
+        for (ItemStack& st : chest.slots) {
+            if (st.count > 0 && st.type == t && st.count < STACK_MAX) {
+                const int room = STACK_MAX - st.count;
+                if (count <= room) {
+                    st.count += count;
+                    return true;
+                }
+            }
+        }
+    }
+    if (count > 1)
+        return false; // callers pass 1; refuse rather than split silently
+    const int i = chestFreeSlot(chest);
+    if (i < 0)
+        return false;
+    chest.slots[static_cast<std::size_t>(i)] = {t, 1, d.durability};
+    return true;
+}
+
 void generateChests(std::vector<Chest>& out) {
     out.clear();
     out.reserve(64);
@@ -722,7 +755,7 @@ void generateChests(std::vector<Chest>& out) {
                 ItemType t = lootTypeFor(flavor, roll);
                 if (tag == DistrictTag::Safe && t == ItemType::Medkit)
                     t = ItemType::Water; // havens stock sustenance, not kits
-                chest.items.push_back(t);
+                chestAdd(chest, t);
             }
             out.push_back(std::move(chest));
         }
@@ -736,31 +769,12 @@ void generateChests(std::vector<Chest>& out) {
         Chest kit;
         kit.x = C - 60.f;
         kit.y = C - 150.f;
-        kit.items = {ItemType::Bread, ItemType::Bread, ItemType::Bread,
-                     ItemType::CannedFood, ItemType::Water, ItemType::Medkit};
+        for (ItemType t : {ItemType::Bread, ItemType::Bread, ItemType::Bread,
+                           ItemType::CannedFood, ItemType::Water,
+                           ItemType::Medkit})
+            chestAdd(kit, t);
         out.push_back(std::move(kit));
     }
-}
-
-// ── Chest stacks: the one list draw + keys both read ────────────────────
-int chestStacks(const Chest& chest, ChestStack* out, int cap) {
-    int n = 0;
-    for (ItemType t : chest.items) {
-        bool merged = false;
-        for (int i = 0; i < n; ++i)
-            if (out[i].type == t) {
-                ++out[i].count;
-                merged = true;
-                break;
-            }
-        if (!merged) {
-            if (n >= cap)
-                continue; // panel cap reached; the extra rows are simply not
-                          // shown (generation never gets near it)
-            out[n++] = {t, 1};
-        }
-    }
-    return n;
 }
 
 // ── Solid world entities (chests + survivors) ───────────────────────────
@@ -784,4 +798,81 @@ bool blockedByWorldEntities(const std::vector<Chest>& chests,
         if (hits(n.x, n.y))
             return true;
     return false;
+}
+
+// ── Whole-stack transfers (container screen) ────────────────────────────
+bool invMoveIn(Inventory& inv, ItemStack& src) {
+    if (src.count <= 0)
+        return false;
+    const ItemDef& d = itemDef(src.type);
+    if (d.category == ItemCategory::Weapon) {
+        // One weapon, one cell, durability carried over verbatim.
+        for (ItemStack& st : inv.slots)
+            if (st.count == 0) {
+                st = src;
+                src = ItemStack{};
+                return true;
+            }
+        return false;
+    }
+    int left = src.count;
+    for (ItemStack& st : inv.slots) {
+        if (left <= 0)
+            break;
+        if (st.count > 0 && st.type == src.type && st.count < STACK_MAX) {
+            const int room = std::min(left, STACK_MAX - st.count);
+            st.count += room;
+            left -= room;
+        }
+    }
+    for (ItemStack& st : inv.slots) {
+        if (left <= 0)
+            break;
+        if (st.count == 0) {
+            st = {src.type, std::min(left, STACK_MAX), 0};
+            left -= st.count;
+        }
+    }
+    const bool all = (left == 0);
+    src.count = left; // leftovers stay in the source
+    if (src.count == 0)
+        src = ItemStack{};
+    return all;
+}
+
+bool chestMoveIn(Chest& chest, ItemStack& src) {
+    if (src.count <= 0)
+        return false;
+    const ItemDef& d = itemDef(src.type);
+    if (d.category == ItemCategory::Weapon) {
+        const int i = chestFreeSlot(chest);
+        if (i < 0)
+            return false;
+        chest.slots[static_cast<std::size_t>(i)] = src;
+        src = ItemStack{};
+        return true;
+    }
+    int left = src.count;
+    for (ItemStack& st : chest.slots) {
+        if (left <= 0)
+            break;
+        if (st.count > 0 && st.type == src.type && st.count < STACK_MAX) {
+            const int room = std::min(left, STACK_MAX - st.count);
+            st.count += room;
+            left -= room;
+        }
+    }
+    for (ItemStack& st : chest.slots) {
+        if (left <= 0)
+            break;
+        if (st.count == 0) {
+            st = {src.type, std::min(left, STACK_MAX), 0};
+            left -= st.count;
+        }
+    }
+    const bool all = (left == 0);
+    src.count = left;
+    if (src.count == 0)
+        src = ItemStack{};
+    return all;
 }

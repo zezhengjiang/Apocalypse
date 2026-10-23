@@ -57,6 +57,11 @@
 //   v11 — the bag grows: 9 hotbar + 27 backpack slots, so `slot` lines go from
 //        9 to 36. v≤10 files have 9 and the reader stops there; `selected`
 //        still indexes the HOTBAR only (a weapon must be moved down to be used).
+//   v12 — chests become 36-SLOT STACK containers (the same type/count/dur
+//        model as the bag), so the container screen can hold a 64-stack in one
+//        cell. The wire shape changes: `chest <x> <y> <used>` followed by
+//        `used` rows of `cs <slot> <type> <count> <dur>`. v10/v11 files keep
+//        their old bare-type list and arrive as one-item-per-cell stacks.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -100,7 +105,7 @@
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 11;
+inline constexpr int SAVE_VERSION = 12;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──

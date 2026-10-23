@@ -149,10 +149,18 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
     // and the apply bridge regenerates containers deterministically).
     out << "chests " << s.chests.size() << '\n';
     for (const Chest& c : s.chests) {
-        out << "chest " << c.x << ' ' << c.y << ' ' << c.items.size();
-        for (ItemType t : c.items)
-            out << ' ' << static_cast<int>(t);
-        out << '\n';
+        int used = 0;
+        for (const ItemStack& st : c.slots)
+            if (st.count > 0)
+                ++used;
+        out << "chest " << c.x << ' ' << c.y << ' ' << used << '\n';
+        for (int i = 0; i < CHEST_SLOTS; ++i) {
+            const ItemStack& st = c.slots[static_cast<std::size_t>(i)];
+            if (st.count <= 0)
+                continue;
+            out << "cs " << i << ' ' << static_cast<int>(st.type) << ' '
+                << st.count << ' ' << st.durability << '\n';
+        }
     }
 
     out << "enemy " << s.enemies.size() << '\n';
@@ -284,6 +292,35 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
     // 9 slots on v≤10 (hotbar only), 36 from v11 (backpack included). The
     // rest of the bag stays default-empty for old files, which is exactly
     // what those builds had.
+    // One validator for every (type,count,dur) triple on disk: inventory slots
+    // AND chest slots. Two copies of these rules would eventually disagree,
+    // and the weapon/lifetime cases are exactly where a wrong answer is
+    // dangerous (a torch that reads as already burnt out, a bat with 0 life).
+    const auto validStack = [version](int type, int count, int dur) {
+        if (!inRange(type, 0, maxTypeFor(version)) ||
+            !inRange(count, 0, STACK_MAX))
+            return false;
+        const ItemDef& d = itemDef(static_cast<ItemType>(type));
+        if (d.category == ItemCategory::Weapon) {
+            // Weapons are one-count stacks with a live lifetime.
+            if (count > 0 && (count != 1 || !inRange(dur, 1, d.durability)))
+                return false;
+            if (count == 0 && dur != 0)
+                return false;
+            return true;
+        }
+        if (version >= 7 && d.durability > 0) {
+            // Lifetime item (the torch): fuel IS the stack's meaning.
+            if (count > 0 && !inRange(dur, 1, d.durability))
+                return false;
+            if (count == 0 && dur != 0)
+                return false;
+            return true;
+        }
+        // Everything else: dur must stay 0 (pre-v7 torches included).
+        return dur == 0;
+    };
+
     const int slotCount = (version >= 11) ? INV_SLOTS : HOTBAR_SLOTS;
     for (int i = 0; i < slotCount; ++i) {
         int idx = -1, type = 0, count = 0, dur = 0;
@@ -297,30 +334,8 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
             !inRange(count, 0, STACK_MAX))
             return false;
         const ItemDef& d = itemDef(static_cast<ItemType>(type));
-        if (d.category == ItemCategory::Weapon) {
-            // A weapon is a one-count stack with a live lifetime: 1..max.
-            // count==0 would be an empty slot (dur must be 0 too). Same rule
-            // on EVERY version that can name a weapon (v5 value gate).
-            if (count > 0 && (count != 1 || !inRange(dur, 1, d.durability)))
-                return false;
-            if (count == 0 && dur != 0)
-                return false;
-        } else if (version >= 7 && d.durability > 0) {
-            // v7+ lifetime item (the torch): fuel IS the stack's meaning, so
-            // count>0 ⇔ dur ∈ 1..max and an empty slot ⇔ dur 0. A v7 file
-            // with a 0-fuel live torch is corruption (the apply-side upgrade
-            // fill only exists for PRE-v7 shapes) → reject, never spawn a
-            // torch that reads as already burnt out.
-            if (count > 0 && !inRange(dur, 1, d.durability))
-                return false;
-            if (count == 0 && dur != 0)
-                return false;
-        } else if (dur != 0) {
-            // Pre-v7 files (torches were fuel-less there: dur 0 default) and
-            // every non-lifetime item on any version: dur must be 0 — the
-            // original corruption rule, unchanged for those shapes.
+        if (!validStack(type, count, dur))
             return false;
-        }
         s.inv.slots[i] = {static_cast<ItemType>(type), count, dur};
     }
 
@@ -368,9 +383,13 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         s.groundItems.push_back({static_cast<ItemType>(type), x, y});
     }
 
-    // chests <count> + chest <x> <y> <n> <type...>   (v10)
-    // Absent on v≤9: those files predate containers, and the apply bridge
-    // regenerates them deterministically, so nothing is lost.
+    // ── chests (v10+) ───────────────────────────────────────────────────
+    // Two shapes, because the container model changed:
+    //   v10..v11 — `chest <x> <y> <n> <type...>`: n bare types, one item each.
+    //   v12+     — `chest <x> <y> <used>` then `used` rows of
+    //              `cs <slot> <type> <count> <dur>`: real stacks, so a
+    //              64-stack occupies one cell instead of sixty-four.
+    // A v≤9 file has no block at all and the apply bridge regenerates.
     if (version >= 10) {
         int cCount = 0;
         if (!next() || !parseLine(line, "chests", cCount) ||
@@ -381,31 +400,45 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         for (int i = 0; i < cCount; ++i) {
             if (!next())
                 return false;
-            // Variable-length tail, so this one cannot use parseLine (which
-            // demands the line be fully consumed by a FIXED argument list).
-            // Same strictness by hand: keyword, three fields, exactly n types,
-            // then EOF — trailing junk fails the read.
             std::istringstream is(line);
             std::string w;
             int n = 0;
             float x = 0.f, y = 0.f;
             if (!(is >> w) || w != "chest" || !(is >> x >> y >> n) ||
-                !inRange(n, 0, 16) || !allFinite(x, y) || !inWorld(x) ||
-                !inWorld(y))
+                !inRange(n, 0, CHEST_SLOTS) || !allFinite(x, y) ||
+                !inWorld(x) || !inWorld(y))
                 return false;
             Chest c;
             c.x = x;
             c.y = y;
-            c.items.reserve(static_cast<std::size_t>(n));
-            for (int k = 0; k < n; ++k) {
-                int type = 0;
-                if (!(is >> type) || !inRange(type, 0, maxTypeFor(version)))
-                    return false;
-                c.items.push_back(static_cast<ItemType>(type));
+            if (version >= 12) {
+                for (int k = 0; k < n; ++k) {
+                    int idx = -1, type = 0, count = 0, dur = 0;
+                    if (!next() || !parseLine(line, "cs", idx, type, count, dur))
+                        return false;
+                    if (!inRange(idx, 0, CHEST_SLOTS - 1) ||
+                        !validStack(type, count, dur))
+                        return false;
+                    if (c.slots[static_cast<std::size_t>(idx)].count != 0)
+                        return false; // duplicate cell
+                    c.slots[static_cast<std::size_t>(idx)] = {
+                        static_cast<ItemType>(type), count, dur};
+                }
+            } else {
+                // v10/v11: the rest of the line is n bare type values.
+                for (int k = 0; k < n; ++k) {
+                    int type = 0;
+                    if (!(is >> type) ||
+                        !inRange(type, 0, maxTypeFor(version)))
+                        return false;
+                    c.slots[static_cast<std::size_t>(k)] = {
+                        static_cast<ItemType>(type), 1,
+                        itemDef(static_cast<ItemType>(type)).durability};
+                }
+                is >> std::ws;
+                if (!is.eof())
+                    return false; // trailing junk
             }
-            is >> std::ws;
-            if (!is.eof())
-                return false;
             s.chests.push_back(std::move(c));
         }
     }
