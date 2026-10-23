@@ -118,7 +118,7 @@ if(Python3_Interpreter_FOUND)
     # (.cmake-format.yaml) — the paths are long enough to blow past it inline.
     set(_font_gate "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_font_coverage.py")
     set(_lint_gate "${CMAKE_CURRENT_SOURCE_DIR}/tools/lint_python.py")
-    set(_icon_gate "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_item_icons.py")
+    set(_art_gate "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_art.py")
 
     add_test(NAME font
              COMMAND "${Python3_EXECUTABLE}" "${_font_gate}"
@@ -134,12 +134,13 @@ if(Python3_Interpreter_FOUND)
              WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(lint PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 
-    # Item placeholder art gate: resolution / anti-aliasing / clipping /
-    # distinctness of models/things/*.png (see the script's docstring for why
-    # each one is measurable). Pillow is pulled through uv, and the usual
-    # 0/1/77 convention applies so a machine without it reports "did not run".
-    add_test(NAME icons
-             COMMAND "${Python3_EXECUTABLE}" "${_icon_gate}"
+    # Art gate: item icons (models/things) AND the world sprites
+    # (models/npc, models/chests) — sizes, transparency, and the ANCHOR
+    # contract the renderer relies on (NPC feet on the bottom edge). See the
+    # script's docstring for why each property is measurable. Pillow is pulled
+    # through uv; the usual 0/1/77 convention applies.
+    add_test(NAME art
+             COMMAND "${Python3_EXECUTABLE}" "${_art_gate}"
              WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(icons PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(art PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

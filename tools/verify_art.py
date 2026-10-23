@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the generated item placeholders are actually usable art.
+"""Check the repo's art assets are actually usable sprites.
 
 Why this exists: models/things/*.png is a MIXED directory — four curated
 330-350 px artworks (Bread / CannedFood / Medkit / Water) and eleven
@@ -147,14 +147,74 @@ def main() -> int:
         if len(names) > 1:
             fails.append(f"identical images: {', '.join(names)}")
 
+    # ── World art: NPC + chest sprites ──────────────────────────────────
+    # These have an ANCHOR contract the renderer depends on: NPC art is
+    # authored on the player's canvas (190x307) with the feet ON the bottom
+    # edge, and chests are bottom-flush in a square canvas. Break that (for
+    # example by re-running tools/prepare_npc_sprites.py with a different
+    # crop) and every survivor floats or sinks — silently, because it still
+    # "looks like art". Hence: measured here, not eyeballed.
+    npc_path = os.path.join(ROOT, "models", "npc")
+    chest_path = os.path.join(ROOT, "models", "chests")
+    npc_names = ["settler", "trader", "medic", "guard", "librarian"]
+    for name in npc_names:
+        path = os.path.join(npc_path, name + ".png")
+        if not os.path.exists(path):
+            fails.append(f"npc/{name}.png missing")
+            continue
+        im = Image.open(path).convert("RGBA")
+        w, h = im.size
+        bbox = im.getbbox()
+        alph = im.getchannel("A")
+        transparent = sum(1 for v in alph.getdata() if v < 8)
+        if (w, h) != (190, 307):
+            fails.append(f"npc/{name}.png is {w}x{h}, expected 190x307 "
+                         "(the player canvas the anchor maths assumes)")
+        if bbox is None:
+            fails.append(f"npc/{name}.png is fully transparent")
+            continue
+        if bbox[3] != h:
+            fails.append(f"npc/{name}.png content stops {h - bbox[3]}px above "
+                         "the bottom edge — the feet must sit ON it")
+        if bbox[1] > h * 0.1:
+            fails.append(f"npc/{name}.png head starts {bbox[1]}px down — "
+                         "there is dead space above the figure")
+        if transparent < (w * h) // 10:
+            fails.append(f"npc/{name}.png has almost no transparent pixels — "
+                         "background was not keyed out")
+        print(f"npc/{name:10s} {w}x{h} bbox={bbox} "
+              f"feet={h - bbox[3]}px above bottom")
+
+    for name, want_open in (("chest_closed", False), ("chest_open", True)):
+        path = os.path.join(chest_path, name + ".png")
+        if not os.path.exists(path):
+            fails.append(f"chests/{name}.png missing")
+            continue
+        im = Image.open(path).convert("RGBA")
+        w, h = im.size
+        bbox = im.getbbox()
+        if (w, h) != (128, 128):
+            fails.append(f"chests/{name}.png is {w}x{h}, expected 128x128")
+        if bbox is None:
+            fails.append(f"chests/{name}.png is fully transparent")
+            continue
+        if bbox[3] != h:
+            fails.append(f"chests/{name}.png does not reach the bottom edge "
+                         "(the chest must sit on the floor)")
+        if bbox[2] - bbox[0] < w * 0.8:
+            fails.append(f"chests/{name}.png content is only "
+                         f"{bbox[2] - bbox[0]}px wide — it should fill the "
+                         "canvas width")
+        print(f"chests/{name:12s} {w}x{h} bbox={bbox}")
+
     print()
     if fails:
         print(f"FAIL ({len(fails)}):")
         for f in fails:
             print("  -", f)
         return 1
-    print(f"OK: {len(PLACEHOLDERS)} placeholders sized, anti-aliased, "
-          "unclipped and distinct")
+    print(f"OK: {len(PLACEHOLDERS)} item icons + {len(npc_names)} NPC sprites + "
+          "2 chest frames, all sized, anchored and transparent where required")
     return 0
 
 

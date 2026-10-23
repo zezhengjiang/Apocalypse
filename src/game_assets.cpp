@@ -253,3 +253,67 @@ void Game::loadItemArt() {
     if (!stripNote.empty()) std::cout << ", " << stripNote;
     std::cout << std::endl;
 }
+
+// ── World art: NPC + chest sprites ─────────────────────────────────────
+// Both are OPTIONAL. Every load failure leaves its ok flag false, and the
+// renderer falls back to the procedural shapes it drew before this art
+// existed (drawNPCs / drawChests) — so a missing file costs appearance, not
+// correctness, exactly like itemTexOk_ and the fx textures.
+//
+// Chests are shipped as real RGBA (128x128, transparent, content flush to the
+// bottom); NPCs are prepared by tools/prepare_npc_sprites.py into the
+// player's own canvas (190x307, feet on the bottom edge), which is why one
+// anchor and one scale serve both characters.
+void Game::loadWorldArt() {
+    const std::filesystem::path chestDir = modelsRoot_ / "chests";
+    const char* kChestNames[kChestFrames] = {"chest_closed", "chest_open"};
+    int chestsLoaded = 0;
+    for (int i = 0; i < kChestFrames; ++i) {
+        const auto p = chestDir / (std::string(kChestNames[i]) + ".png");
+        if (chestTex_[i].loadFromFile(p.string())) {
+            chestTex_[i].setSmooth(true);
+            // 128 -> 26 is a 4.9x minification: without a mip chain the
+            // planks crawl as the camera moves (same reason item textures
+            // grew one when they went to 128 px).
+            if (!chestTex_[i].generateMipmap())
+                sf::err() << "[worldart] mipmap failed: " << p.generic_string()
+                          << std::endl;
+            chestTexOk_[i] = true;
+            ++chestsLoaded;
+        } else {
+            sf::err() << "[worldart] missing " << p.generic_string()
+                      << " — procedural chest" << std::endl;
+        }
+    }
+
+    // Order MUST match kNPCDialogue in items.cpp (id -> file):
+    //   0 settler  1 trader  2 medic  3 guard  4 librarian
+    const std::filesystem::path npcDir = modelsRoot_ / "npc";
+    const char* kNpcNames[kNpcTypes] = {"settler", "trader", "medic", "guard",
+                                        "librarian"};
+    int npcsLoaded = 0;
+    for (int i = 0; i < kNpcTypes; ++i) {
+        const auto p = npcDir / (std::string(kNpcNames[i]) + ".png");
+        if (npcTex_[i].loadFromFile(p.string())) {
+            npcTex_[i].setSmooth(true);
+            if (!npcTex_[i].generateMipmap())
+                sf::err() << "[worldart] mipmap failed: " << p.generic_string()
+                          << std::endl;
+            npcTexOk_[i] = true;
+            ++npcsLoaded;
+        } else {
+            sf::err() << "[worldart] missing " << p.generic_string()
+                      << " — procedural survivor" << std::endl;
+        }
+    }
+
+    // The table and this file list are edited in different TUs; a mismatch
+    // would silently draw the wrong survivor, so say it out loud.
+    if (npcDialogueCount() != kNpcTypes)
+        sf::err() << "[worldart] npcDialogueCount()=" << npcDialogueCount()
+                  << " but kNpcTypes=" << kNpcTypes
+                  << " — sprite ids may be off" << std::endl;
+
+    std::cout << "[worldart] chests " << chestsLoaded << "/" << kChestFrames
+              << ", npcs " << npcsLoaded << "/" << kNpcTypes << std::endl;
+}

@@ -93,6 +93,7 @@ Game::Game(const char* argv0)
     // ── Asset art moved out of this constructor for file layout ONLY:
     //    same statements, same order, same comments — just fewer lines here.
     loadItemArt(); // item icons + Water's background strip (game_assets.cpp)
+    loadWorldArt(); // NPC + chest sprites (models/npc, models/chests)
     loadFxTextures(); // slash/impact/spark art (game_fx.cpp)
 
     // ── Autosave test hook (established APOC_* env pattern): read ONCE at

@@ -170,7 +170,7 @@ void Game::drawGroundItems(sf::RenderTarget& target) {
                 CachedText ct = cachedText(uiFont_, std::string_view(hint), 14);
                 ct.text.setFillColor(sf::Color(240, 200, 80, 230));
                 placeText(ct, sx + ITEM_BOX * 0.5f - ct.bounds.size.x * 0.5f - ct.bounds.position.x,
-                          sy - 22.f);
+                          sy - SPRITE_PX - 4.f);
                 target.draw(ct.text);
             }
         }
@@ -265,6 +265,18 @@ void Game::drawNPCs(sf::RenderTarget& target) {
             sy + ITEM_BOX < 0.f || sy > static_cast<float>(WIN_H))
             continue; // culled
 
+        if (npcTexOk_[n.id]) {
+            // Player-scale figure: SPRITE_PX tall, feet on the box bottom,
+            // horizontally centred on the box. Same anchor maths as the
+            // procedural shapes below, so switching art cannot move anybody.
+            const sf::Vector2u sz = npcTex_[n.id].getSize();
+            const float sc = SPRITE_PX / static_cast<float>(sz.y);
+            sf::Sprite spr(npcTex_[n.id]);
+            spr.setScale({sc, sc});
+            spr.setPosition({sx + ITEM_BOX * 0.5f - static_cast<float>(sz.x) * sc * 0.5f,
+                             sy + ITEM_BOX - static_cast<float>(sz.y) * sc});
+            target.draw(spr);
+        } else {
         // Body: a short coat block, slightly narrower than the box.
         wallRect_.setSize({ITEM_BOX * 0.62f, ITEM_BOX * 0.52f});
         wallRect_.setFillColor(sf::Color(74, 96, 106));
@@ -276,6 +288,7 @@ void Game::drawNPCs(sf::RenderTarget& target) {
         head.setPosition({sx + ITEM_BOX * 0.5f - ITEM_BOX * 0.19f,
                           sy + ITEM_BOX * 0.10f});
         target.draw(head);
+        }
 
         if (i == talkNpcIdx_ && state_ == GameState::Game) {
             sf::RectangleShape hl({ITEM_BOX + 6.f, ITEM_BOX + 6.f});
@@ -293,7 +306,7 @@ void Game::drawNPCs(sf::RenderTarget& target) {
                 placeText(nameCt,
                           sx + ITEM_BOX * 0.5f - nameCt.bounds.size.x * 0.5f -
                               nameCt.bounds.position.x,
-                          sy - 40.f);
+                          sy - SPRITE_PX - 22.f);
                 target.draw(nameCt.text);
 
                 const char* hint = lang_ == Lang::ZH ? "按 E 交谈" : "E: talk";
@@ -302,7 +315,7 @@ void Game::drawNPCs(sf::RenderTarget& target) {
                 placeText(ct,
                           sx + ITEM_BOX * 0.5f - ct.bounds.size.x * 0.5f -
                               ct.bounds.position.x,
-                          sy - 22.f);
+                          sy - SPRITE_PX - 4.f);
                 target.draw(ct.text);
             }
         }
@@ -328,7 +341,22 @@ void Game::drawChests(sf::RenderTarget& target) {
             continue; // culled
 
         const bool spent = c.empty();
-        // Body.
+        const int frame = spent ? 1 : 0;
+        if (chestTexOk_[frame]) {
+            // 128x128 source into the 26 px box, bottom-anchored so the chest
+            // sits ON the ground the way the procedural one did. Aspect-fit
+            // (never stretch): the art is square today, but a future
+            // non-square chest must not skew.
+            const sf::Vector2u sz = chestTex_[frame].getSize();
+            const float sc = std::min(ITEM_BOX / static_cast<float>(sz.x),
+                                      ITEM_BOX / static_cast<float>(sz.y));
+            sf::Sprite spr(chestTex_[frame]);
+            spr.setScale({sc, sc});
+            spr.setPosition({sx + (ITEM_BOX - static_cast<float>(sz.x) * sc) * 0.5f,
+                             sy + ITEM_BOX - static_cast<float>(sz.y) * sc});
+            target.draw(spr);
+        } else {
+        // Body.  (procedural fallback: art missing or failed to load)
         wallRect_.setSize({ITEM_BOX, ITEM_BOX * 0.62f});
         wallRect_.setFillColor(spent ? sf::Color(74, 58, 44) : sf::Color(120, 86, 52));
         wallRect_.setPosition({sx, sy + ITEM_BOX * 0.38f});
@@ -343,6 +371,7 @@ void Game::drawChests(sf::RenderTarget& target) {
         wallRect_.setFillColor(spent ? sf::Color(120, 104, 80) : sf::Color(226, 190, 96));
         wallRect_.setPosition({sx + ITEM_BOX * 0.42f, sy + ITEM_BOX * 0.34f});
         target.draw(wallRect_);
+        }
 
         if (i == chestIdx_ && state_ == GameState::Game) {
             sf::RectangleShape hl({ITEM_BOX + 6.f, ITEM_BOX + 6.f});
@@ -360,7 +389,7 @@ void Game::drawChests(sf::RenderTarget& target) {
                 ct.text.setFillColor(sf::Color(240, 210, 120, 230));
                 placeText(ct, sx + ITEM_BOX * 0.5f - ct.bounds.size.x * 0.5f -
                                   ct.bounds.position.x,
-                          sy - 22.f);
+                          sy - SPRITE_PX - 4.f);
                 target.draw(ct.text);
             }
         }

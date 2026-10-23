@@ -11,7 +11,8 @@
 | `generate_placeholders.py` | 生成 12 张玩家移动占位动画帧;**默认跳过已存在的帧**,`--force` 才覆盖 | `models/player_movement/player/*.png` | 无 |
 | `generate_sfx.py` | 生成 11 个音效 wav(固定种子,字节一致) | `sounds/*.wav` | 无(标准库 `wave`) |
 | `generate_item_placeholders.py` | 生成尚无正式美术的物品图标占位图(材料/武器/成品/草药/绳索线共 14 个),**128×128(画的时候按 4× 授权)**,SDF + 覆盖率抗锯齿,带描边/渐变/高光;**默认跳过已存在的文件**,`--force` 才覆盖 | `models/things/<TypeName>.png` | 无(纯标准库) |
-| `verify_item_icons.py` | 审计上述占位图:分辨率 ≥64px、曲线有抗锯齿、不空/不是实心块、不触边、彼此不重样(已注册为 CTest `icons`) | 无(只读;打印报告) | Pillow |
+| `verify_art.py` | 审计**全部美术资产**:物品图标(分辨率/抗锯齿/不裁切/不重样)+ 世界精灵(NPC 必须 190×307 且**脚贴底边**、箱子 128×128 且贴底、透明背景)(已注册为 CTest `art`) | 无(只读;打印报告) | Pillow |
+| `prepare_npc_sprites.py` | 把 AI 出的原始角色图(白底、1536×2304、人物不贴底)**标准化**成游戏精灵:剥白底(四角 flood fill)→ 裁到内容 → 等比缩放 → 190×307、脚贴底、水平居中 | `models/npc/*.png` | Pillow |
 | `probe_uv.cpp` | 一次性坐标约定探针(测 gl_TexCoord[0].y 的上下方向,防 postfx 翻转类 bug 回归;需显示器) | 控制台判决 | g++ 一行(文件头) |
 | `gen_steps.py` | 由 `models/player/face_{forward,backward,left,right}.png` 派生走路帧(step_left / step_right) | `models/player_movement/player/*.png` | 无(标准库 zlib) |
 | `check_font_coverage.py` | 审计 `src/*.cpp|hpp` 里所有字符串字面量在 UI 字体中是否有字形;缺字形退出码 1(已注册为 CTest `font`) | 无(只读;打印报告) | fontTools |
@@ -37,7 +38,8 @@ python3 tools/generate_item_placeholders.py     # 物品图标占位(缺的才�
 python3 tools/gen_steps.py
 python3 tools/check_font_coverage.py        # 缺字形 → exit 1
 python3 tools/lint_python.py                # lint 不干净 → exit 1
-python3 tools/verify_item_icons.py          # 占位图不合格 → exit 1
+python3 tools/verify_art.py                 # 美术资产不合格 → exit 1
+uv run --with pillow python3 tools/prepare_npc_sprites.py   # --src DIR 指定原图目录
 
 # 需要 Pillow / fontTools / ruff 时:
 uv run --with pillow python3 tools/generate_effects.py

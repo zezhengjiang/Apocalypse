@@ -1,8 +1,7 @@
 name: CI
 
 # Why this exists: this repo has twelve gates (nine APOC_* self-tests plus the
-# font, lint and item-icon gates) and, until this file, nothing ran them
-# automatically.
+# font, lint and art gates) and, until this file, nothing ran them automatically.
 # That is not a theoretical gap — a glyph-density change shipped with a
 # documented "placement is byte-identical" claim that was actually up to 5px
 # off, and no automation was in a position to notice.
@@ -35,7 +34,7 @@ jobs:
   # They are invoked directly (not through ctest) precisely because that would
   # require configuring the project, which needs SFML.
   gates:
-    name: font + lint + icons
+    name: font + lint + art
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -78,14 +77,14 @@ jobs:
           fi
           exit "$rc"
 
-      - name: Item icon art
+      - name: Art assets
         run: |
           set +e
-          python3 tools/verify_item_icons.py
+          python3 tools/verify_art.py
           rc=$?
           set -e
           if [ "$rc" -eq 77 ]; then
-            echo "::error::icons gate SKIPPED (dependency missing) — it did not run"
+            echo "::error::art gate SKIPPED (dependency missing) — it did not run"
             exit 1
           fi
           exit "$rc"

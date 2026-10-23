@@ -113,6 +113,7 @@ private:
     // in game_assets.cpp, attack-VFX artwork in game_fx.cpp). Same graceful
     // contracts as before — a missing file costs that one texture/effect.
     void loadItemArt();
+    void loadWorldArt(); // NPC + chest sprites (procedural fallback if absent)
     void loadFxTextures();
 
     // Facing unit vector (screen convention: +y is DOWN) — shared by the
@@ -251,6 +252,17 @@ private:
     std::array<bool, static_cast<int>(Dir::Count)>        fxSlashOk_{};
     sf::Texture fxImpactTex_, fxSparkTex_;
     bool        fxImpactOk_ = false, fxSparkOk_ = false;
+
+    // World art (models/npc/*.png, models/chests/*.png). Every one is
+    // OPTIONAL: a missing/failed file leaves its ok flag false and the
+    // renderer draws the original procedural shape instead — the same
+    // graceful contract as itemTexOk_ and the fx textures.
+    static constexpr int kChestFrames = 2; // 0 = closed (holds loot), 1 = open
+    std::array<sf::Texture, kChestFrames> chestTex_{};
+    std::array<bool, kChestFrames>        chestTexOk_{};
+    static constexpr int kNpcTypes = 5;    // == npcDialogueCount(); see story
+    std::array<sf::Texture, kNpcTypes>    npcTex_{};
+    std::array<bool, kNpcTypes>           npcTexOk_{};
 
     // Pre-swing flash snapshot (see the swing block in updateGame): an
     // enemy already flashing BEFORE the swing can only come from a save
