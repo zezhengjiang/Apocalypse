@@ -304,7 +304,20 @@ int Game::debugSelfTest() {
                     k += st.count;
             return k;
         };
-        chestSel_ = CT_SLOTS; // first bag cell
+        // Cell <-> slot mapping, pinned: the player grid draws the three
+        // BACKPACK rows first and the hotbar last, so cell 36 is slot 9 while
+        // the hotbar's slot 0 is the LAST row's first cell (cell 63). The
+        // bread went to slot 0 (first free = the hotbar), so the cell to
+        // click is 63 — clicking cell 36 would hit an empty backpack cell.
+        const auto cellForSlot = [](int slot) {
+            return (slot >= HOTBAR_SLOTS)
+                       ? (CT_SLOTS + slot - HOTBAR_SLOTS)
+                       : (CT_SLOTS + (CT_SLOTS - HOTBAR_SLOTS) + slot);
+        };
+        check(bagSlotForCell(CT_SLOTS) == HOTBAR_SLOTS &&
+                  bagSlotForCell(CT_SLOTS + CT_SLOTS - HOTBAR_SLOTS) == 0,
+              "bag grid maps cell 36 -> backpack slot 9, cell 63 -> hotbar slot 0");
+        chestSel_ = cellForSlot(0); // the hotbar cell holding the bread
         handleModalKey(K::Enter);
         check(have(inv_, ItemType::Bread) == 0 &&
                   chestHave(chests_[0], ItemType::Bread) == 2,
