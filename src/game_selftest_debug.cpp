@@ -70,9 +70,11 @@ int Game::debugSelfTest() {
     // HIT-TEST pins: the row under a y is the row a click would activate, and
     // the hidden Load row is skipped by construction (hasSave=false shifts
     // the ids by one).
+    // With a save: Load(0) New(1) Lang(2) Debug(3) Exit(4) → index 3.
+    // Without:   New(0)  Lang(1) Debug(2) Exit(3)        → index 2.
     check(mainMenuRowAt(256.f + 3.f * MENU_ROW_PITCH, true) == MENU_DEBUG &&
-              mainMenuRowAt(256.f + 3.f * MENU_ROW_PITCH, false) == MENU_DEBUG,
-          "the Debug row is the 4th drawn row with or without a save");
+              mainMenuRowAt(256.f + 2.f * MENU_ROW_PITCH, false) == MENU_DEBUG,
+          "the Debug row hit-tests at its DRAWN row with and without a save");
     check(mainMenuRowAt(256.f, true) == MENU_LOAD &&
               mainMenuRowAt(256.f, false) == MENU_NEW_RUN,
           "row 0 is Load with a save, New Game without (the hidden-row shift)");
@@ -330,11 +332,12 @@ int Game::debugSelfTest() {
 
         // Emptying the chest does NOT auto-close (the player may still be
         // mid-gesture); Esc is the way out.
-        for (int i = 0; i < 2; ++i) {
-            containerSlotClick(0, false);        // chest slot -> cursor
-            containerSlotClick(CT_SLOTS, false); // -> bag
-        }
-        check(chests_[0].empty(), "both stacks moved out of the chest");
+        containerSlotClick(0, false);           // bread -> cursor
+        containerSlotClick(CT_SLOTS, false);    // -> bag cell 36
+        containerSlotClick(1, false);           // water -> cursor
+        containerSlotClick(CT_SLOTS + 1, false); // -> bag cell 37
+        check(chests_[0].empty() && held_.count == 0,
+              "both stacks moved out of the chest");
         check(uiMode_ == UiModal::Chest,
               "…and the screen stays open (no auto-close mid-gesture)");
         handleModalKey(K::Escape);
@@ -371,11 +374,13 @@ int Game::debugSelfTest() {
                   inv_.slots[0].count == 0,
               "…and places it in the backpack cell unchanged");
 
-        // A weapon never merges: dropping the bat onto another bat swaps.
-        bagSlotClick(HOTBAR_SLOTS + 3, false); // pick it up again
-        bagSlotClick(HOTBAR_SLOTS, true);      // right click: place ONE
-        check(inv_.slots[HOTBAR_SLOTS + 3].type == ItemType::Bat,
-              "right click on an occupied cell with a weapon does not merge");
+        // Right click with a weapon onto a cell holding a DIFFERENT type does
+        // nothing at all (MC rule): the medkit stays and the bat stays in hand.
+        bagSlotClick(HOTBAR_SLOTS + 3, false); // pick the bat up again
+        bagSlotClick(HOTBAR_SLOTS, true);      // right click the medkit cell
+        check(inv_.slots[HOTBAR_SLOTS].type == ItemType::Medkit &&
+                  held_.type == ItemType::Bat && held_.count == 1,
+              "right click on a different type places nothing");
 
         held_ = ItemStack{}; // put the leftover back before closing
         handleModalKey(K::Num0);
