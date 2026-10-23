@@ -258,8 +258,9 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 // held item (using a medkit by accident while reaching for a
                 // chest would be the worst possible verb), below loot/NPC so
                 // the fast interactions never change meaning.
-                uiMode_ = UiModal::Chest;
-                state_  = GameState::Pause;
+                uiMode_   = UiModal::Chest;
+                state_    = GameState::Pause;
+                chestSel_ = 0; // cursor starts on the first stack
                 audio_.play(Sfx::Confirm);
             } else if (talkNpcIdx_ >= 0) {
                 // Standing on a survivor: TALK. Priority is deliberate —

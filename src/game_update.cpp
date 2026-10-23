@@ -187,8 +187,18 @@ std::tuple<sf::Vector2f, bool> Game::updateSprint(int dirR, int dirC, float dt) 
     const float speedFactor = sprint ? MC_SPRINT_FACTOR : 1.f;
 
     const sf::Vector2f before(player_.x, player_.y);
-    updateMovement(player_, dirC, dirR, dt,
-                   sprites_.halfWidth(), sprites_.drawHeight(), speedFactor);
+    // Solid world entities: chests and survivors block the player. The test
+    // is skipped for an entity the player is ALREADY inside (a save loaded on
+    // top of one, a chest placed late) so nobody can be wedged in place — the
+    // rule is "you cannot walk INTO it", not "you cannot exist in it".
+    const float phw = sprites_.halfWidth();
+    const float pdh = sprites_.drawHeight();
+    const auto blocked = [this, phw, pdh](float l, float t, float r, float b) {
+        return blockedByWorldEntities(chests_, npcs_, l, t, r, b,
+                                      player_.x - phw, player_.y,
+                                      player_.x + phw, player_.y + pdh);
+    };
+    updateMovement(player_, dirC, dirR, dt, phw, pdh, speedFactor, blocked);
     return {before, sprint};
 }
 

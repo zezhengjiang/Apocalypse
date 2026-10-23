@@ -350,8 +350,13 @@ void drawInventoryPanel(
 // ── Chest panel ──────────────────────────────────────────────────────
 // Lists the container's remaining contents and the take-all/close keys.
 // `chest` is read-only here: the caller owns the mutation.
-void drawChestPanel(sf::RenderWindow& window, const sf::Font& font,
-                    bool fontOk, Lang lang, const Chest& chest);
+void drawChestPanel(
+    sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
+    const Chest& chest, int sel,
+    const std::array<sf::Texture,
+                     static_cast<std::size_t>(ItemType::Count)>& itemTex,
+    const std::array<bool,
+                     static_cast<std::size_t>(ItemType::Count)>& itemTexOk);
 
 // ── NPC dialogue box ─────────────────────────────────────────────────
 // One speaker at a time: name line, the current dialogue line, a page

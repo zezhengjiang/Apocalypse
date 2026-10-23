@@ -741,3 +741,47 @@ void generateChests(std::vector<Chest>& out) {
         out.push_back(std::move(kit));
     }
 }
+
+// ── Chest stacks: the one list draw + keys both read ────────────────────
+int chestStacks(const Chest& chest, ChestStack* out, int cap) {
+    int n = 0;
+    for (ItemType t : chest.items) {
+        bool merged = false;
+        for (int i = 0; i < n; ++i)
+            if (out[i].type == t) {
+                ++out[i].count;
+                merged = true;
+                break;
+            }
+        if (!merged) {
+            if (n >= cap)
+                continue; // panel cap reached; the extra rows are simply not
+                          // shown (generation never gets near it)
+            out[n++] = {t, 1};
+        }
+    }
+    return n;
+}
+
+// ── Solid world entities (chests + survivors) ───────────────────────────
+bool blockedByWorldEntities(const std::vector<Chest>& chests,
+                            const std::vector<NPC>& npcs,
+                            float l, float t, float r, float b,
+                            float cl, float ct, float cr, float cb) {
+    const auto hits = [&](float ex, float ey) {
+        const float er = ex + ITEM_BOX, eb = ey + ITEM_BOX;
+        if (!(l < er && r > ex && t < eb && b > ey))
+            return false; // the proposed box does not reach it
+        // Already inside it? Then it must not pin us — walking OUT is free,
+        // which is why this asks about the CURRENT box rather than refusing
+        // outright.
+        return !(cl < er && cr > ex && ct < eb && cb > ey);
+    };
+    for (const Chest& c : chests)
+        if (hits(c.x, c.y))
+            return true;
+    for (const NPC& n : npcs)
+        if (hits(n.x, n.y))
+            return true;
+    return false;
+}

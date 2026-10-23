@@ -509,65 +509,100 @@ void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
 }
 
 // ── Chest panel ────────────────────────────────────────────────────────
-// A compact list, not a grid: chests hold at most a handful of items, and
-// names are far more legible than icons at this size. Counts are aggregated
-// so "Bread ×3" is one row.
-void drawChestPanel(sf::RenderWindow& window, const sf::Font& font,
-                    bool fontOk, Lang lang, const Chest& chest) {
-    modalDim(window, 200);
+// A 9-cell grid, the same shape as the bag, because a chest IS a small
+// container: one row reads as "here is what is inside" at a glance, where the
+// old name list read like a receipt. Cells aggregate identical types
+// (chestStacks) so "Bread x3" is one cell, and the cursor walks those
+// aggregated cells — the same list the key handler consumes, so the highlight
+// can never point at a stack Enter would not take.
+void drawChestPanel(
+    sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
+    const Chest& chest, int sel,
+    const std::array<sf::Texture,
+                     static_cast<std::size_t>(ItemType::Count)>& itemTex,
+    const std::array<bool,
+                     static_cast<std::size_t>(ItemType::Count)>& itemTexOk) {
+    modalDim(window, 205);
     if (!fontOk)
         return;
     const bool zh = (lang == Lang::ZH);
 
-    const float boxW = 420.f;
-    const float boxH = 260.f;
-    const float boxX = (WIN_W - boxW) * 0.5f;
-    const float boxY = (WIN_H - boxH) * 0.5f;
-    sf::RectangleShape box({boxW, boxH});
-    box.setPosition({boxX, boxY});
-    box.setFillColor(sf::Color(24, 20, 16, 240));
-    box.setOutlineColor(sf::Color(226, 190, 96, 210));
-    box.setOutlineThickness(2.f);
-    window.draw(box);
+    constexpr int CELLS = 9;
+    constexpr float SLOT = 46.f;
+    constexpr float GAP = 6.f;
+    const float gridW = CELLS * SLOT + (CELLS - 1) * GAP;
+    const float x0 = (WIN_W - gridW) * 0.5f;
+    const float y0 = (WIN_H - SLOT) * 0.5f;
 
-    textMid(window, font, zh ? "木箱" : "Chest", 22,
-            sf::Color(240, 210, 120), WIN_W * 0.5f, boxY + 16.f);
+    ChestStack stacks[CELLS];
+    const int n = chestStacks(chest, stacks, CELLS);
 
-    // Aggregate by type, in first-seen order (chest contents are tiny).
-    struct Row { ItemType t; int n; };
-    std::array<Row, 16> rows{};
-    int rowCount = 0;
-    for (ItemType t : chest.items) {
-        bool merged = false;
-        for (int i = 0; i < rowCount; ++i)
-            if (rows[i].t == t) {
-                ++rows[i].n;
-                merged = true;
-                break;
-            }
-        if (!merged && rowCount < static_cast<int>(rows.size()))
-            rows[rowCount++] = {t, 1};
-    }
+    textMid(window, font, zh ? "木箱" : "Chest", 20,
+            sf::Color(240, 210, 120), WIN_W * 0.5f, y0 - 56.f);
 
-    if (rowCount == 0) {
-        textMid(window, font, zh ? "（空）" : "(empty)", 18,
-                sf::Color(150, 150, 150), WIN_W * 0.5f, boxY + 110.f);
-    } else {
-        for (int i = 0; i < rowCount && i < 8; ++i) {
-            const ItemDef& d = itemDef(rows[i].t);
-            const char* nm = zh ? d.nameZh : d.nameEn;
-            const std::string line =
-                std::string(nm) + (rows[i].n > 1 ? " ×" + std::to_string(rows[i].n)
-                                                 : std::string());
-            textLeft(window, font, line, 18, sf::Color(235, 232, 226),
-                     boxX + 28.f, boxY + 58.f + static_cast<float>(i) * 24.f);
+    for (int i = 0; i < CELLS; ++i) {
+        const float sx = x0 + static_cast<float>(i) * (SLOT + GAP);
+        const bool isCursor = (i == sel && i < n);
+
+        sf::RectangleShape cell({SLOT, SLOT});
+        cell.setPosition({sx, y0});
+        cell.setFillColor(sf::Color(28, 24, 18, 235));
+        cell.setOutlineThickness(isCursor ? 3.f : 1.f);
+        cell.setOutlineColor(isCursor ? sf::Color(255, 214, 110)
+                                      : sf::Color(140, 118, 74));
+        window.draw(cell);
+
+        if (i >= n)
+            continue;
+        const std::size_t ti = static_cast<std::size_t>(stacks[i].type);
+        if (itemTexOk[ti]) {
+            const sf::Vector2u sz = itemTex[ti].getSize();
+            const float inner = SLOT - 10.f;
+            const float sc = std::min(inner / static_cast<float>(sz.x),
+                                      inner / static_cast<float>(sz.y));
+            sf::Sprite spr(itemTex[ti]);
+            spr.setScale({sc, sc});
+            spr.setPosition({sx + (SLOT - static_cast<float>(sz.x) * sc) * 0.5f,
+                             y0 + (SLOT - static_cast<float>(sz.y) * sc) * 0.5f});
+            window.draw(spr);
+        } else {
+            const ItemDef& d = itemDef(stacks[i].type);
+            sf::RectangleShape sq({SLOT - 16.f, SLOT - 16.f});
+            sq.setPosition({sx + 8.f, y0 + 8.f});
+            sq.setFillColor(d.color);
+            window.draw(sq);
+        }
+        if (stacks[i].count > 1) {
+            const std::string c = std::to_string(stacks[i].count);
+            textLeft(window, font, c, 13, sf::Color(245, 240, 225),
+                     sx + SLOT - 6.f - static_cast<float>(c.size()) * 7.f,
+                     y0 + SLOT - 18.f);
         }
     }
 
+    // Selected stack description (name + the craft panel's stat chip), or the
+    // empty state — a grid of empty cells alone does not say "already looted".
+    std::string desc;
+    if (n == 0) {
+        desc = zh ? "（空箱）" : "(empty)";
+    } else if (sel >= 0 && sel < n) {
+        const ItemDef& d = itemDef(stacks[sel].type);
+        desc = zh ? d.nameZh : d.nameEn;
+        if (stacks[sel].count > 1)
+            desc += " ×" + std::to_string(stacks[sel].count);
+        if (const std::string chip = craftRowStats(zh, d); !chip.empty())
+            desc += "   " + chip;
+    }
+    textMid(window, font, desc, 16, sf::Color(232, 226, 210),
+            WIN_W * 0.5f, y0 + SLOT + 18.f);
+
     textMid(window, font,
-            zh ? "Enter 全部取出   Esc 关闭" : "Enter: take all   Esc: close",
-            15, sf::Color(200, 180, 120), WIN_W * 0.5f, boxY + boxH - 32.f);
+            n == 0 ? (zh ? "Esc 关闭" : "Esc: close")
+                   : (zh ? "方向键 选择   回车 取出   Esc 关闭"
+                         : "Arrows: pick   Enter: take   Esc: close"),
+            14, sf::Color(160, 150, 128), WIN_W * 0.5f, y0 + SLOT + 46.f);
 }
+
 
 // ── Inventory panel (the bag) ──────────────────────────────────────────
 // 4 rows of 9: rows 0-2 are the backpack (slots 9-35), row 3 is the hotbar

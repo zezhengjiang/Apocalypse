@@ -36,6 +36,16 @@ void Game::openCraftModal() {
 // `startRun` is the only exit, whether the player read all pages or skipped
 // with Esc — so the story can never leave the game in a half-entered state
 // (menu with the narration gone but no run started).
+// ── Chest panel exit ───────────────────────────────────────────────────
+// One place for the three ways out (Esc, Enter on an empty chest, and the
+// last stack leaving), so the cursor reset can never be forgotten on one of
+// them.
+void Game::closeChestPanel() {
+    chestSel_ = 0;
+    uiMode_   = UiModal::None;
+    state_    = GameState::Game;
+}
+
 // ── NPC dialogue exit ──────────────────────────────────────────────────
 // Both exits (Esc, and Enter on the last line) land here. Resetting the
 // cursor is part of the contract: lines advance LINEARLY and the last one

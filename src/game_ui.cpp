@@ -330,10 +330,12 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return; // every other key is inert while the bag is open
     }
 
-    // ── Chest: focus-trapped. Enter takes EVERYTHING that fits and closes
-    //    when the chest ends up empty; a full inventory keeps the panel open
-    //    with a toast, so leftovers are visible instead of silently lost.
-    //    Esc closes at any time (contents stay put).
+    // ── Chest: focus-trapped, GRID cursor like the bag. Arrows walk the
+    //    aggregated stacks (chestStacks — the same list the panel draws, so
+    //    the highlight cannot point at a stack Enter would not take); Enter
+    //    takes that whole stack and closes once the chest is empty; a full
+    //    bag keeps the panel open with a toast. Esc closes and leaves the
+    //    contents alone.
     if (uiMode_ == UiModal::Chest) {
         if (key == K::Escape) {
             uiMode_ = UiModal::None;
@@ -341,40 +343,60 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
             audio_.play(Sfx::MenuMove);
             return;
         }
+        if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(chests_.size())) {
+            uiMode_ = UiModal::None;
+            state_  = GameState::Game;
+            return; // stale target: never a dead end
+        }
+        Chest& c = chests_[chestIdx_];
+        ChestStack stacks[9];
+        const int n = chestStacks(c, stacks, 9);
+        chestSel_ = std::clamp(chestSel_, 0, n > 0 ? n - 1 : 0);
+
+        if (key == K::Left || key == K::A || key == K::Up || key == K::W) {
+            if (n > 0)
+                chestSel_ = (chestSel_ + n - 1) % n;
+            audio_.play(Sfx::MenuMove);
+            return;
+        }
+        if (key == K::Right || key == K::D || key == K::Down || key == K::S) {
+            if (n > 0)
+                chestSel_ = (chestSel_ + 1) % n;
+            audio_.play(Sfx::MenuMove);
+            return;
+        }
         if (key == K::Enter || key == K::Space) {
-            if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(chests_.size())) {
-                uiMode_ = UiModal::None;
-                state_  = GameState::Game;
-                return; // stale target: never a dead end
+            if (n == 0) {
+                closeChestPanel();
+                return;
             }
-            Chest& c = chests_[chestIdx_];
+            const ItemType want = stacks[chestSel_].type;
             int taken = 0;
             for (std::size_t i = 0; i < c.items.size();) {
-                if (inv_.add(c.items[i])) {
-                    c.items.erase(c.items.begin() + static_cast<std::ptrdiff_t>(i));
+                if (c.items[i] == want && inv_.add(want)) {
+                    c.items.erase(c.items.begin() +
+                                  static_cast<std::ptrdiff_t>(i));
                     ++taken;
                 } else {
-                    ++i; // no room: leave this one and try the next type
+                    ++i;
                 }
             }
             if (taken > 0) {
                 audio_.play(Sfx::Pickup);
                 char buf[64];
                 std::snprintf(buf, sizeof buf,
-                              lang_ == Lang::ZH ? "取出 %d 件" : "Took %d item(s)",
+                              lang_ == Lang::ZH ? "取出 %d 件" : "Took %d",
                               taken);
                 toast_ = buf;
-                toastTimer_ = 1.6f;
-            }
-            if (c.empty()) {
-                uiMode_ = UiModal::None;
-                state_  = GameState::Game;
-                audio_.play(Sfx::Confirm);
+                toastTimer_ = 1.4f;
             } else {
                 audio_.play(Sfx::Fail);
                 toast_ = lang_ == Lang::ZH ? "背包已满" : "Inventory full";
                 toastTimer_ = 1.2f;
             }
+            if (c.empty())
+                closeChestPanel();
+            return;
         }
         return; // every other key is inert while the chest is open
     }

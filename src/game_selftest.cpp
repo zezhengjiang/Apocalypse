@@ -247,6 +247,52 @@ int Game::collisionSelfTest() {
     const float halfW = sprites_.halfWidth();
     const float drawH = sprites_.drawHeight();
 
+    // ── Solid world entities (chests + survivors) ──
+    // Four rules, and the last two are the ones that bite in practice: a
+    // player must not be able to walk THROUGH a container, and must never be
+    // wedged if one ends up underneath them (a save loaded on top of a chest,
+    // or an entity placed after the fact).
+    {
+        std::vector<Chest> cs(1);
+        cs[0].x = 100.f;
+        cs[0].y = 100.f;
+        std::vector<NPC> ns;
+        check(blockedByWorldEntities(cs, ns, 70.f, 80.f, 110.f, 152.f,
+                                     70.f, 80.f, 100.f, 152.f),
+              "a step INTO a chest is refused");
+        check(!blockedByWorldEntities(cs, ns, 60.f, 80.f, 100.f, 152.f,
+                                      60.f, 80.f, 90.f, 152.f),
+              "touching the edge is not an overlap");
+        check(!blockedByWorldEntities(cs, ns, 110.f, 110.f, 154.f, 182.f,
+                                      104.f, 110.f, 148.f, 182.f),
+              "already overlapping -> leaving is allowed (never wedged)");
+        ns.emplace_back();
+        ns.back().x = 300.f;
+        ns.back().y = 300.f;
+        check(blockedByWorldEntities({}, ns, 280.f, 280.f, 320.f, 352.f,
+                                     260.f, 280.f, 300.f, 352.f),
+              "a step INTO a survivor is refused");
+        check(!blockedByWorldEntities({}, {}, 0.f, 0.f, 40.f, 72.f,
+                                      0.f, 0.f, 40.f, 72.f),
+              "nothing there -> free movement");
+
+        // …and through the real step function: walk right for 2 s into the
+        // chest and stop at its edge.
+        Player probe;
+        probe.x = 40.f;
+        probe.y = 100.f;
+        const auto blocked = [&](float l, float t, float r, float b) {
+            return blockedByWorldEntities(cs, ns, l, t, r, b,
+                                          probe.x - halfW, probe.y,
+                                          probe.x + halfW, probe.y + drawH);
+        };
+        for (int i = 0; i < 120; ++i)
+            updateMovement(probe, 1, 0, 1.f / 60.f, halfW, drawH, 1.f, blocked);
+        check(probe.x + halfW <= cs[0].x + 0.001f,
+              "a 2 s walk into the chest stops at its edge");
+        check(probe.x > 60.f, "…and it actually moved (not stuck)");
+    }
+
     // Fixed scene: player at the CENTRE of room (0,0) — player x is the
     // box CENTRE, y its TOP. The zombie starts 140 px directly above and
     // walks straight down (dx = 0 → vertical is the dominant axis every

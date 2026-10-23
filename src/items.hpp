@@ -178,6 +178,30 @@ struct Chest {
 // The spawn room gets ONE chest holding the old starter kit.
 void generateChests(std::vector<Chest>& out);
 
+// One displayed stack of a chest (identical types merged, first-seen order).
+struct ChestStack {
+    ItemType type = ItemType::Bread;
+    int      count = 0;
+};
+
+// Collapse `chest.items` into up to `cap` stacks and return how many were
+// written. Shared by the panel's drawing and its key handling so the cursor
+// can never point at a different stack than the one Enter takes — the same
+// "one source for draw/hover/click" rule the craft panel follows.
+int chestStacks(const Chest& chest, ChestStack* out, int cap);
+
+// Solid world entities: would the box [l,r]x[t,b] enter a chest or a survivor
+// that the CURRENT box [cl,cr]x[ct,cb] is not already inside?
+//
+// The "already inside" half is what keeps anyone from being wedged: the rule
+// is "you cannot walk INTO it", not "you cannot exist in it" — a save loaded
+// on top of a chest, or an entity placed under the player, must still let them
+// walk out. Pure, so the collision harness can pin it without a display.
+bool blockedByWorldEntities(const std::vector<Chest>& chests,
+                            const std::vector<NPC>& npcs,
+                            float l, float t, float r, float b,
+                            float cl, float ct, float cr, float cb);
+
 // Consume one from the selected stack and apply its effect. MC rule: an
 // item whose meter is already FULL cannot be used (nothing changes, no
 // count is spent — same as "can't eat at full hunger" in vanilla).

@@ -433,7 +433,8 @@ void Game::renderGameAndPause(float dt) {
                            itemTex_, itemTexOk_);
     } else if (uiMode_ == UiModal::Chest) {
         if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(chests_.size()))
-            drawChestPanel(window_, uiFont_, uiFontOk_, lang_, chests_[chestIdx_]);
+            drawChestPanel(window_, uiFont_, uiFontOk_, lang_, chests_[chestIdx_],
+                           chestSel_, itemTex_, itemTexOk_);
         if (toastTimer_ > 0.f)
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Dialogue) {
