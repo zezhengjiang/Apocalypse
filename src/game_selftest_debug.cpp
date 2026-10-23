@@ -293,11 +293,21 @@ int Game::debugSelfTest() {
                   chests_[0].slots[0].count == 0,
               "Enter moves the CHEST stack into the bag");
 
-        // Down (+9) walks into the bag half, and Enter moves it back.
+        // Down (+9) walks into the bag half, and Enter moves it back. The
+        // bread lands in the FIRST FREE chest cell (chestMoveIn picks it),
+        // which is slot 0 again now that the transfer emptied it — so count
+        // the type across the chest instead of naming a cell.
+        const auto chestHave = [](const Chest& ch, ItemType t) {
+            int k = 0;
+            for (const ItemStack& st : ch.slots)
+                if (st.count > 0 && st.type == t)
+                    k += st.count;
+            return k;
+        };
         chestSel_ = CT_SLOTS; // first bag cell
         handleModalKey(K::Enter);
         check(have(inv_, ItemType::Bread) == 0 &&
-                  chests_[0].slots[1].count == 2,
+                  chestHave(chests_[0], ItemType::Bread) == 2,
               "Enter on a BAG cell moves the stack back into the chest");
 
         // Emptying the chest closes the screen.
