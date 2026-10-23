@@ -430,11 +430,12 @@ void Game::renderGameAndPause(float dt) {
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Inventory) {
         drawInventoryPanel(window_, uiFont_, uiFontOk_, lang_, inv_, invCursor_,
-                           itemTex_, itemTexOk_);
+                           held_, logicalMouse(), itemTex_, itemTexOk_);
     } else if (uiMode_ == UiModal::Chest) {
         if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(chests_.size()))
             drawChestPanel(window_, uiFont_, uiFontOk_, lang_, chests_[chestIdx_],
-                           inv_, chestSel_, modalHover(), itemTex_, itemTexOk_);
+                           inv_, modalHover(), held_, logicalMouse(),
+                           itemTex_, itemTexOk_);
         if (toastTimer_ > 0.f)
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Dialogue) {

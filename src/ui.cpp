@@ -166,7 +166,7 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     row(MENU_EXIT, "退出游戏", "Exit Game");
 
     textRow(window, font,
-            zh ? "↑↓ 选择   回车确认" : "Up/Down: select   Enter: confirm",
+            zh ? "鼠标点击选择" : "Click to choose",
             18, sf::Color(150, 150, 150), 560.f);
 
     // Controls row: C had NO in-game mention anywhere (task 5: the craft
@@ -366,8 +366,8 @@ void drawLoadBrowser(sf::RenderWindow& window, const sf::Font& font,
 
     // ── Hint ── (bottom row; kept clear of the toast band at 678..706)
     textMid(window, font,
-            zh ? "↑↓ 选择   回车/点击读取   Esc 返回"
-               : "Up/Down: select   Enter/click: load   Esc: back",
+            zh ? "点击选择读取   Esc 返回"
+               : "Click: load   Esc: back",
             16, sf::Color(150, 150, 150), WIN_W * 0.5f, 736.f);
 }
 
@@ -422,8 +422,8 @@ void drawConfirmDialog(sf::RenderWindow& window, const sf::Font& font,
     }
 
     textMid(window, font,
-            zh ? "回车确认   Esc 取消   ←→ 选择"
-               : "Enter: confirm   Esc: cancel   ←/→: choose",
+            zh ? "点击确认   Esc 取消"
+               : "Click: confirm   Esc: cancel",
             14, sf::Color(150, 150, 150), WIN_W * 0.5f, 478.f);
 }
 
@@ -461,10 +461,10 @@ void drawStoryPage(sf::RenderWindow& window, const sf::Font& font,
     // and the hint says so — the contract must be readable, not surprising.
     const bool last = (page + 1) >= introPageCount();
     const char* hint = last
-        ? (lang == Lang::ZH ? "回车开始  ·  Esc 跳过"
-                            : "Enter: begin   ·   Esc: skip")
-        : (lang == Lang::ZH ? "回车继续  ·  Esc 跳过"
-                            : "Enter: next   ·   Esc: skip");
+        ? (lang == Lang::ZH ? "任意键开始  ·  Esc 跳过"
+                            : "Any key: begin   ·   Esc: skip")
+        : (lang == Lang::ZH ? "任意键继续  ·  Esc 跳过"
+                            : "Any key: next   ·   Esc: skip");
     textMid(window, font, hint, 14, sf::Color(190, 176, 120),
             WIN_W * 0.5f, 500.f);
 }
@@ -507,8 +507,9 @@ void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
     // is how a survivor ended up repeating themselves forever.
     const bool last = (idx + 1) >= d.lineCount;
     textMid(window, font,
-            zh ? (last ? "按下 Enter 键结束" : "回车 继续   Esc 关闭")
-               : (last ? "Press Enter to end" : "Enter: next   Esc: close"),
+            zh ? (last ? "按下任意键结束" : "任意键 继续   Esc 关闭")
+               : (last ? "Press any key to end"
+                      : "Any key: next   Esc: close"),
             15, last ? sf::Color(240, 210, 120) : sf::Color(150, 160, 175),
             WIN_W * 0.5f, boxY + boxH - 30.f);
 }
@@ -525,7 +526,8 @@ void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
 // different sources but with identical cells.
 void drawChestPanel(
     sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
-    const Chest& chest, const Inventory& inv, int sel, int hover,
+    const Chest& chest, const Inventory& inv, int hover, const ItemStack& held,
+    sf::Vector2f mouse,
     const std::array<sf::Texture,
                      static_cast<std::size_t>(ItemType::Count)>& itemTex,
     const std::array<bool,
@@ -584,7 +586,7 @@ void drawChestPanel(
         const float cx = x0 + static_cast<float>(col) * (CT_CELL + CT_GAP);
         const float cy = CT_TOP_Y + static_cast<float>(row) * (CT_CELL + CT_GAP);
         const ItemStack& cs = chest.slots[static_cast<std::size_t>(i)];
-        cell(cx, cy, cs.type, cs.count, i == sel, i == hover, false);
+        cell(cx, cy, cs.type, cs.count, i == hover, i == hover, false);
     }
 
     // ── Player half ──
@@ -596,14 +598,14 @@ void drawChestPanel(
         const float cy = CT_BOT_Y + static_cast<float>(row) * (CT_CELL + CT_GAP);
         const int slotIdx = bagSlotForCell(CT_SLOTS + i);
         const ItemStack& st = inv.slots[static_cast<std::size_t>(slotIdx)];
-        cell(cx, cy, st.type, st.count, (CT_SLOTS + i) == sel,
+        cell(cx, cy, st.type, st.count, (CT_SLOTS + i) == hover,
              (CT_SLOTS + i) == hover, row == CT_ROWS - 1);
     }
 
     // ── Description of whatever the cursor is on ──
     std::string desc;
-    if (sel >= 0 && sel < CT_SLOTS) {
-        const ItemStack& cs = chest.slots[static_cast<std::size_t>(sel)];
+    if (hover >= 0 && hover < CT_SLOTS) {
+        const ItemStack& cs = chest.slots[static_cast<std::size_t>(hover)];
         if (cs.count > 0) {
             const ItemDef& d = itemDef(cs.type);
             desc = (zh ? d.nameZh : d.nameEn);
@@ -612,8 +614,8 @@ void drawChestPanel(
             if (const std::string chip = craftRowStats(zh, d); !chip.empty())
                 desc += "   " + chip;
         }
-    } else if (sel >= CT_SLOTS && sel < 2 * CT_SLOTS) {
-        const int slotIdx = bagSlotForCell(sel);
+    } else if (hover >= CT_SLOTS && hover < 2 * CT_SLOTS) {
+        const int slotIdx = bagSlotForCell(hover);
         const ItemStack& st = inv.slots[static_cast<std::size_t>(slotIdx)];
         if (st.count > 0) {
             const ItemDef& d = itemDef(st.type);
@@ -630,10 +632,29 @@ void drawChestPanel(
             CT_BOT_Y + CT_ROWS * (CT_CELL + CT_GAP) + 16.f);
 
     textMid(window, font,
-            zh ? "点击物品移入/移出   回车 转移   Esc 关闭"
-               : "Click: move between halves   Enter: move   Esc: close",
+            zh ? "左键 取/放整堆   右键 取半/放一个   Esc 关闭"
+               : "Left: take/place all   Right: half/one   Esc: close",
             13, sf::Color(160, 150, 128), WIN_W * 0.5f,
             CT_BOT_Y + CT_ROWS * (CT_CELL + CT_GAP) + 42.f);
+
+    // The stack on the cursor (Minecraft's "in hand"), drawn LAST at the
+    // pointer so it is never hidden behind the grid it came from.
+    if (held.count > 0) {
+        const std::size_t ti = static_cast<std::size_t>(held.type);
+        if (itemTexOk[ti]) {
+            const sf::Vector2u ts = itemTex[ti].getSize();
+            const float sc = 24.f / static_cast<float>(std::max(ts.x, ts.y));
+            sf::Sprite spr(itemTex[ti]);
+            spr.setScale({sc, sc});
+            spr.setPosition({mouse.x + 10.f, mouse.y + 10.f});
+            window.draw(spr);
+        }
+        if (held.count > 1) {
+            const std::string c = std::to_string(held.count);
+            textLeft(window, font, c, 12, sf::Color(255, 240, 200),
+                     mouse.x + 34.f, mouse.y + 26.f);
+        }
+    }
 }
 
 
@@ -643,7 +664,7 @@ void drawChestPanel(
 // difference between "I own it" and "I can use it" is visible at a glance.
 void drawInventoryPanel(
     sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
-    const Inventory& inv, int cursor,
+    const Inventory& inv, int cursor, const ItemStack& held, sf::Vector2f mouse,
     const std::array<sf::Texture,
                      static_cast<std::size_t>(ItemType::Count)>& itemTex,
     const std::array<bool,
@@ -751,8 +772,26 @@ void drawInventoryPanel(
     }
 
     textMid(window, font,
-            zh ? "方向键 移动   回车 与选中格交换   0/Esc 关闭"
-               : "Arrows: move   Enter: swap with selected   0/Esc: close",
+            zh ? "左键 取/放   右键 取半/放一个   0/Esc 关闭"
+               : "Left: take/place   Right: half/one   0/Esc: close",
             14, sf::Color(160, 160, 172), WIN_W * 0.5f,
             y0 + 4.f * (SLOT + GAP) + 54.f);
+
+    // Carried stack, drawn last at the pointer (same rule as the container).
+    if (held.count > 0) {
+        const std::size_t ti = static_cast<std::size_t>(held.type);
+        if (itemTexOk[ti]) {
+            const sf::Vector2u ts = itemTex[ti].getSize();
+            const float sc = 24.f / static_cast<float>(std::max(ts.x, ts.y));
+            sf::Sprite spr(itemTex[ti]);
+            spr.setScale({sc, sc});
+            spr.setPosition({mouse.x + 10.f, mouse.y + 10.f});
+            window.draw(spr);
+        }
+        if (held.count > 1) {
+            const std::string c = std::to_string(held.count);
+            textLeft(window, font, c, 12, sf::Color(255, 240, 200),
+                     mouse.x + 34.f, mouse.y + 26.f);
+        }
+    }
 }

@@ -26,13 +26,14 @@ int Game::debugSelfTest() {
     //    panel open; the flag lands as a side effect and alone gates F1. ──
     debugMode_ = false;
     state_     = GameState::Menu;
-    menuSel_   = MENU_DEBUG; // what ↓ from 语言 lands (nav pinned below)
-    onKeyPressed(K::Enter);  // the row's activation, verbatim
+    menuSel_   = MENU_DEBUG;
+    // Selection is mouse-only now: a click on the row calls this function.
+    activateMainMenuEntry(MENU_DEBUG);
     // MY assertion bug (the harness caught IT, not the product): openDebugModal
     // flips state → Pause — the freeze contract every panel shares — so the
     // correct post-condition is Pause + panel up, not Game.
     check(uiMode_ == UiModal::Debug && state_ == GameState::Pause,
-          "Enter on the row: run started, panel up over the FROZEN run (Pause)");
+          "a menu row click starts the run, panel up over the FROZEN run");
     check(debugMode_, "activation arms the session flag (F1 from now on)");
     handleModalKey(K::Escape);
     check(state_ == GameState::Game && uiMode_ == UiModal::None,
@@ -164,25 +165,21 @@ int Game::debugSelfTest() {
                   storyPage_ == 0,
               "New Game opens the narration over the MENU (run not started yet)");
 
-        // Every key that is not Enter/Space/Esc is inert: a stray letter must
-        // not skip the story or leak into the run.
+        // ANY key turns the page now ("press any key to continue"): a stray
+        // letter must not leak into the run, but it does advance the story.
         handleModalKey(K::A);
-        check(uiMode_ == UiModal::Story && storyPage_ == 0,
-              "other keys are inert while the narration is up (focus trap)");
-
-        handleModalKey(K::Enter);
         check(uiMode_ == UiModal::Story && storyPage_ == 1,
-              "Enter turns the page");
+              "any key turns the page (not just Enter)");
         check(uiMode_ == UiModal::Story && state_ == GameState::Menu,
               "…and the run is still NOT started mid-narration");
 
-        // Walk to the last page, then Enter must start the run.
+        // Walk to the last page, then any key must start the run.
         while (storyPage_ < pages - 1) {
-            handleModalKey(K::Enter);
+            handleModalKey(K::A);
         }
-        handleModalKey(K::Enter);
+        handleModalKey(K::A);
         check(uiMode_ == UiModal::None && state_ == GameState::Game,
-              "Enter on the LAST page starts the run");
+              "any key on the LAST page starts the run");
 
         // Esc skips from anywhere and also starts the run.
         state_   = GameState::Menu;
@@ -216,28 +213,30 @@ int Game::debugSelfTest() {
 
             const int count = npcDialogue(npcs_[0].id).lineCount;
             const int before = npcs_[0].line;
-            handleModalKey(K::Enter);
-            check(count > 0 &&
-                      npcs_[0].line == (before + 1) % count,
-                  "Enter advances the survivor's line");
+            handleModalKey(K::A); // ANY key advances ("press any key")
+            check(count > 0 && npcs_[0].line == before + 1,
+                  "any key advances the survivor's line");
 
             // The LAST line ENDS the conversation (it does not wrap — a
             // survivor who repeats themselves forever reads as broken, and
             // it contradicted the footer's own "Enter: end").
             npcs_[0].line = count - 1;
-            handleModalKey(K::Enter);
+            handleModalKey(K::Space);
             check(uiMode_ == UiModal::None && state_ == GameState::Game,
-                  "Enter on the LAST line ENDS the dialogue");
+                  "any key on the LAST line ENDS the dialogue");
             check(npcs_[0].line == 0,
                   "…and the cursor resets so the next chat starts at line 1");
 
-            // Other keys are inert while someone is talking: re-open and try.
+            // A stray letter now ADVANCES instead of being inert — that is
+            // the "press any key" contract, and it must not leak into the
+            // world (still Pause, still in the dialogue).
             uiMode_ = UiModal::Dialogue;
             state_  = GameState::Pause;
-            const int held = npcs_[0].line;
+            npcs_[0].line = 0;
             handleModalKey(K::A);
-            check(uiMode_ == UiModal::Dialogue && npcs_[0].line == held,
-                  "other keys are inert during dialogue (focus trap)");
+            check(uiMode_ == UiModal::Dialogue && state_ == GameState::Pause &&
+                      npcs_[0].line == 1,
+                  "any key advances and stays trapped in the dialogue");
 
             handleModalKey(K::Escape);
             check(uiMode_ == UiModal::None && state_ == GameState::Game,
@@ -285,18 +284,9 @@ int Game::debugSelfTest() {
                   chests_[0].slots[0].count == 2,
               "the chest merged two breads into ONE stack (36 cells, not 64)");
 
-        // Enter on a chest cell moves that stack into the bag.
-        inv_ = Inventory{};
-        chestSel_ = 0;
-        handleModalKey(K::Enter);
-        check(have(inv_, ItemType::Bread) == 2 &&
-                  chests_[0].slots[0].count == 0,
-              "Enter moves the CHEST stack into the bag");
-
-        // Down (+9) walks into the bag half, and Enter moves it back. The
-        // bread lands in the FIRST FREE chest cell (chestMoveIn picks it),
-        // which is slot 0 again now that the transfer emptied it — so count
-        // the type across the chest instead of naming a cell.
+        // LEFT click carries the stack; LEFT click on a bag cell drops it.
+        // This is Minecraft's model: the clicked cell and the cursor stack,
+        // nothing auto-collected.
         const auto chestHave = [](const Chest& ch, ItemType t) {
             int k = 0;
             for (const ItemStack& st : ch.slots)
@@ -304,42 +294,57 @@ int Game::debugSelfTest() {
                     k += st.count;
             return k;
         };
-        // Cell <-> slot mapping, pinned: the player grid draws the three
-        // BACKPACK rows first and the hotbar last, so cell 36 is slot 9 while
-        // the hotbar's slot 0 is the LAST row's first cell (cell 63). The
-        // bread went to slot 0 (first free = the hotbar), so the cell to
-        // click is 63 — clicking cell 36 would hit an empty backpack cell.
-        const auto cellForSlot = [](int slot) {
-            return (slot >= HOTBAR_SLOTS)
-                       ? (CT_SLOTS + slot - HOTBAR_SLOTS)
-                       : (CT_SLOTS + (CT_SLOTS - HOTBAR_SLOTS) + slot);
-        };
+        inv_   = Inventory{};
+        held_  = ItemStack{};
+        containerSlotClick(0, true);  // right: take HALF of Bread x2
+        check(held_.count == 1 && chestHave(chests_[0], ItemType::Bread) == 1,
+              "right click takes HALF (rounded up), the rest stays");
+        containerSlotClick(0, true);  // right: put the one back
+        check(held_.count == 0 &&
+                  chestHave(chests_[0], ItemType::Bread) == 2,
+              "right click places exactly ONE back");
+
+        containerSlotClick(0, false);          // left: pick up Bread x2
+        check(held_.type == ItemType::Bread && held_.count == 2,
+              "left click picks the whole stack up onto the cursor");
+        containerSlotClick(CT_SLOTS, false);   // left: drop it in bag cell 36
+        check(have(inv_, ItemType::Bread) == 2 && held_.count == 0,
+              "left click places it in the bag (cell 36 = backpack slot 9)");
+
+        // Bag -> chest: pick up from the SAME cell and drop on a chest cell.
+        containerSlotClick(CT_SLOTS, false);
+        containerSlotClick(0, false);
+        check(have(inv_, ItemType::Bread) == 0 &&
+                  chestHave(chests_[0], ItemType::Bread) == 2,
+              "the carried stack survives moving between the two halves");
+
+        // The grid mapping is pinned: backpack rows first, hotbar last.
         check(bagSlotForCell(CT_SLOTS) == HOTBAR_SLOTS &&
                   bagSlotForCell(CT_SLOTS + CT_SLOTS - HOTBAR_SLOTS) == 0,
               "bag grid maps cell 36 -> backpack slot 9, cell 63 -> hotbar slot 0");
-        chestSel_ = cellForSlot(0); // the hotbar cell holding the bread
-        handleModalKey(K::Enter);
-        check(have(inv_, ItemType::Bread) == 0 &&
-                  chestHave(chests_[0], ItemType::Bread) == 2,
-              "Enter on a BAG cell moves the stack back into the chest");
 
-        // Emptying the chest closes the screen.
-        chestSel_ = 0;
-        handleModalKey(K::Enter); // bread stack back to the bag
-        chestSel_ = 1;
-        handleModalKey(K::Enter); // water
-        check(chests_[0].empty() && uiMode_ == UiModal::None &&
-                  state_ == GameState::Game,
-              "emptying the chest closes the container screen");
+        // Emptying the chest does NOT auto-close (the player may still be
+        // mid-gesture); Esc is the way out.
+        for (int i = 0; i < 2; ++i) {
+            containerSlotClick(0, false);        // chest slot -> cursor
+            containerSlotClick(CT_SLOTS, false); // -> bag
+        }
+        check(chests_[0].empty(), "both stacks moved out of the chest");
+        check(uiMode_ == UiModal::Chest,
+              "…and the screen stays open (no auto-close mid-gesture)");
+        handleModalKey(K::Escape);
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "Esc closes the container screen");
     }
 
-    // ── Bag view: 0 opens the 36-slot inventory, arrows move the cursor,
-    //    Enter swaps with the selected hotbar slot, 0/Esc close. ──
+    // ── Bag screen: 0 opens it, the MOUSE does the moving (Minecraft's
+    //    carried-stack model), 0/Esc close. ──
     {
         inv_ = Inventory{};
-        inv_.slots[0] = {ItemType::Bat, 1, 40};      // hotbar: selected
+        inv_.slots[0] = {ItemType::Bat, 1, 40};              // hotbar
         inv_.slots[HOTBAR_SLOTS] = {ItemType::Medkit, 1, 0}; // first backpack
         inv_.selected = 0;
+        held_    = ItemStack{};
         state_   = GameState::Game;
         uiMode_  = UiModal::None;
         onKeyPressed(K::Num0);
@@ -347,21 +352,32 @@ int Game::debugSelfTest() {
               "0 opens the bag over the frozen run");
         check(invCursor_ == 0, "the cursor starts on the selected hotbar slot");
 
-        handleModalKey(K::Down); // +9: first backpack slot
-        check(invCursor_ == HOTBAR_SLOTS,
-              "Down moves the cursor into the backpack (+1 row)");
+        // Hotbar keys are swallowed while the bag is up.
+        handleModalKey(K::Num3);
+        check(inv_.selected == 0, "hotbar keys swallowed while the bag is up");
 
-        const ItemType hotBefore = inv_.slots[0].type;
-        const ItemType bagBefore = inv_.slots[HOTBAR_SLOTS].type;
-        handleModalKey(K::Enter);
-        check(inv_.slots[0].type == bagBefore &&
-                  inv_.slots[HOTBAR_SLOTS].type == hotBefore,
-              "Enter swaps the cursor slot with the selected hotbar slot");
+        // Take the bat, put it in the backpack cell, take the medkit back.
+        bagSlotClick(0, false);            // pick the bat up
+        check(held_.type == ItemType::Bat && held_.durability == 40,
+              "left click carries the bat WITH its durability");
+        bagSlotClick(HOTBAR_SLOTS + 3, false); // drop into backpack slot 12
+        check(inv_.slots[HOTBAR_SLOTS + 3].type == ItemType::Bat &&
+                  inv_.slots[HOTBAR_SLOTS + 3].durability == 40 &&
+                  inv_.slots[0].count == 0,
+              "…and places it in the backpack cell unchanged");
 
+        // A weapon never merges: dropping the bat onto another bat swaps.
+        bagSlotClick(HOTBAR_SLOTS + 3, false); // pick it up again
+        bagSlotClick(HOTBAR_SLOTS, true);      // right click: place ONE
+        check(inv_.slots[HOTBAR_SLOTS + 3].type == ItemType::Bat,
+              "right click on an occupied cell with a weapon does not merge");
+
+        held_ = ItemStack{}; // put the leftover back before closing
         handleModalKey(K::Num0);
         check(uiMode_ == UiModal::None && state_ == GameState::Game,
               "0 closes the bag back to the live run");
     }
+
 
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "

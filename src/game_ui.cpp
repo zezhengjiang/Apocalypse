@@ -275,6 +275,65 @@ void Game::cancelConfirm() {
     uiMode_ = UiModal::None; // pauseSel_ untouched → cursor stays put
 }
 
+// ── Menu activations (mouse-driven) ───────────────────────────────────
+// Extracted from the old Enter branches so the ONE copy of each action can be
+// called by a click. Selection itself is now a mouse thing: the cursor row is
+// the highlighted row (see modalHover), there is no keyboard cursor to keep
+// in sync, so nothing can activate a row that is not the one under the mouse.
+void Game::activateMainMenuEntry(int id) {
+    using K = sf::Keyboard::Key;
+    (void)sizeof(K);
+    audio_.play(Sfx::Confirm); // load/new/language/exit alike
+    if (id == MENU_LOAD) {
+        // The row only exists while anySaves(), but re-check: the store can
+        // be emptied between frames (death / new run).
+        if (anySaves())
+            openBrowser(); // modal — click picks the SLOT
+    } else if (id == MENU_NEW_RUN) {
+        // The story is the DOOR to a new run, not a cutscene bolted on: the
+        // run starts when the last page is dismissed (or when Esc skips).
+        storyPage_ = 0;
+        uiMode_    = UiModal::Story;
+    } else if (id == MENU_LANGUAGE) {
+        lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
+    } else if (id == MENU_DEBUG) {
+        // Starts a run WITH the panel already up (the session flag arms F1).
+        debugMode_ = true;
+        startRun();
+        openDebugModal();
+    } else {
+        window_.close();
+    }
+}
+
+void Game::activatePauseEntry(int id) {
+    audio_.play(Sfx::Confirm); // every pause entry is an activation
+    if (id == PAUSE_LANGUAGE)
+        lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
+    else if (id == PAUSE_CONTINUE)
+        state_ = GameState::Game;
+    else if (id == PAUSE_SAVE) {
+        // Save ONLY — STAY in Pause (exiting is Main Menu's job and that
+        // entry deliberately does not save; the periodic autosave +
+        // window-close checkpoint cover data loss instead).
+        writeNewSlot();
+        toast_      = lang_ == Lang::ZH ? "已保存" : "Saved";
+        toastTimer_ = 1.6f;
+    } else if (id == PAUSE_LOAD) {
+        if (anySaves())
+            openBrowser();
+    } else { // Main Menu → return-to-title confirm (no save here)
+        uiMode_      = UiModal::Confirm;
+        uiFromPause_ = true;
+        confirmSel_  = 0;
+    }
+}
+
+// ── Modal keys: ONLY the ways out ─────────────────────────────────────
+// Every list in this game is now mouse-driven (the pointer row IS the
+// selection), so a modal's key handler is down to Esc — plus the "press any
+// key" contracts of the narration and of dialogue, where a key is not a
+// selection but a "yes, continue".
 void Game::handleModalKey(sf::Keyboard::Key key) {
     using K = sf::Keyboard::Key;
 
@@ -284,342 +343,162 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return;
     }
 
-    // ── Opening narration (UiModal::Story): focus-trapped like every other
-    //    modal. Enter/Space turns the page; on the LAST page the same key
-    //    starts the run (so "one more Enter" is the whole contract). Esc
-    //    skips the whole thing and starts the run immediately — a returning
-    //    player must never be trapped in an unskippable cutscene.
+    // ── Opening narration: ANY key turns the page; on the last page the same
+    //    any-key starts the run. Esc still skips the whole thing.
     if (uiMode_ == UiModal::Story) {
-        const int last = introPageCount() - 1;
         if (key == K::Escape) {
             closeStory(true); // skip → run begins now
             return;
         }
-        if (key == K::Enter || key == K::Space) {
-            if (storyPage_ >= last) {
-                closeStory(true);
-            } else {
-                storyPage_ = storyAdvance(storyPage_, introPageCount());
-                audio_.play(Sfx::MenuMove);
-            }
-            return;
+        if (storyPage_ >= introPageCount() - 1) {
+            closeStory(true);
+        } else {
+            storyPage_ = storyAdvance(storyPage_, introPageCount());
+            audio_.play(Sfx::MenuMove);
         }
-        return; // every other key is inert while the narration is up
+        return;
     }
 
-    // ── Inventory (the bag): focus-trapped. Arrows walk the 36 slots, Enter
-    //    SWAPS the cursor slot with the SELECTED hotbar slot (the one move
-    //    the design needs: bring something down to use it, or put it away),
-    //    0/Esc close. `selected` never leaves 0..8, so a backpack weapon
-    //    cannot be swung until the player moves it down on purpose.
+    // ── Bag: Esc / 0 close. Clicks do the moving (see onModalClick). ──
     if (uiMode_ == UiModal::Inventory) {
         if (key == K::Escape || key == K::Num0) {
+            dropHeld(); // never lose the carried stack to a keypress
             uiMode_ = UiModal::None;
             state_  = GameState::Game;
             audio_.play(Sfx::MenuMove);
-            return;
         }
-        const int total = INV_SLOTS;
-        int c = std::clamp(invCursor_, 0, total - 1);
-        if (key == K::Left || key == K::A) {
-            c = (c > 0) ? c - 1 : total - 1;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Right || key == K::D) {
-            c = (c + 1) % total;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Up || key == K::W) {
-            c = (c - HOTBAR_SLOTS + total) % total;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Down || key == K::S) {
-            c = (c + HOTBAR_SLOTS) % total;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Enter || key == K::Space) {
-            std::swap(inv_.slots[static_cast<std::size_t>(c)],
-                      inv_.slots[static_cast<std::size_t>(inv_.selected)]);
-            audio_.play(Sfx::Confirm);
-            invCursor_ = c;
-            return;
-        }
-        invCursor_ = std::clamp(c, 0, total - 1);
         return; // every other key is inert while the bag is open
     }
 
-    // ── Container screen: chest above, bag below, one cursor over both
-    //    halves (0..71). Arrows move it, Enter transfers the stack in the
-    //    direction its half implies; clicking does the same thing directly
-    //    (see onModalClick). Esc closes.
+    // ── Container screen: Esc closes; clicks move stacks (MC semantics). ──
     if (uiMode_ == UiModal::Chest) {
-        if (key == K::Escape) {
+        if (key == K::Escape)
             closeChestPanel();
-            return;
-        }
-        if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(chests_.size())) {
-            closeChestPanel();
-            return; // stale target: never a dead end
-        }
-        const int total = 2 * CT_SLOTS;
-        int c = std::clamp(chestSel_, 0, total - 1);
-        if (key == K::Left || key == K::A) {
-            c = (c % CT_COLS == 0) ? c + CT_COLS - 1 : c - 1;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Right || key == K::D) {
-            c = (c % CT_COLS == CT_COLS - 1) ? c - (CT_COLS - 1) : c + 1;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Up || key == K::W) {
-            c = (c - CT_COLS + total) % total;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Down || key == K::S) {
-            c = (c + CT_COLS) % total;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Enter || key == K::Space) {
-            transferChestCell(c);
-            return;
-        }
-        chestSel_ = std::clamp(c, 0, total - 1);
-        return; // every other key is inert while the container is open
+        return;
     }
 
-    // ── NPC dialogue: focus-trapped. Lines advance LINEARLY and the LAST one
-    //    ENDS the conversation — Enter on it closes, exactly as the hint says.
-    //    (The first version wrapped with `% count`, so a survivor repeated
-    //    themselves forever while the footer promised "Enter: end" — the
-    //    behaviour contradicted its own prompt.) Esc closes at any time.
-    //    Both exits go through closeDialogue(), which resets the cursor so the
-    //    next conversation starts from the first line.
+    // ── Dialogue: ANY key advances; the last line's any-key ENDS it. Esc
+    //    closes at any time. Both exits reset the cursor (closeDialogue).
     if (uiMode_ == UiModal::Dialogue) {
         if (key == K::Escape) {
             closeDialogue();
             return;
         }
-        if (key == K::Enter || key == K::Space) {
-            if (talkNpcIdx_ < 0 ||
-                talkNpcIdx_ >= static_cast<int>(npcs_.size())) {
-                closeDialogue(); // stale target: never a dead end
-                return;
-            }
-            NPC& n = npcs_[talkNpcIdx_];
-            const int count = npcDialogue(n.id).lineCount;
-            if (count <= 0 || n.line >= count - 1) {
-                closeDialogue(); // last line: the survivor is done
-            } else {
-                ++n.line;
-                n.talked = true;
-                audio_.play(Sfx::MenuMove);
-            }
+        if (talkNpcIdx_ < 0 || talkNpcIdx_ >= static_cast<int>(npcs_.size())) {
+            closeDialogue(); // stale target: never a dead end
+            return;
         }
-        return; // every other key is inert while someone is talking
+        NPC& n = npcs_[talkNpcIdx_];
+        const int count = npcDialogue(n.id).lineCount;
+        if (count <= 0 || n.line >= count - 1) {
+            closeDialogue(); // last line: the survivor is done
+        } else {
+            ++n.line;
+            n.talked = true;
+            audio_.play(Sfx::MenuMove);
+        }
+        return;
     }
 
-    // ── Debug panel (task 6): focus-trapped like every modal. Rows are
-    //    ACTIONS: executing never leaves the panel (fire repeatedly — that
-    //    is the whole point of a console). F1 closes (the key that opened
-    //    it toggles), Esc closes like every other modal. ──
     if (uiMode_ == UiModal::Debug) {
-        if (key == K::Escape || key == K::F1) {
+        if (key == K::Escape || key == K::F1)
             closeDebugModal();
-            return;
-        }
-        if (key == K::Up || key == K::W || key == K::Left || key == K::A) {
-            debugSel_ = (debugSel_ + DEBUG_UI_COUNT - 1) % DEBUG_UI_COUNT;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Down || key == K::S || key == K::Right ||
-                   key == K::D) {
-            debugSel_ = (debugSel_ + 1) % DEBUG_UI_COUNT;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Enter || key == K::Space) {
-            debugAction(debugSel_);
-        }
         return;
     }
-
-    // ── Craft panel: focus-trapped like every modal. Cursor arithmetic runs
-    //    over the VISIBLE (craftable) rows and clamps BEFORE use — crafting
-    //    re-filters the list under you, so a stale craftSel_ can't index a
-    //    row that vanished. ──
     if (uiMode_ == UiModal::Craft) {
-        if (key == K::Escape) {
+        if (key == K::Escape)
             closeCraftModal();
-            return;
-        }
-        // Craft with Space TOO (Enter stays primary): the input layer
-        // already treats Space as Enter-equivalent on every other surface
-        // (menus, pause, browser), so here it must not slip through to the
-        // out-of-modal chain and fire a blind swing at the frozen world
-        // the very frame the panel closes. Craft success → panel
-        // (auto-closes when empty); fail → the panel stays and Space is
-        // consumed like any other key.
-        if (key == K::Space) {
-            const int nSp = recipeVisibleCount(inv_);
-            if (nSp == 0) {
-                audio_.play(Sfx::Fail);
-                return;
-            }
-            if (craftSel_ >= nSp)
-                craftSel_ = nSp - 1;
-            craftSelected(craftSel_);
-            return;
-        }
-        const int n = recipeVisibleCount(inv_);
-        if (n == 0) {
-            // Nothing craftable: keep the panel (its empty-state line is the
-            // feedback) and let only Esc leave.
-            if (key == K::Enter || key == K::Space)
-                audio_.play(Sfx::Fail);
-            return;
-        }
-        if (craftSel_ >= n)
-            craftSel_ = n - 1; // recipe vanished since the last craft
-        if (key == K::Up || key == K::W || key == K::Left || key == K::A) {
-            craftSel_ = (craftSel_ + n - 1) % n;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Down || key == K::S || key == K::Right ||
-                   key == K::D) {
-            craftSel_ = (craftSel_ + 1) % n;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Enter || key == K::Space) {
-            craftSelected(craftSel_);
-        }
         return;
     }
-
     if (uiMode_ == UiModal::Browser) {
-        const int n = static_cast<int>(browser_.size());
         if (key == K::Escape) {
-            audio_.play(Sfx::MenuMove); // back to whichever list opened us
+            audio_.play(Sfx::MenuMove);
             closeBrowser();
-            return;
-        }
-        if (n == 0)
-            return; // empty state: Esc above is the only way out
-        if (key == K::Up || key == K::W || key == K::Left || key == K::A) {
-            browserSel_ = (browserSel_ + n - 1) % n;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Down || key == K::S || key == K::Right ||
-                   key == K::D) {
-            browserSel_ = (browserSel_ + 1) % n;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Enter || key == K::Space) {
-            loadBrowserSlot();
         }
         return;
     }
-
-    // ── Confirm dialog: Esc always cancels, arrows pick the button,
-    //    Enter activates the one on screen (确认 is the default). ──
-    if (key == K::Escape) {
+    if (key == K::Escape)
         cancelConfirm();
-        return;
-    }
-    if (key == K::Up || key == K::Down || key == K::Left || key == K::Right ||
-        key == K::W || key == K::S || key == K::A || key == K::D) {
-        confirmSel_ = 1 - confirmSel_; // two buttons: a toggle IS the move
-        audio_.play(Sfx::MenuMove);
-    } else if (key == K::Enter || key == K::Space) {
-        if (confirmSel_ == 0)
-            activateConfirm();
-        else
-            cancelConfirm();
-    }
 }
 
 void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
-    if (button != sf::Mouse::Button::Left || inputMuted_)
+    if ((button != sf::Mouse::Button::Left &&
+         button != sf::Mouse::Button::Right) ||
+        inputMuted_)
         return; // plain gameplay clicks are untouched
+    const bool right = (button == sf::Mouse::Button::Right);
     const sf::Vector2f p = window_.mapPixelToCoords(pos, baseView_);
 
-    // ── No modal: the main menu and the pause list accept clicks ──
-    // A click both SELECTS and activates, by re-entering the keyboard path
-    // (onKeyPressed(Enter)) instead of duplicating the activation logic —
-    // one behaviour, two input devices, so they cannot drift.
+    // ── No modal: menu / pause rows act on a single click ──
+    // There is no keyboard cursor any more, so the row under the pointer is
+    // the only candidate — one click, one action, nothing to pre-select.
     if (uiMode_ == UiModal::None) {
         if (state_ == GameState::Menu) {
             const int row = mainMenuRowAt(p.y, anySaves());
-            if (row < 0)
-                return;
-            menuSel_ = row;
-            onKeyPressed(sf::Keyboard::Key::Enter);
+            if (row >= 0)
+                activateMainMenuEntry(row);
         } else if (state_ == GameState::Pause) {
             const int row = pauseRowAt(p.y);
-            if (row < 0)
-                return;
-            pauseSel_ = row;
-            onKeyPressed(sf::Keyboard::Key::Enter);
+            if (row >= 0)
+                activatePauseEntry(row);
         }
         return;
     }
 
-    // ── Container screen: a click moves that stack, the same action Enter
-    //    performs on the cursor. Chest cells go INTO the bag, bag cells go
-    //    INTO the chest (transferChestCell decides by half).
+    // ── Container screen: Minecraft semantics. Left takes/places the whole
+    //    stack, right takes half / places one; the carried stack follows the
+    //    cursor and survives moving between the two halves.
     if (uiMode_ == UiModal::Chest) {
         const int cell = containerCellAt(p.x, p.y);
-        if (cell < 0)
-            return;
-        chestSel_ = cell;
-        transferChestCell(cell);
+        if (cell >= 0)
+            containerSlotClick(cell, right);
+        else
+            dropHeld(); // a click outside the grids drops what you carry
         return;
     }
 
-    // ── Bag: click selects the cell; clicking the SELECTED cell swaps it with
-    //    the hotbar's active slot (the same move Enter makes).
+    // ── Bag: the same drag model over the 36 slots ──
     if (uiMode_ == UiModal::Inventory) {
         const int slot = invCellAt(p.x, p.y);
-        if (slot < 0)
-            return;
-        if (invCursor_ == slot)
-            handleModalKey(sf::Keyboard::Key::Enter);
-        else {
-            invCursor_ = slot;
-            audio_.play(Sfx::MenuMove);
-        }
+        if (slot >= 0)
+            bagSlotClick(slot, right);
         return;
     }
 
-    // ── Story / dialogue: a click is the Enter key (advance or end) ──
+    // ── Story / dialogue: a click is "continue" (same as any key) ──
     if (uiMode_ == UiModal::Story || uiMode_ == UiModal::Dialogue) {
         handleModalKey(sf::Keyboard::Key::Enter);
         return;
     }
+
+    // ── One-click lists: the clicked row IS the action ──
     if (uiMode_ == UiModal::Debug) {
-        // Mouse = keyboard (the craft panel's exact contract): click selects,
-        // click the SELECTED row again runs it.
-        const int scr = craftRowAt(p.x, p.y);
-        if (scr < 0)
+        const int r = craftRowAt(p.x, p.y);
+        if (r < 0)
             return;
-        const int r = panelRowFirst(debugSel_, DEBUG_UI_COUNT) + scr;
-        if (r >= DEBUG_UI_COUNT)
-            return;
-        if (r == debugSel_)
-            debugAction(r);
-        else {
-            debugSel_ = r;
-            audio_.play(Sfx::MenuMove);
+        const int abs = panelRowFirst(debugSel_, DEBUG_UI_COUNT) + r;
+        if (abs < DEBUG_UI_COUNT) {
+            debugSel_ = abs;
+            debugAction(abs);
         }
         return;
     }
     if (uiMode_ == UiModal::Craft) {
-        // Mouse = keyboard: a click SELECTS the row; clicking the SELECTED
-        // row crafts it — so the panel is fully operable without arrow keys.
-        // Same window → absolute mapping as modalHover (one rule, one sum).
-        const int scr = craftRowAt(p.x, p.y);
+        const int r = craftRowAt(p.x, p.y);
         const int n = recipeVisibleCount(inv_);
-        if (scr < 0)
-            return; // outside the list
-        const int r = panelRowFirst(craftSel_, n) + scr;
-        if (r >= n)
-            return; // below the last recipe (short last page) → no-op
-        if (r == craftSel_)
-            craftSelected(r);
-        else {
-            craftSel_ = r;
-            audio_.play(Sfx::MenuMove);
+        if (r < 0)
+            return;
+        const int abs = panelRowFirst(craftSel_, n) + r;
+        if (abs < n) {
+            craftSel_ = abs;
+            craftSelected(abs);
         }
         return;
     }
     if (uiMode_ == UiModal::Confirm) {
         const int b = confirmButtonAt(p.x, p.y);
         if (b < 0)
-            return; // outside the buttons → no-op (the dialog stays up)
+            return;
         confirmSel_ = b;
         if (b == 0)
             activateConfirm();
@@ -627,20 +506,13 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
             cancelConfirm();
         return;
     }
-    // Browser: a click selects the row; clicking the SELECTED row again (or
-    // its thumbnail/preview) loads it — so the mouse is a full substitute
-    // for ↑↓ + Enter.
+    // Browser
     const int r = browserRowAt(p.x, p.y);
     if (r < 0 || r >= static_cast<int>(browser_.size()))
         return;
-    if (r == browserSel_)
-        loadBrowserSlot();
-    else {
-        browserSel_ = r;
-        audio_.play(Sfx::MenuMove);
-    }
+    browserSel_ = r;
+    loadBrowserSlot();
 }
-
 
 // ── Autosave badge ──────────────────────────────────────────────────────
 // Bottom-left, raised ONLY by the periodic autosave: an open ring (the

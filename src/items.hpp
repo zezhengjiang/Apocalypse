@@ -206,6 +206,22 @@ bool invMoveIn(Inventory& inv, ItemStack& src);
 // into a matching stack first.
 bool chestMoveIn(Chest& chest, ItemStack& src);
 
+// ── Minecraft slot semantics (the container screens) ────────────────────
+// `slot` is the clicked cell, `held` is the stack on the cursor. The rules,
+// exactly as the game everyone knows does them:
+//
+//   LEFT, held empty      → pick the whole stack up
+//   LEFT, held has items  → place all / merge up to STACK_MAX / swap if the
+//                           types differ (a swap is what makes "put this
+//                           down and take that" one gesture)
+//   RIGHT, held empty     → pick up HALF, rounded up
+//   RIGHT, held has items → place exactly ONE (into an empty cell or onto a
+//                           matching stack)
+//
+// Weapons never merge and always travel as count 1 with their durability, so
+// two bats stay two cells no matter how they are clicked.
+void slotClick(ItemStack& slot, ItemStack& held, bool rightButton);
+
 // Solid world entities: would the box [l,r]x[t,b] enter a chest or a survivor
 // that the CURRENT box [cl,cr]x[ct,cb] is not already inside?
 //

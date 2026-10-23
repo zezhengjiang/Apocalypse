@@ -180,8 +180,12 @@ private:
     void closeStory(bool startRunNow); // Story modal exit (always starts the run)
     void closeDialogue();              // Dialogue exit (resets the NPC cursor)
     void closeChestPanel();            // Chest exit (resets the stack cursor)
-    void transferChestCell(int cell);  // move one stack between chest and bag
+    void containerSlotClick(int cell, bool rightButton); // MC click in the chest screen
+    void bagSlotClick(int slot, bool rightButton);       // MC click in the bag
+    void dropHeld();                                    // never lose the cursor stack
     void handleModalKey(sf::Keyboard::Key key);
+    void activateMainMenuEntry(int id);
+    void activatePauseEntry(int id);
     void onModalClick(sf::Mouse::Button button, sf::Vector2i pos);
     void activateConfirm(); // 确认 → title (no save, by design)
     void cancelConfirm();   // 取消 → back to the pause list, same entry
@@ -349,6 +353,7 @@ private:
     std::vector<Chest> chests_;
     int chestIdx_ = -1;      // chest under the player (-1 = none)
     int chestSel_ = 0;       // highlighted stack inside the open chest panel
+    ItemStack held_;         // stack on the cursor (MC drag model)
 
     // ── Enemies: world spawns + melee state ──
     std::vector<Enemy> enemies_;

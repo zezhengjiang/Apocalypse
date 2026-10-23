@@ -36,38 +36,69 @@ void Game::openCraftModal() {
 // `startRun` is the only exit, whether the player read all pages or skipped
 // with Esc — so the story can never leave the game in a half-entered state
 // (menu with the narration gone but no run started).
-// ── Container transfer ─────────────────────────────────────────────────
-// One stack per call, direction decided by WHICH HALF the cell is in:
-// chest cells (0..35) move INTO the bag, bag cells (36..71) move INTO the
-// chest. Whole stacks move, and weapons keep their durability (invMoveIn /
-// chestMoveIn) — a worn bat must not come back repaired.
-void Game::transferChestCell(int cell) {
+// ── Container cells: Minecraft semantics ────────────────────────────────
+// A click picks up / places / merges / swaps ONE stack, and the stack being
+// carried lives on the cursor (held_) so it can be dropped anywhere in either
+// half. The panel does NOT close when the chest empties: the player is
+// mid-gesture and may be about to put something in.
+void Game::containerSlotClick(int cell, bool rightButton) {
     if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(chests_.size()))
         return;
     if (cell < 0 || cell >= 2 * CT_SLOTS)
         return;
     Chest& ch = chests_[chestIdx_];
-    bool moved = false;
-    if (cell < CT_SLOTS) {
-        ItemStack& src = ch.slots[static_cast<std::size_t>(cell)];
-        if (src.count > 0)
-            moved = invMoveIn(inv_, src);
-    } else {
-        ItemStack& src = inv_.slots[static_cast<std::size_t>(bagSlotForCell(cell))];
-        if (src.count > 0)
-            moved = chestMoveIn(ch, src);
+    ItemStack& slot = (cell < CT_SLOTS)
+                          ? ch.slots[static_cast<std::size_t>(cell)]
+                          : inv_.slots[static_cast<std::size_t>(
+                                bagSlotForCell(cell))];
+    const ItemStack before = slot;
+    const ItemStack heldBefore = held_;
+    slotClick(slot, held_, rightButton);
+    if (slot == before && held_ == heldBefore)
+        return; // nothing moved: no sound, no toast
+    audio_.play(Sfx::MenuMove);
+}
+
+// The bag screen: the same gesture, with the whole 36-slot bag as the board.
+void Game::bagSlotClick(int slot, bool rightButton) {
+    if (slot < 0 || slot >= INV_SLOTS)
+        return;
+    ItemStack& st = inv_.slots[static_cast<std::size_t>(slot)];
+    const ItemStack before = st;
+    const ItemStack heldBefore = held_;
+    slotClick(st, held_, rightButton);
+    if (st == before && held_ == heldBefore)
+        return;
+    audio_.play(Sfx::MenuMove);
+}
+
+// Closing a screen with something on the cursor must not delete it: the stack
+// goes back where it fits, else into the container, else onto the floor as a
+// real (pickable) ground item. Never into the void.
+void Game::dropHeld() {
+    if (held_.count <= 0) {
+        held_ = ItemStack{};
+        return;
     }
-    if (moved)
-        audio_.play(Sfx::Pickup);
-    else {
-        audio_.play(Sfx::Fail);
-        toast_ = (cell < CT_SLOTS)
-                     ? (lang_ == Lang::ZH ? "背包已满" : "Bag is full")
-                     : (lang_ == Lang::ZH ? "箱子已满" : "Chest is full");
-        toastTimer_ = 1.2f;
+    ItemStack back = held_;
+    held_ = ItemStack{};
+    if (invMoveIn(inv_, back) && back.count == 0)
+        return;
+    if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(chests_.size()) &&
+        chestMoveIn(chests_[chestIdx_], back) && back.count == 0)
+        return;
+    if (back.count > 0) {
+        // Ground items are single-type entries; the remainder is pushed out
+        // one by one so nothing silently disappears.
+        for (int i = 0; i < back.count; ++i) {
+            groundItems_.push_back({back.type, player_.x,
+                                    player_.y + sprites_.drawHeight() * 0.5f});
+            if (groundItems_.size() > 64)
+                break;
+        }
+        toast_      = lang_ == Lang::ZH ? "已丢在地上" : "Dropped on the floor";
+        toastTimer_ = 1.4f;
     }
-    if (ch.empty())
-        closeChestPanel();
 }
 
 // ── Chest panel exit ───────────────────────────────────────────────────
@@ -75,6 +106,7 @@ void Game::transferChestCell(int cell) {
 // last stack leaving), so the cursor reset can never be forgotten on one of
 // them.
 void Game::closeChestPanel() {
+    dropHeld(); // a stack on the cursor goes back / onto the floor, never void
     chestSel_ = 0;
     uiMode_   = UiModal::None;
     state_    = GameState::Game;

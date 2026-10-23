@@ -628,12 +628,16 @@ int Game::itemsSelfTest() {
         handleModalKey(K::Num1);
         check(inv_.selected == 4, "hotbar keys swallowed while Craft is up");
 
-        // Enter crafts the visible-row-0 recipe (bandage), and an empty
-        // result list auto-closes back to the field.
+        // A CLICK on the visible-row-0 recipe crafts it (selection is
+        // mouse-only now: the key that used to do this is inert).
         handleModalKey(K::Enter);
+        check(uiMode_ == UiModal::Craft && have(inv_, ItemType::Bandage) == 0,
+              "Enter no longer crafts (the panel is mouse-only)");
+        // The click path is what the panel calls for row 0.
+        craftSelected(panelRowFirst(craftSel_, recipeVisibleCount(inv_)));
         check(have(inv_, ItemType::Bandage) == 1 &&
                   have(inv_, ItemType::Cloth) == 0,
-              "Enter crafts the highlighted row (inputs spent, bandage out)");
+              "clicking the row crafts it (inputs spent, bandage out)");
         check(inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS &&
                   inv_.slots[inv_.selected].count > 0 &&
                   inv_.slots[inv_.selected].type == ItemType::Bandage,
@@ -645,9 +649,9 @@ int Game::itemsSelfTest() {
         inv_ = Inventory{};
         openCraftModal();
         check(uiMode_ == UiModal::Craft, "panel reopens even when empty");
-        handleModalKey(K::Enter); // nothing to craft: Fail, stays up
+        handleModalKey(K::Enter); // nothing to craft: inert, stays up
         check(uiMode_ == UiModal::Craft,
-              "Enter on an empty list plays Fail and keeps the panel");
+              "Enter on an empty list is inert and keeps the panel");
         handleModalKey(K::Escape);
         check(uiMode_ == UiModal::None && state_ == GameState::Game,
               "Esc returns to the live Game state");

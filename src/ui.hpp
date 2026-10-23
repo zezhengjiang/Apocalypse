@@ -452,7 +452,8 @@ inline int invCellAt(float x, float y) {
 // decision rather than a formality.
 void drawInventoryPanel(
     sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
-    const Inventory& inv, int cursor,
+    const Inventory& inv, int cursor, const ItemStack& held,
+    sf::Vector2f mouse,
     const std::array<sf::Texture,
                      static_cast<std::size_t>(ItemType::Count)>& itemTex,
     const std::array<bool,
@@ -465,7 +466,8 @@ void drawInventoryPanel(
 // `sel`/`hover` are container CELLS (0..71, see containerCellAt).
 void drawChestPanel(
     sf::RenderWindow& window, const sf::Font& font, bool fontOk, Lang lang,
-    const Chest& chest, const Inventory& inv, int sel, int hover,
+    const Chest& chest, const Inventory& inv, int hover, const ItemStack& held,
+    sf::Vector2f mouse,
     const std::array<sf::Texture,
                      static_cast<std::size_t>(ItemType::Count)>& itemTex,
     const std::array<bool,

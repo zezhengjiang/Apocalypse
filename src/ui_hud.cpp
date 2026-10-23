@@ -58,8 +58,8 @@ void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontO
     // Hint row moved 570 → 620: the 5th entry (i=4) occupies y 578..606,
     // which used to sit exactly on the old hint line.
     textRow(window, font,
-            zh ? "Esc 返回   ↑↓ 选择   回车确认"
-               : "Esc: back   Up/Down: select   Enter: confirm",
+            zh ? "Esc 返回   鼠标点击选择"
+               : "Esc: back   click to choose",
             18, sf::Color(150, 150, 150), 620.f);
 }
 
@@ -289,8 +289,8 @@ void drawWinOverlay(sf::RenderWindow& window, const sf::Font& font,
             20, sf::Color(220, 220, 200), 400.f);
 
     textRow(window, font,
-            zh ? "回车 新游戏   Esc 返回主菜单"
-               : "Enter: New Game   Esc: Main Menu",
+            zh ? "任意键 新游戏   Esc 返回主菜单"
+               : "Any key: New Game   Esc: Main Menu",
             20, sf::Color(200, 200, 200), 480.f);
 }
 
@@ -309,8 +309,8 @@ void drawDeathOverlay(sf::RenderWindow& window, const sf::Font& font,
             sf::Color(220, 50, 40), 280.f);
 
     textRow(window, font,
-            zh ? "回车 重生   Esc 返回主菜单"
-               : "Enter: Respawn   Esc: Main Menu",
+            zh ? "任意键 重生   Esc 返回主菜单"
+               : "Any key: Respawn   Esc: Main Menu",
             20, sf::Color(200, 200, 200), 400.f);
 }
 

@@ -876,3 +876,66 @@ bool chestMoveIn(Chest& chest, ItemStack& src) {
         src = ItemStack{};
     return all;
 }
+
+// ── Minecraft slot semantics ────────────────────────────────────────────
+void slotClick(ItemStack& slot, ItemStack& held, bool rightButton) {
+    const auto isWeapon = [](ItemType t) {
+        return itemDef(t).category == ItemCategory::Weapon;
+    };
+    const bool slotFull = slot.count > 0;
+    const bool heldEmpty = held.count == 0;
+
+    if (rightButton) {
+        if (heldEmpty) {
+            if (!slotFull)
+                return;
+            // Take HALF, rounded up (MC's right-click in the inventory).
+            const int take = isWeapon(slot.type) ? 1 : (slot.count + 1) / 2;
+            held = {slot.type, take, slot.durability};
+            slot.count -= take;
+            if (slot.count == 0)
+                slot = ItemStack{};
+            return;
+        }
+        // Placing ONE.
+        if (!slotFull) {
+            slot = {held.type, 1, held.durability};
+            if (--held.count == 0)
+                held = ItemStack{};
+            return;
+        }
+        if (slot.type == held.type && !isWeapon(slot.type) &&
+            slot.count < STACK_MAX) {
+            ++slot.count;
+            if (--held.count == 0)
+                held = ItemStack{};
+        }
+        return;
+    }
+
+    // LEFT button.
+    if (heldEmpty) {
+        if (!slotFull)
+            return;
+        held = slot;
+        slot = ItemStack{};
+        return;
+    }
+    if (!slotFull) {
+        slot = held;
+        held = ItemStack{};
+        return;
+    }
+    if (slot.type == held.type && !isWeapon(slot.type)) {
+        const int room = STACK_MAX - slot.count;
+        const int move = std::min(room, held.count);
+        slot.count += move;
+        held.count -= move;
+        if (held.count == 0)
+            held = ItemStack{};
+        return;
+    }
+    // Different types (or weapons): SWAP, so a full hand can always be
+    // exchanged with what is under it.
+    std::swap(slot, held);
+}

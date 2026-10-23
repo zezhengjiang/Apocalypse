@@ -108,110 +108,28 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
     // menuSel_==MENU_LOAD (the browser) or MENU_NEW_RUN (startRun).
     const GameState s = state_;
 
+    if (s == GameState::Dead) {
+        // The overlay has always said "any key: respawn" while only Esc did
+        // anything; now it is true. Esc (handled above) still returns to the
+        // menu for a player who has read enough of the epilogue.
+        audio_.play(Sfx::Confirm);
+        startRun();
+        return;
+    }
+
     if (s == GameState::Won) {
-        // Enter/Space = start another run; Esc (handled above) = menu.
-        if (key == K::Enter || key == K::Space) {
-            audio_.play(Sfx::Confirm); // new run counts as an activation
-            startRun();
-        }
+        // ANY key starts another run ("press any key"); Esc (handled above)
+        // returns to the menu instead.
+        audio_.play(Sfx::Confirm); // new run counts as an activation
+        startRun();
     } else if (s == GameState::Pause) {
-        // Pause entries — see PAUSE_* in ui.hpp: 0=language, 1=continue,
-        // 2=save, 3=load, 4=main menu (pauseSel_ defaults to Continue).
-        if (key == K::Up || key == K::W) {
-            pauseSel_ = (pauseSel_ + PAUSE_COUNT - 1) % PAUSE_COUNT;
-            audio_.play(Sfx::MenuMove); // navigation only, not language flips
-        } else if (key == K::Down || key == K::S) {
-            pauseSel_ = (pauseSel_ + 1) % PAUSE_COUNT;
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Left || key == K::Right || key == K::A || key == K::D) {
-            if (pauseSel_ == PAUSE_LANGUAGE)
-                lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
-        }
-        else if (key == K::Enter || key == K::Space) {
-            audio_.play(Sfx::Confirm); // every pause entry is an activation
-            if (pauseSel_ == PAUSE_LANGUAGE)
-                lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
-            else if (pauseSel_ == PAUSE_CONTINUE)
-                state_ = GameState::Game;
-            else if (pauseSel_ == PAUSE_SAVE) {
-                // Save ONLY — STAY in Pause (保存并退出 was split: exiting is
-                // Main Menu's job and that entry deliberately does not save;
-                // the periodic autosave + window-close checkpoint cover data
-                // loss instead). Toast ticks in updateGame, so it's frozen
-                // visible for as long as the player stays paused. Writes a
-                // NEW rolling slot (auto/manual saves are equal citizens).
-                writeNewSlot();
-                toast_ = lang_ == Lang::ZH ? "已保存" : "Saved";
-                toastTimer_ = 1.6f;
-            }
-            else if (pauseSel_ == PAUSE_LOAD) {
-                // Disabled (greyed) without any save slot → no-op, exactly
-                // the way the main-menu 读取存档 entry stays quiet when the
-                // store is empty. With saves: open the slot browser (a modal
-                // over THIS pause list — Esc returns to it with the cursor
-                // untouched, Enter/click on a row loads that slot).
-                if (anySaves())
-                    openBrowser();
-            }
-            else { // "Main Menu" → return-to-title confirm (no save here)
-                // PAUSE_MAIN_MENU still never writes a slot: the dialog only
-                // WARNS. Opening it instead of jumping straight to the menu
-                // is what makes the unsaved-progress policy visible.
-                uiMode_      = UiModal::Confirm;
-                uiFromPause_ = true;
-                confirmSel_  = 0; // 确认 is the default (Enter accepts)
-            }
-        }
+        // Pause list is MOUSE-ONLY now: the row under the pointer is the
+        // selection, and a click runs it (onModalClick). Only Esc, handled
+        // above, stays on the keyboard.
     } else if (s == GameState::Menu) {
-        // Main-menu entries — see MENU_* in ui.hpp: 0=load (HIDDEN without
-        // a save, never greyed), 1=new run, 2=language, 3=debug (HIDDEN
-        // unless debugMode_), 4=exit. Navigation
-        // runs over the VISIBLE set via stepMainMenuEntry(), so the hidden
-        // 读取存档 row can never be selected (and a cursor left on it clamps
-        // in renderMenu before anything is drawn).
-        const bool has = anySaves();
-        if (key == K::Up || key == K::W) {
-            menuSel_ = stepMainMenuEntry(menuSel_, -1, has);
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Down || key == K::S) {
-            menuSel_ = stepMainMenuEntry(menuSel_, +1, has);
-            audio_.play(Sfx::MenuMove);
-        } else if (key == K::Left || key == K::Right || key == K::A || key == K::D) {
-            if (menuSel_ == MENU_LANGUAGE)
-                lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
-        }
-        else if (key == K::Enter || key == K::Space) {
-            audio_.play(Sfx::Confirm); // load/new/language/exit alike
-            if (menuSel_ == MENU_LOAD) {
-                // The row only exists while anySaves(), but re-check: the
-                // store can be emptied between frames (death / new run).
-                if (anySaves())
-                    openBrowser(); // modal — Enter/click picks the SLOT
-            }
-            else if (menuSel_ == MENU_NEW_RUN) {
-                // The story is the DOOR to a new run, not a cutscene bolted
-                // on: the run starts when the last page is dismissed (or when
-                // Esc skips), so a returning player never has to sit through
-                // it twice. APOC_AUTOSTART and the harnesses call startRun()
-                // directly and are unaffected.
-                storyPage_ = 0;
-                uiMode_    = UiModal::Story;
-            }
-            else if (menuSel_ == MENU_LANGUAGE)
-                lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
-            else if (menuSel_ == MENU_DEBUG) {
-                // Task 6: the debug entry starts a run WITH the panel
-                // already up — spec's "select it, then adjust time/resources
-                // in game". debugMode_ flags the SESSION: from now on F1
-                // re-opens the panel (the row itself always exists — an
-                // entry may not depend on the flag only it can set).
-                debugMode_ = true;
-                startRun();
-                openDebugModal();
-            }
-            else
-                window_.close();
-        }
+        // Main menu is MOUSE-ONLY: hover highlights, a click activates
+        // (activateMainMenuEntry). The visible-row maths lives in
+        // stepMainMenuEntry/mainMenuRowAt so a hidden row can never be hit.
     } else if (s == GameState::Game) {
         // ── Inventory: hotbar select 1..9, use with E ──
         // Hotbar keys sit AFTER the else-if chain so a Menu→Game transition
