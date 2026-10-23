@@ -160,7 +160,8 @@ int Game::debugSelfTest() {
         const int pages = introPageCount();
         state_   = GameState::Menu;
         uiMode_  = UiModal::None;
-        onKeyPressed(K::Enter);
+        // Keyboard activation is gone: a click on the row is the entry.
+        activateMainMenuEntry(MENU_NEW_RUN);
         check(uiMode_ == UiModal::Story && state_ == GameState::Menu &&
                   storyPage_ == 0,
               "New Game opens the narration over the MENU (run not started yet)");
@@ -173,8 +174,12 @@ int Game::debugSelfTest() {
         check(uiMode_ == UiModal::Story && state_ == GameState::Menu,
               "…and the run is still NOT started mid-narration");
 
-        // Walk to the last page, then any key must start the run.
-        while (storyPage_ < pages - 1) {
+        // Walk to the last page, then any key must start the run. The loop is
+        // BOUNDED: a test that spins forever when a key stops working is
+        // worse than one that fails — this exact loop hung the debug gate
+        // because Enter no longer opened the story, so storyPage_ never moved.
+        for (int guard = 0; guard < pages + 2 && storyPage_ < pages - 1;
+             ++guard) {
             handleModalKey(K::A);
         }
         handleModalKey(K::A);

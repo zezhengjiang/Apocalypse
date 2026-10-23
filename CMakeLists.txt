@@ -104,7 +104,10 @@ foreach(_t SAVE SLOTS AUDIO COLLISION NIGHT ITEMS TORCH DEBUG RENDER)
         ENVIRONMENT "APOC_${_t}_TEST=1"
         SKIP_RETURN_CODE 77
         SKIP_REGULAR_EXPRESSION "${_APOC_SKIP_NO_DISPLAY}"
-        TIMEOUT 120)
+        # These harnesses finish in well under a second; a two-minute ceiling
+        # turned a hang into a two-minute silence. A hang is a bug, so make it
+        # fail like one.
+        TIMEOUT 45)
 endforeach()
 
 # UI font coverage gate (rule 4): every Chinese/English string literal must
