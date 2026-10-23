@@ -220,7 +220,6 @@ void Game::applySaveState(SaveState&& s) {
                           // fresh) and eat from the ground pile (updatePickup
                           // recomputing under the cursor) in one press.
     attackNow_ = false;   // no phantom swing on resume
-    pauseSel_ = PAUSE_CONTINUE;
     // Room-entry alert: no phantom alert on Continue — seed the mirror at
     // the RESTORED position (updateGame would otherwise see -1 ≠ current
     // room and fire on the first frame), and drop stale alert flags (the

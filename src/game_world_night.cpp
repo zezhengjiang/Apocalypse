@@ -407,8 +407,8 @@ void Game::renderGameAndPause(float dt) {
     // craft panel is up (it owns its own dim and chrome; the pause LIST is
     // not what you opened, so its rows must not compete with the recipes).
     if (state_ == GameState::Pause && uiMode_ == UiModal::None)
-        drawPauseOverlay(window_, uiFont_, uiFontOk_, lang_, pauseSel_,
-                         anySaves(), modalHover());
+        drawPauseOverlay(window_, uiFont_, uiFontOk_, lang_, anySaves(),
+                         modalHover());
 
     // ── Save-system modals over everything drawn so far (they are only ever
     //    opened FROM the pause list), then the toast on top of them. ──
@@ -418,19 +418,26 @@ void Game::renderGameAndPause(float dt) {
         if (toastTimer_ > 0.f)
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Confirm) {
-        drawConfirmDialog(window_, uiFont_, uiFontOk_, lang_, confirmSel_,
-                          modalHover());
+        drawConfirmDialog(window_, uiFont_, uiFontOk_, lang_, modalHover());
     } else if (uiMode_ == UiModal::Craft) {
         // avail = recipeVisibleCount — the SAME number draw/hover/click/key all
         // read, so the highlight can't drift from what Enter does.
+        if (const int h = modalHover(); h >= 0)
+            craftSel_ = h; // the scroll window follows the pointer
         drawCraftPanel(window_, uiFont_, uiFontOk_, lang_, inv_, craftSel_,
                        modalHover(),
                        recipeVisibleCount(inv_));
         if (toastTimer_ > 0.f) // crafted / full / missing says so ON the panel
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Inventory) {
-        drawInventoryPanel(window_, uiFont_, uiFontOk_, lang_, inv_, invCursor_,
-                           held_, logicalMouse(), itemTex_, itemTexOk_);
+        // The name line follows the POINTER (there is no default selection);
+        // with nothing hovered it keeps the slot the screen opened on.
+        {
+            const int hv = modalHover();
+            drawInventoryPanel(window_, uiFont_, uiFontOk_, lang_, inv_,
+                               hv >= 0 ? hv : invCursor_, held_,
+                               logicalMouse(), itemTex_, itemTexOk_);
+        }
     } else if (uiMode_ == UiModal::Chest) {
         if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(chests_.size()))
             drawChestPanel(window_, uiFont_, uiFontOk_, lang_, chests_[chestIdx_],

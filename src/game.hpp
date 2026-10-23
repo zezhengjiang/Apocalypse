@@ -197,7 +197,6 @@ private:
     UiModal uiMode_   = UiModal::None; // None | Browser|Confirm|Craft|Debug
     bool    uiFromPause_ = false;      // browser opened from Pause?
     int     browserSel_  = 0;          // keyboard selection into browser_
-    int     confirmSel_  = 0;          // 0 = 确认, 1 = 取消
     int     craftSel_    = 0;          // craft panel: VISIBLE-row cursor
     int     debugSel_    = 0;          // debug panel: VISIBLE-row cursor
     // Session flag: this run is a DEBUG one (menu row 调试模式 / Debug Mode).
@@ -317,17 +316,10 @@ private:
 
     GameState state_ = GameState::Menu;
     Lang      lang_  = Lang::ZH;
-    // Main-menu cursor — MENU_* entries in ui.hpp (drawn by drawMainMenu):
-    // 0=continue, 1=new run, 2=language, 3=exit.
-    int       menuSel_  = 0; // MENU_CONTINUE (Continue first after a reset)
     // Opening narration cursor (UiModal::Story): which intro page is up.
     // Reset to 0 every time the story opens, so a skipped story starts over
     // next time instead of resuming mid-sentence.
     int       storyPage_ = 0;
-    // Pause-menu cursor — PAUSE_* entries in ui.hpp (drawn by
-    // drawPauseOverlay): 0=language, 1=continue, 2=save, 3=load,
-    // 4=main menu.
-    int       pauseSel_ = 1; // PAUSE_CONTINUE (default stays on Continue)
 
     Player       player_;
     Camera       camera_;

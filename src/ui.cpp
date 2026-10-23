@@ -109,25 +109,9 @@ void drawFit(sf::RenderWindow& window, const sf::Texture& tex,
 
 // Nav half of the conditional main-menu list (see MainMenuEntry): wraps
 // over the entries that are actually DRAWN for `hasSave`.
-int stepMainMenuEntry(int cur, int dir, bool hasSave) {
-    int order[MENU_COUNT];
-    int n = 0;
-    if (hasSave)
-        order[n++] = MENU_LOAD;
-    order[n++] = MENU_NEW_RUN;
-    order[n++] = MENU_LANGUAGE;
-    order[n++] = MENU_DEBUG; // UNCONDITIONAL — the entry itself (see enum)
-    order[n++] = MENU_EXIT;
-    int idx = 0;
-    for (int i = 0; i < n; ++i)
-        if (order[i] == cur) { idx = i; break; }
-    idx = (idx + dir + n) % n;
-    return order[idx];
-}
 
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, int menuSel, bool hasSave, bool debugMode,
-                  int hover) {
+                  Lang lang, bool hasSave, bool debugMode, int hover) {
     window.clear(sf::Color(15, 15, 25));
     if (!fontOk) return;
     const bool zh = (lang == Lang::ZH);
@@ -146,16 +130,14 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     // footers untouched (256 + 5×52 = 516, +28px glyph = 544 < 560), so the
     // two footer lines keep their pixel-exact legacy positions.
     float y = 256.f;
+    // The pointer IS the selection: the row under the mouse is yellow with
+    // the "> " marker, everything else is plain white. There is no default
+    // selection any more — with nothing hovered, nothing is highlighted.
     const auto row = [&](int id, const char* zhS, const char* enS) {
-        std::string s = (id == menuSel ? "> " : "   ");
+        const bool on = (id == hover);
+        std::string s = on ? "> " : "   ";
         s += zh ? zhS : enS;
-        // Hover is a THIRD state (dim gold), so "the mouse is over this row"
-        // and "the keyboard selection is here" stay distinguishable — a click
-        // selects first, exactly like every other list in this game.
-        const sf::Color c = (id == menuSel) ? sf::Color::Yellow
-                            : (id == hover) ? sf::Color(206, 186, 120)
-                                            : sf::Color::White;
-        textRow(window, font, s, 28, c, y);
+        textRow(window, font, s, 28, on ? sf::Color::Yellow : sf::Color::White, y);
         y += 52.f;
     };
     if (hasSave)
@@ -224,14 +206,18 @@ void drawLoadBrowser(sf::RenderWindow& window, const sf::Font& font,
         return;
     }
 
+    // The preview shows the row under the pointer; with nothing hovered it
+    // keeps the last one it showed (sel), which is stable rather than blank.
+    const int shown = (hover >= 0) ? hover : sel;
     const auto& b = slots[static_cast<std::size_t>(
-        std::clamp(sel, 0, static_cast<int>(slots.size()) - 1))];
+        std::clamp(shown, 0, static_cast<int>(slots.size()) - 1))];
 
     // ── Rows ──
     for (std::size_t i = 0; i < slots.size(); ++i) {
         const BrowserSlot& s = slots[i];
-        const bool isSel   = (static_cast<int>(i) == sel);
+        // Pointer = selection (no default highlight on row 0).
         const bool isHover = (static_cast<int>(i) == hover);
+        const bool isSel   = isHover;
         const float x = BR_ROW_X;
         const float y = BR_ROW_Y0 + static_cast<float>(i) * BR_ROW_H;
 
@@ -377,7 +363,7 @@ void drawLoadBrowser(sf::RenderWindow& window, const sf::Font& font,
 // gold hairline, two buttons. Nothing outside this panel receives input
 // while it is up (Game::handleModalKey owns every key).
 void drawConfirmDialog(sf::RenderWindow& window, const sf::Font& font,
-                       bool fontOk, Lang lang, int sel, int hover) {
+                       bool fontOk, Lang lang, int hover) {
     // Darker than the pause dim behind it (160) and pixel-wide, so the
     // dialog is unambiguously the only live surface.
     modalDim(window, 195);
@@ -407,7 +393,7 @@ void drawConfirmDialog(sf::RenderWindow& window, const sf::Font& font,
     const char* labelsEn[2] = {"Confirm", "Cancel"};
     const float xs[2] = {CF_BTN_0X, CF_BTN_1X};
     for (int i = 0; i < 2; ++i) {
-        const bool on = (sel == i) || (hover == i);
+        const bool on = (hover == i); // pointer only, no default button
         sf::RectangleShape btn({CF_BTN_W, CF_BTN_H});
         btn.setPosition({xs[i], CF_BTN_Y});
         btn.setFillColor(on ? sf::Color(240, 200, 80)
@@ -679,7 +665,6 @@ void drawInventoryPanel(
     constexpr float SLOT = INV_CELL;
     constexpr float GAP  = INV_GAP;
     constexpr int COLS = 9;
-    constexpr int ROWS = 4; // 3 backpack + 1 hotbar
     const float x0 = invX0();
     const float y0 = invY0();
 
@@ -696,7 +681,10 @@ void drawInventoryPanel(
         const float sx = x0 + static_cast<float>(col) * (SLOT + GAP);
         const float sy = y0 + static_cast<float>(row) * (SLOT + GAP);
         const bool isHotbar = (row == 3);
-        const bool isCursor = (slotIdx == cursor);
+        // Pointer = selection: `cursor` is now just "which slot did the mouse
+        // last touch" (kept for the name line); the OUTLINE follows the
+        // pointer so there is never a default highlighted cell.
+        const bool isCursor = false;
 
         sf::RectangleShape cell({SLOT, SLOT});
         cell.setPosition({sx, sy});

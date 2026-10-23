@@ -82,16 +82,13 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
     if (key == K::Escape) {
         if (state_ == GameState::Game) {
             state_ = GameState::Pause;
-            pauseSel_ = PAUSE_CONTINUE; // default on Continue
             attackNow_ = false; // a Space in this batch must not survive the pause
         } else if (state_ == GameState::Pause) {
             state_ = GameState::Game;
         } else if (state_ == GameState::Dead) {
             state_ = GameState::Menu;
-            menuSel_ = MENU_LOAD; // first entry — clamped in renderMenu if none
         } else if (state_ == GameState::Won) {
             state_ = GameState::Menu;
-            menuSel_ = MENU_NEW_RUN; // another run — same greeting door
         }
         return;
     }
@@ -129,7 +126,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
     } else if (s == GameState::Menu) {
         // Main menu is MOUSE-ONLY: hover highlights, a click activates
         // (activateMainMenuEntry). The visible-row maths lives in
-        // stepMainMenuEntry/mainMenuRowAt so a hidden row can never be hit.
+        // mainMenuRowAt, so a hidden row can never be hit.
     } else if (s == GameState::Game) {
         // ── Inventory: hotbar select 1..9, use with E ──
         // Hotbar keys sit AFTER the else-if chain so a Menu→Game transition

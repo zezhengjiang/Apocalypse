@@ -66,7 +66,9 @@ void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
         const Recipe& r = recipeAt(recipeVisibleNth(inv, nth));
         const float y = CL_ROW_Y0 +
             static_cast<float>(nth - first) * CL_ROW_H;
-        const bool on = (nth == sel) || (nth == hover);
+        // Pointer = selection. `sel` stays the scroll ANCHOR only (it feeds
+        // panelRowFirst above), never a default highlight.
+        const bool on = (nth == hover);
         sf::RectangleShape row({CL_ROW_W, CL_ROW_BOX});
         row.setPosition({CL_ROW_X, y});
         row.setFillColor(on ? sf::Color(240, 200, 80, 235)
@@ -175,7 +177,9 @@ void drawDebugPanel(sf::RenderWindow& window, const sf::Font& font,
          nth < DEBUG_UI_COUNT && nth < first + CL_ROWS; ++nth) {
         const float y = CL_ROW_Y0 +
             static_cast<float>(nth - first) * CL_ROW_H;
-        const bool on = (nth == sel) || (nth == hover);
+        // Pointer = selection. `sel` stays the scroll ANCHOR only (it feeds
+        // panelRowFirst above), never a default highlight.
+        const bool on = (nth == hover);
         sf::RectangleShape row({CL_ROW_W, CL_ROW_BOX});
         row.setPosition({CL_ROW_X, y});
         row.setFillColor(on ? sf::Color(120, 220, 255, 235)

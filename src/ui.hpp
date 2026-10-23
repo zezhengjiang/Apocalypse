@@ -20,7 +20,8 @@
 // The main menu's first entry is CONDITIONAL: 读取存档 / Load Saves only
 // exists while there is at least one slot (never a greyed-out row — it is
 // hidden instead), so navigation runs over the VISIBLE set via
-// stepMainMenuEntry() rather than a plain modulo of MENU_COUNT.
+// mainMenuRowAt() rather than a plain modulo of MENU_COUNT — the pointer can
+// only ever land on a drawn row.
 enum MainMenuEntry {
     MENU_LOAD     = 0, // 读取存档 / Load Saves → opens the slot browser
     MENU_NEW_RUN  = 1, // 开始游戏 / New Game
@@ -85,7 +86,6 @@ struct BrowserSlot {
 // CONSTRUCTION — no second gate to keep in sync (the dual-gate era left a
 // cursor-on-blank-row bug behind; the row never being hidden removes the
 // whole class).
-int stepMainMenuEntry(int cur, int dir, bool hasSave);
 
 // ── Main menu (full-screen, clears the frame) ───────────────────────
 // `hasSave` shows/hides the 读取存档 row: with a save it is FIRST and
@@ -174,11 +174,11 @@ inline int bagSlotForCell(int cell) {
     return (i < CT_SLOTS - HOTBAR_SLOTS) ? (i + HOTBAR_SLOTS) : (i - (CT_SLOTS - HOTBAR_SLOTS));
 }
 
-// `hover` is the MENU_* id under the cursor (-1 = none): drawn as a subtle
-// marker so the clickable row is visible before it is clicked.
+// `hover` is the MENU_* id under the cursor (-1 = none) and it is the ONLY
+// selection state: the hovered row is drawn yellow with the "> " marker,
+// every other row plain. Nothing hovered = nothing highlighted.
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, int menuSel, bool hasSave, bool debugMode,
-                  int hover = -1);
+                  Lang lang, bool hasSave, bool debugMode, int hover = -1);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger
@@ -192,7 +192,7 @@ void drawLoadBrowser(sf::RenderWindow& window, const sf::Font& font,
 // ── Return-to-title confirm (modal over the pause overlay) ──────────
 // `sel`/`hover`: 0 = 确认/Confirm, 1 = 取消/Cancel (-1 = no hover).
 void drawConfirmDialog(sf::RenderWindow& window, const sf::Font& font,
-                       bool fontOk, Lang lang, int sel, int hover);
+                       bool fontOk, Lang lang, int hover);
 
 // Row under a logical-space point (or -1). Shared by the draw code and the
 // click handling so hover, selection and pixels always agree. The PITCH is
@@ -396,7 +396,7 @@ inline int confirmButtonAt(float x, float y) {
 // `hasSave` dims the 读取/Load entry when there is no slot to read —
 // the same affordance the main menu uses for 继续/Continue.
 void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                      Lang lang, int pauseSel, bool hasSave, int hover = -1);
+                      Lang lang, bool hasSave, int hover = -1);
 
 // ── HUD: status bars (top-left, bilingual labels) ───────────────────
 // Bars display on a 0..100 scale (STAT_DISPLAY_SCALE × the 0..20 MC model).

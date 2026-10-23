@@ -41,15 +41,13 @@ void Game::renderMenu(float dt) {
     // it is hidden), so a cursor left on it by death/new-game (which clears
     // the store) clamps to 开始游戏 before anything is drawn or navigated.
     const bool has = anySaves();
-    if (!has && menuSel_ == MENU_LOAD)
-        menuSel_ = MENU_NEW_RUN;
     // (No clamp needed for the debug row: it is UNCONDITIONAL — always
     // drawn, always reachable, so a cursor can never sit on blank pixels.)
 
     // The row prints unconditionally; debugMode_ gates ONLY the F1 footer
     // hint — a key that does nothing must not be advertised.
-    drawMainMenu(window_, uiFont_, uiFontOk_, lang_, menuSel_, has,
-                 debugMode_, modalHover());
+    drawMainMenu(window_, uiFont_, uiFontOk_, lang_, has, debugMode_,
+                 modalHover());
     // Opening narration sits ON TOP of the menu (that is why it is a modal
     // over Menu rather than a new GameState: the world behind it keeps
     // drawing, nothing has to be initialized before the run exists).
@@ -267,12 +265,11 @@ void Game::activateConfirm() {
     // dialog only WARNS — 确认 still writes nothing (the periodic autosave
     // and the window-close checkpoint remain the data-loss policy).
     state_   = GameState::Menu;
-    menuSel_ = MENU_LOAD; // first entry; renderMenu clamps if no saves
 }
 
 void Game::cancelConfirm() {
     audio_.play(Sfx::MenuMove);
-    uiMode_ = UiModal::None; // pauseSel_ untouched → cursor stays put
+    uiMode_ = UiModal::None;
 }
 
 // ── Menu activations (mouse-driven) ───────────────────────────────────
@@ -325,7 +322,6 @@ void Game::activatePauseEntry(int id) {
     } else { // Main Menu → return-to-title confirm (no save here)
         uiMode_      = UiModal::Confirm;
         uiFromPause_ = true;
-        confirmSel_  = 0;
     }
 }
 
@@ -499,7 +495,6 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
         const int b = confirmButtonAt(p.x, p.y);
         if (b < 0)
             return;
-        confirmSel_ = b;
         if (b == 0)
             activateConfirm();
         else

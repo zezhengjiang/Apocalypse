@@ -458,8 +458,7 @@ int Game::run() {
         if (uiEnv && frameIdx == uiN && uiMode_ == UiModal::None) {
             if (std::strcmp(uiEnv, "browser") == 0) {
                 if (state_ != GameState::Menu) {
-                    state_   = GameState::Pause;
-                    pauseSel_ = PAUSE_LOAD;
+                    state_ = GameState::Pause;
                 }
                 openBrowser();
             } else if (std::strcmp(uiEnv, "load") == 0) {
@@ -467,8 +466,7 @@ int Game::run() {
                 // 30 frames later — the ONE path that actually loads a slot,
                 // exercised end-to-end instead of reasoned about.
                 if (state_ != GameState::Menu) {
-                    state_   = GameState::Pause;
-                    pauseSel_ = PAUSE_LOAD;
+                    state_ = GameState::Pause;
                 }
                 openBrowser();
             } else if (std::strcmp(uiEnv, "craft") == 0) {
@@ -500,10 +498,8 @@ int Game::run() {
                           << ", sel " << debugSel_ << ")" << std::endl;
             } else if (std::strcmp(uiEnv, "confirm") == 0) {
                 state_      = GameState::Pause;
-                pauseSel_   = PAUSE_MAIN_MENU;
                 uiMode_     = UiModal::Confirm;
                 uiFromPause_ = true;
-                confirmSel_ = 0;
                 std::cout << "[ui] confirm dialog armed" << std::endl;
             }
         }

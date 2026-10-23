@@ -26,7 +26,6 @@ int Game::debugSelfTest() {
     //    panel open; the flag lands as a side effect and alone gates F1. ──
     debugMode_ = false;
     state_     = GameState::Menu;
-    menuSel_   = MENU_DEBUG;
     // Selection is mouse-only now: a click on the row calls this function.
     activateMainMenuEntry(MENU_DEBUG);
     // MY assertion bug (the harness caught IT, not the product): openDebugModal
@@ -67,15 +66,17 @@ int Game::debugSelfTest() {
     //    menu screenshot band probe: 4 rows including 调试 with the flag
     //    OFF). One order, both save-states, both directions — the deadlock
     //    regression pin lives in the flag-OFF cases below. ──
-    check(stepMainMenuEntry(MENU_LANGUAGE, +1, true) == MENU_DEBUG &&
-              stepMainMenuEntry(MENU_EXIT, -1, true) == MENU_DEBUG,
-          "with a save: nav reaches the debug row both ways");
-    check(stepMainMenuEntry(MENU_LANGUAGE, +1, false) == MENU_DEBUG &&
-              stepMainMenuEntry(MENU_EXIT, -1, false) == MENU_DEBUG,
-          "NO save: nav still reaches the debug row (flag-OFF deadlock pin)");
-    check(stepMainMenuEntry(MENU_DEBUG, +1, true) == MENU_EXIT &&
-              stepMainMenuEntry(MENU_DEBUG, -1, true) == MENU_LANGUAGE,
-          "wrap around the debug row both ways");
+    // Navigation is gone, so the old stepMainMenuEntry pins became the
+    // HIT-TEST pins: the row under a y is the row a click would activate, and
+    // the hidden Load row is skipped by construction (hasSave=false shifts
+    // the ids by one).
+    check(mainMenuRowAt(256.f + 3.f * MENU_ROW_PITCH, true) == MENU_DEBUG &&
+              mainMenuRowAt(256.f + 3.f * MENU_ROW_PITCH, false) == MENU_DEBUG,
+          "the Debug row is the 4th drawn row with or without a save");
+    check(mainMenuRowAt(256.f, true) == MENU_LOAD &&
+              mainMenuRowAt(256.f, false) == MENU_NEW_RUN,
+          "row 0 is Load with a save, New Game without (the hidden-row shift)");
+    check(mainMenuRowAt(10.f, true) == -1, "above the list hits nothing");
 
     // ── 3. ACTIONS (the panel's whole point) — each on a known state: ──
     openDebugModal();
@@ -159,7 +160,6 @@ int Game::debugSelfTest() {
         const int pages = introPageCount();
         state_   = GameState::Menu;
         uiMode_  = UiModal::None;
-        menuSel_ = MENU_NEW_RUN;
         onKeyPressed(K::Enter);
         check(uiMode_ == UiModal::Story && state_ == GameState::Menu &&
                   storyPage_ == 0,
