@@ -42,11 +42,12 @@ void Game::openCraftModal() {
 // half. The panel does NOT close when the chest empties: the player is
 // mid-gesture and may be about to put something in.
 void Game::containerSlotClick(int cell, bool rightButton) {
-    if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(chests_.size()))
+    std::vector<Chest>& list = activeChests();
+    if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(list.size()))
         return;
     if (cell < 0 || cell >= 2 * CT_SLOTS)
         return;
-    Chest& ch = chests_[chestIdx_];
+    Chest& ch = list[static_cast<std::size_t>(chestIdx_)];
     ItemStack& slot = (cell < CT_SLOTS)
                           ? ch.slots[static_cast<std::size_t>(cell)]
                           : inv_.slots[static_cast<std::size_t>(
@@ -84,8 +85,9 @@ void Game::dropHeld() {
     held_ = ItemStack{};
     if (invMoveIn(inv_, back) && back.count == 0)
         return;
-    if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(chests_.size()) &&
-        chestMoveIn(chests_[chestIdx_], back) && back.count == 0)
+    if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(activeChests().size()) &&
+        chestMoveIn(activeChests()[static_cast<std::size_t>(chestIdx_)], back) &&
+        back.count == 0)
         return;
     if (back.count > 0) {
         // Ground items are single-type entries; the remainder is pushed out
@@ -107,6 +109,7 @@ void Game::dropHeld() {
 // them.
 void Game::closeChestPanel() {
     dropHeld(); // a stack on the cursor goes back / onto the floor, never void
+    refreshBuildingCleared(); // emptied interior chests mark the building done
     chestSel_ = 0;
     uiMode_   = UiModal::None;
     state_    = GameState::Game;

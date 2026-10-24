@@ -103,7 +103,15 @@ private:
     bool updateEnemiesStep(float dt, bool roomChanged, int rr, int rc); // false ⇒ death frame
     void updatePickup();                // recompute target + hold-E grab
     void updateNPCTalk();               // recompute talk target every frame
-    void updateChestTarget();           // recompute chest under the player
+    void updateChestTarget();
+    void updateBuildingTarget();          // door under the player
+    void enterBuilding(int idx);          // step inside (generates the interior)
+    void exitBuilding();                  // back out at the door
+    std::vector<Chest>& activeChests();   // interior chests while inside
+    bool interiorBlocked(float l, float t, float r, float b,
+                         float cl, float ct, float cr, float cb) const;
+    bool onExitMat() const;               // standing on the interior's exit
+    void refreshBuildingCleared();        // interior emptied -> cleared flag           // recompute chest under the player
     void updateHudTimers(float dt);     // toast + autosave badge
     void updateCamera(float dt);        // camera lerp + animation + footstep
 
@@ -220,6 +228,8 @@ private:
     // offscreen scene texture (post path) — the two paths differ ONLY in
     // where the identical draw calls land.
     void drawWorld(sf::RenderTarget& target);
+    void drawBuildings(sf::RenderTarget& target);
+    void drawInterior(sf::RenderTarget& target);
     void drawGroundItems(sf::RenderTarget& target); // world-space loot squares (+ pickup highlight)
     void drawNPCs(sf::RenderTarget& target);        // static survivors (+ talk highlight)
     void drawChests(sf::RenderTarget& target);      // world containers (+ open highlight)
@@ -342,6 +352,11 @@ private:
     int invCursor_ = 0;
 
     // ── Chests: the world's loot, in containers ──
+    std::vector<Building> buildings_;   // enterable structures on open ground
+    int   buildingIdx_ = -1;            // door under the player (-1 = none)
+    int   inBuilding_  = -1;            // inside this building (-1 = outside)
+    float outX_ = 0.f, outY_ = 0.f;     // where we stood when we went in
+    std::vector<sf::FloatRect> interiorWalls_; // the active interior's walls
     std::vector<Chest> chests_;
     int chestIdx_ = -1;      // chest under the player (-1 = none)
     int chestSel_ = 0;       // highlighted stack inside the open chest panel

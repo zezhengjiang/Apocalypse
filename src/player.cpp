@@ -8,7 +8,8 @@
 void updateMovement(Player& p, int dirC, int dirR, float dt,
                     float halfW, float drawH, float speedFactor,
                     const std::function<bool(float, float, float, float)>&
-                        blocked) {
+                        blocked,
+                    bool useRoomWalls) {
     if (dirC == 0 && dirR == 0) return;
 
     const float step = MOVE_SPEED * speedFactor * dt;
@@ -23,14 +24,18 @@ void updateMovement(Player& p, int dirC, int dirR, float dt,
     if (dirC != 0) {
         const float nx    = p.x + dirC * step;
         const float testX = (dirC > 0) ? nx + halfW : nx - halfW;
-        if (!isWallAt(testX, topY) && !isWallAt(testX, botY) &&
+        const bool roomWall = useRoomWalls &&
+            (isWallAt(testX, topY) || isWallAt(testX, botY));
+        if (!roomWall &&
             !(blocked && blocked(nx - halfW, topY, nx + halfW, botY)))
             p.x = nx;
     }
     if (dirR != 0) {
         const float ny    = p.y + dirR * step;
         const float testY = (dirR > 0) ? ny + drawH : ny;
-        if (!isWallAt(p.x - halfW, testY) && !isWallAt(p.x + halfW, testY) &&
+        const bool roomWallY = useRoomWalls &&
+            (isWallAt(p.x - halfW, testY) || isWallAt(p.x + halfW, testY));
+        if (!roomWallY &&
             !(blocked && blocked(p.x - halfW, ny, p.x + halfW, ny + drawH)))
             p.y = ny;
     }

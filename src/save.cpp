@@ -163,6 +163,12 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
         }
     }
 
+    // cleared <n> <id...>  (v13) — looted building interiors.
+    out << "cleared " << s.clearedBuildings.size();
+    for (int id : s.clearedBuildings)
+        out << ' ' << id;
+    out << '\n';
+
     out << "enemy " << s.enemies.size() << '\n';
     for (const Enemy& e : s.enemies)
         out << "erec " << e.id << ' ' << e.x << ' ' << e.y << ' ' << e.hp << ' '
@@ -441,6 +447,30 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
             }
             s.chests.push_back(std::move(c));
         }
+    }
+
+    // cleared <n> <id...>  (v13) — which building interiors are already
+    // looted. The structures themselves are regenerated deterministically.
+    if (version >= 13) {
+        if (!next())
+            return false;
+        std::istringstream is(line);
+        std::string w;
+        int n = 0;
+        if (!(is >> w) || w != "cleared" || !(is >> n) ||
+            !inRange(n, 0, 4096))
+            return false;
+        s.clearedBuildings.clear();
+        s.clearedBuildings.reserve(static_cast<std::size_t>(n));
+        for (int k = 0; k < n; ++k) {
+            int id = -1;
+            if (!(is >> id) || !inRange(id, 0, 1 << 20))
+                return false;
+            s.clearedBuildings.push_back(id);
+        }
+        is >> std::ws;
+        if (!is.eof())
+            return false;
     }
 
     // enemy <count>

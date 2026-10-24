@@ -222,6 +222,36 @@ bool chestMoveIn(Chest& chest, ItemStack& src);
 // two bats stay two cells no matter how they are clicked.
 void slotClick(ItemStack& slot, ItemStack& held, bool rightButton);
 
+// ── Buildings ───────────────────────────────────────────────────────────
+// An enterable structure on open ground. The camera is ROOM-SNAPPED (it shows
+// exactly one 800x800 room), so the interior is one screen by construction:
+// step inside and the whole map IS the interior.
+constexpr float BUILDING_W  = 150.f;
+constexpr float BUILDING_H  = 116.f;
+constexpr float INTERIOR_PX = 800.f;        // one screen, walls included
+constexpr float INTERIOR_DOOR_W = 120.f;    // exit gap in the interior's wall
+
+struct Building {
+    float x = 0.f;   // footprint top-left, world px
+    float y = 0.f;
+    int   kind = 0;  // 0 house / 1 shop / 2 shelter — roof + floor colours
+
+    // Interior loot. Stored ON the building (not regenerated per entry) so
+    // walking out and back in cannot respawn it.
+    std::vector<Chest> chests;
+    bool cleared = false; // all interior loot taken
+};
+
+// Deterministic placement: ~1 in 4 non-spawn rooms, never overlapping a chest,
+// a survivor or the room's walls. Same world every run.
+void generateBuildings(std::vector<Building>& out,
+                       const std::vector<Chest>& chests,
+                       const std::vector<NPC>& npcs);
+
+// Interior chests for one building (positions are fixed, so the room reads the
+// same every visit). Called once, when the building is first entered.
+void generateBuildingInterior(Building& b, int districtSeed);
+
 // Solid world entities: would the box [l,r]x[t,b] enter a chest or a survivor
 // that the CURRENT box [cl,cr]x[ct,cb] is not already inside?
 //
@@ -233,6 +263,12 @@ bool blockedByWorldEntities(const std::vector<Chest>& chests,
                             const std::vector<NPC>& npcs,
                             float l, float t, float r, float b,
                             float cl, float ct, float cr, float cb);
+
+// Same rule for buildings (a solid footprint). Kept separate so the existing
+// call sites and their tests did not have to grow a parameter.
+bool blockedByBuildings(const std::vector<Building>& buildings,
+                        float l, float t, float r, float b,
+                        float cl, float ct, float cr, float cb);
 
 // Consume one from the selected stack and apply its effect. MC rule: an
 // item whose meter is already FULL cannot be used (nothing changes, no

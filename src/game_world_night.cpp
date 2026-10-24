@@ -246,9 +246,12 @@ void Game::renderGameAndPause(float dt) {
     const auto s0 = tick();
     drawWorld(*target);
     const auto s1 = tick();
-    drawGroundItems(*target); // world loot under the player sprite
-    drawNPCs(*target);        // survivors stand on the ground like loot
-    drawChests(*target);      // containers hold the world loot
+    if (inBuilding_ < 0) {
+        drawBuildings(*target); // structures stand on the ground
+        drawGroundItems(*target); // world loot under the player sprite
+        drawNPCs(*target);        // survivors stand on the ground like loot
+    }
+    drawChests(*target);      // containers hold the world loot (active list)
     const auto s1b = tick();
 
     const float psx = (player_.x - camera_.cx) + WIN_W * 0.5f;

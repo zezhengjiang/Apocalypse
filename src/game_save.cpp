@@ -75,6 +75,18 @@ SaveState Game::makeSaveState() const {
 
     s.groundItems = groundItems_; // full vector — never a world-gen diff
     s.chests = chests_;           // containers: position + remaining items
+    // Buildings are regenerated on load; only "already looted" is stored, so
+    // save/reload cannot refill an interior.
+    s.clearedBuildings.clear();
+    for (int i = 0; i < static_cast<int>(buildings_.size()); ++i)
+        if (buildings_[static_cast<std::size_t>(i)].cleared)
+            s.clearedBuildings.push_back(i);
+    // Saving from indoors writes the standing position OUTSIDE the door: an
+    // interior's coordinates are its own screen, meaningless in the world map.
+    if (inBuilding_ >= 0) {
+        s.playerX = outX_;
+        s.playerY = outY_;
+    }
     s.enemies = enemies_;         // full vector, every zombie field
     s.lang = lang_;
     s.days = days_;               // day/night clock (save format v2)
@@ -206,6 +218,19 @@ void Game::applySaveState(SaveState&& s) {
         chests_ = std::move(s.chests);
     else
         generateChests(chests_); // v≤9 predates containers: rebuild the map
+    // Buildings: regenerate deterministically (same world), then restore the
+    // looted flags. We always come back OUTSIDE — a saved interior position has
+    // no meaning in the world map (see saveRun's note).
+    generateBuildings(buildings_, chests_, npcs_);
+    inBuilding_  = -1;
+    buildingIdx_ = -1;
+    interiorWalls_.clear();
+    for (int id : s.clearedBuildings) {
+        if (id < 0 || id >= static_cast<int>(buildings_.size()))
+            continue; // a save from a different world: ignore, do not crash
+        buildings_[static_cast<std::size_t>(id)].chests.clear();
+        buildings_[static_cast<std::size_t>(id)].cleared = true;
+    }
     enemies_ = std::move(s.enemies);
     lang_ = s.lang;
     days_ = s.days;           // v1 saves keep SaveState's defaults (1 / 0 /

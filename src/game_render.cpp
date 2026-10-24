@@ -28,6 +28,10 @@
 // pure day/night ramp) and ensureSceneRT() live here too.
 
 void Game::drawWorld(sf::RenderTarget& target) {
+    if (inBuilding_ >= 0) {
+        drawInterior(target); // the building IS the map while inside
+        return;
+    }
     // Camera position in room units (1 unit = one 800×800 room).
     const float camRX = camera_.cx / ROOM_PX;
     const float camRY = camera_.cy / ROOM_PX;
@@ -189,7 +193,11 @@ void Game::drawEntities(sf::RenderTarget& target, float psx, float psy) {
     struct Ent { float feet; int idx; }; // idx -1 = the player
     std::vector<Ent> ents;
     ents.reserve(enemies_.size() + 1);
-    for (int i = 0; i < static_cast<int>(enemies_.size()); ++i) {
+    // No zombies indoors (the interior has no spawns; they stay outside).
+    const int drawEnemies = (inBuilding_ >= 0)
+                                ? 0
+                                : static_cast<int>(enemies_.size());
+    for (int i = 0; i < drawEnemies; ++i) {
         const Enemy& e = enemies_[i];
         if (!e.alive)
             continue;
@@ -353,8 +361,9 @@ void Game::drawChests(sf::RenderTarget& target) {
     const float ox = WIN_W * 0.5f - camera_.cx;
     const float oy = WIN_H * 0.5f - camera_.cy;
 
-    for (int i = 0; i < static_cast<int>(chests_.size()); ++i) {
-        const Chest& c = chests_[i];
+    const std::vector<Chest>& list = activeChests();
+    for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+        const Chest& c = list[static_cast<std::size_t>(i)];
         const float sx = c.x + ox;
         const float sy = c.y + oy;
         if (sx + ITEM_BOX < 0.f || sx > static_cast<float>(WIN_W) ||
@@ -414,5 +423,135 @@ void Game::drawChests(sf::RenderTarget& target) {
                 target.draw(ct.text);
             }
         }
+    }
+}
+
+// ── Buildings ────────────────────────────────────────────────────────────
+// A footprint with a pitched roof, a door on the south side and a small
+// window: enough to read as "a place" at this scale. The highlight and the
+// hint appear when the player is close enough for E.
+void Game::drawBuildings(sf::RenderTarget& target) {
+    const float ox = WIN_W * 0.5f - camera_.cx;
+    const float oy = WIN_H * 0.5f - camera_.cy;
+
+    for (int i = 0; i < static_cast<int>(buildings_.size()); ++i) {
+        const Building& bd = buildings_[static_cast<std::size_t>(i)];
+        const float sx = bd.x + ox;
+        const float sy = bd.y + oy;
+        if (sx + BUILDING_W < 0.f || sx > static_cast<float>(WIN_W) ||
+            sy + BUILDING_H < 0.f || sy > static_cast<float>(WIN_H))
+            continue; // culled
+
+        // Roof colour per kind: residential brown, shop olive, shelter slate.
+        sf::Color roof(120, 84, 60);
+        if (bd.kind == 1) roof = sf::Color(96, 100, 76);
+        else if (bd.kind == 2) roof = sf::Color(84, 92, 104);
+
+        sf::RectangleShape body({BUILDING_W, BUILDING_H - 26.f});
+        body.setPosition({sx, sy + 26.f});
+        body.setFillColor(sf::Color(roof.r - 34, roof.g - 30, roof.b - 28));
+        body.setOutlineColor(sf::Color(30, 28, 26));
+        body.setOutlineThickness(2.f);
+        target.draw(body);
+
+        // Roof: a trapezoid, drawn as a stretched triangle-topped slab.
+        sf::ConvexShape roofShape(4);
+        roofShape.setPoint(0, {0.f, 26.f});
+        roofShape.setPoint(1, {BUILDING_W * 0.5f, 0.f});
+        roofShape.setPoint(2, {BUILDING_W, 26.f});
+        roofShape.setPoint(3, {0.f, 26.f});
+        roofShape.setPosition({sx, sy});
+        roofShape.setFillColor(roof);
+        roofShape.setOutlineColor(sf::Color(28, 24, 22));
+        roofShape.setOutlineThickness(2.f);
+        target.draw(roofShape);
+
+        // Door (south face, centred) — also the visual promise of "press E".
+        sf::RectangleShape door({44.f, 34.f});
+        door.setPosition({sx + BUILDING_W * 0.5f - 22.f, sy + BUILDING_H - 34.f});
+        door.setFillColor(sf::Color(48, 36, 28));
+        door.setOutlineColor(sf::Color(24, 20, 18));
+        door.setOutlineThickness(1.f);
+        target.draw(door);
+
+        // Window, so the building is not a featureless block.
+        sf::RectangleShape win({26.f, 20.f});
+        win.setPosition({sx + 22.f, sy + 44.f});
+        win.setFillColor(sf::Color(150, 170, 160, 200));
+        target.draw(win);
+        win.setPosition({sx + BUILDING_W - 48.f, sy + 44.f});
+        target.draw(win);
+
+        if (i == buildingIdx_ && state_ == GameState::Game) {
+            sf::RectangleShape hl({BUILDING_W + 6.f, BUILDING_H + 6.f});
+            hl.setPosition({sx - 3.f, sy - 3.f});
+            hl.setFillColor(sf::Color(120, 210, 230, 18));
+            hl.setOutlineColor(sf::Color(120, 210, 230, 230));
+            hl.setOutlineThickness(2.f);
+            target.draw(hl);
+
+            if (uiFontOk_) {
+                const char* hint = lang_ == Lang::ZH ? "按 E 进入" : "E: enter";
+                CachedText ct = cachedText(uiFont_, std::string_view(hint), 14);
+                ct.text.setFillColor(sf::Color(120, 210, 230, 235));
+                placeText(ct,
+                          sx + BUILDING_W * 0.5f - ct.bounds.size.x * 0.5f -
+                              ct.bounds.position.x,
+                          sy - 20.f);
+                target.draw(ct.text);
+            }
+        }
+    }
+}
+
+// ── Interior ─────────────────────────────────────────────────────────────
+// One screen: floor, wall rects, the exit mat, and the containers (drawn by
+// drawChests from activeChests). No ground items, no survivors, no zombies —
+// an interior is a quiet place, and the lighting stays neutral so the lantern
+// is not needed to see.
+void Game::drawInterior(sf::RenderTarget& target) {
+    const float W = INTERIOR_PX;
+    sf::Color floor(64, 58, 50);
+    if (inBuilding_ >= 0 && inBuilding_ < static_cast<int>(buildings_.size())) {
+        const int k = buildings_[static_cast<std::size_t>(inBuilding_)].kind;
+        if (k == 1) floor = sf::Color(56, 60, 48);
+        else if (k == 2) floor = sf::Color(50, 56, 64);
+    }
+    floorRect_.setSize({W, W});
+    floorRect_.setPosition({0.f, 0.f}); // camera sits on the interior centre
+    floorRect_.setFillColor(floor);
+    target.draw(floorRect_);
+
+    // Plank lines, so the floor has scale without a texture.
+    sf::RectangleShape plank({W, 2.f});
+    plank.setFillColor(sf::Color(0, 0, 0, 26));
+    for (float y = 40.f; y < W; y += 64.f) {
+        plank.setPosition({0.f, y});
+        target.draw(plank);
+    }
+
+    // Exit mat: the gap in the bottom wall, drawn as a threshold.
+    const float gapL = (W - INTERIOR_DOOR_W) * 0.5f;
+    sf::RectangleShape mat({INTERIOR_DOOR_W, 12.f});
+    mat.setPosition({gapL, W - 14.f});
+    mat.setFillColor(sf::Color(150, 120, 70));
+    target.draw(mat);
+
+    // "Press E to leave" while standing on the threshold.
+    if (uiFontOk_ && onExitMat()) {
+        const char* hint = lang_ == Lang::ZH ? "按 E 离开" : "E: leave";
+        CachedText ct = cachedText(uiFont_, std::string_view(hint), 14);
+        ct.text.setFillColor(sf::Color(240, 214, 150, 235));
+        placeText(ct, W * 0.5f - ct.bounds.size.x * 0.5f -
+                          ct.bounds.position.x,
+                  W - 150.f);
+        target.draw(ct.text);
+    }
+
+    for (const sf::FloatRect& w : interiorWalls_) {
+        wallRect_.setSize(w.size);
+        wallRect_.setPosition(w.position);
+        wallRect_.setFillColor(sf::Color(108, 102, 92));
+        target.draw(wallRect_);
     }
 }

@@ -146,6 +146,14 @@ std::tuple<int, int> Game::updateInput() {
 }
 
 std::tuple<int, int, bool> Game::updateDistrictAndRoom(float dt) {
+    // Indoors the player's coordinates are the INTERIOR's screen, meaningless
+    // in the world map: no district, no room-crossing banner, no room alerts.
+    // The last district stays latched so walking back out resumes it.
+    if (inBuilding_ >= 0) {
+        const int rc = std::clamp(lastRoomC_, 0, ROOMS_N - 1);
+        const int rr = std::clamp(lastRoomR_, 0, ROOMS_N - 1);
+        return {rr, rc, false};
+    }
     // ── District: resolve FIRST, from the position at frame start. The
     //    banner block used to run at the END of this function, so on the
     //    first frame after startRun() lastBlockR_/C_ were still -1 and
@@ -194,11 +202,26 @@ std::tuple<sf::Vector2f, bool> Game::updateSprint(int dirR, int dirC, float dt) 
     const float phw = sprites_.halfWidth();
     const float pdh = sprites_.drawHeight();
     const auto blocked = [this, phw, pdh](float l, float t, float r, float b) {
-        return blockedByWorldEntities(chests_, npcs_, l, t, r, b,
-                                      player_.x - phw, player_.y,
-                                      player_.x + phw, player_.y + pdh);
+        const float cl = player_.x - phw, cr = player_.x + phw;
+        const float ct = player_.y, cb = player_.y + pdh;
+        if (inBuilding_ >= 0)
+            return interiorBlocked(l, t, r, b, cl, ct, cr, cb);
+        return blockedByWorldEntities(chests_, npcs_, l, t, r, b, cl, ct, cr, cb) ||
+               blockedByBuildings(buildings_, l, t, r, b, cl, ct, cr, cb);
     };
-    updateMovement(player_, dirC, dirR, dt, phw, pdh, speedFactor, blocked);
+    // Indoors the room grid does not apply — the building has its own walls.
+    updateMovement(player_, dirC, dirR, dt, phw, pdh, speedFactor, blocked,
+                   inBuilding_ < 0);
+
+    // The exit is the DOOR GAP, which is a hole in the perimeter: without a
+    // clamp the player could walk straight out of the interior screen through
+    // it. Leaving is E on the mat, never falling off the map.
+    if (inBuilding_ >= 0) {
+        player_.x = std::clamp(player_.x, WALL_THICK + phw,
+                               INTERIOR_PX - WALL_THICK - phw);
+        player_.y = std::clamp(player_.y, WALL_THICK,
+                               INTERIOR_PX - WALL_THICK - pdh);
+    }
     return {before, sprint};
 }
 
@@ -293,6 +316,11 @@ void Game::updateSurvivalStep(float dt, const sf::Vector2f& before, bool sprint)
 }
 
 bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
+    // Interiors are their own map: the district's zombies stay outside (they
+    // have no interior to path through, and a horde phasing through a wall
+    // would be worse than no threat at all).
+    if (inBuilding_ >= 0)
+        return true;
     // ── Enemy AI: alert/chase/wander/attack (Safe-district players are
     //    immune — updateEnemies itself enforces that and the haven no-entry
     //    rule). Damage feeds survival_ BEFORE the death check below. ──
@@ -397,6 +425,10 @@ void Game::updatePickup() {
 
 // ── NPC talk target: first NPC under the player, recomputed EVERY frame ──
 void Game::updateNPCTalk() {
+    if (inBuilding_ >= 0) {
+        talkNpcIdx_ = -1; // the survivors stayed outside
+        return;
+    }
     talkNpcIdx_ = -1;
     for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
         if (pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
@@ -409,8 +441,9 @@ void Game::updateNPCTalk() {
 // ── Chest target: first container under the player, recomputed every frame ──
 void Game::updateChestTarget() {
     chestIdx_ = -1;
-    for (int i = 0; i < static_cast<int>(chests_.size()); ++i) {
-        const Chest& c = chests_[i];
+    const std::vector<Chest>& list = activeChests();
+    for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+        const Chest& c = list[static_cast<std::size_t>(i)];
         // Same reach square as loot/NPCs (see pickupOverlap), expressed on
         // the chest's own box so all three interactions feel identical.
         const float l = player_.x - sprites_.halfWidth();
@@ -505,7 +538,14 @@ void Game::updateHudTimers(float dt) {
 
 void Game::updateCamera(float dt) {
     // ── Camera ──
-    updateCameraTarget(camera_, player_);
+    // Indoors the "room" IS the interior: point straight at its centre instead
+    // of snapping to the world's room grid.
+    if (inBuilding_ >= 0) {
+        camera_.tx = INTERIOR_PX * 0.5f;
+        camera_.ty = INTERIOR_PX * 0.5f;
+    } else {
+        updateCameraTarget(camera_, player_);
+    }
     const float lerp = std::min(1.f, dt * 8.f);
     camera_.cx += (camera_.tx - camera_.cx) * lerp;
     camera_.cy += (camera_.ty - camera_.cy) * lerp;

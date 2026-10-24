@@ -57,6 +57,11 @@
 //   v11 — the bag grows: 9 hotbar + 27 backpack slots, so `slot` lines go from
 //        9 to 36. v≤10 files have 9 and the reader stops there; `selected`
 //        still indexes the HOTBAR only (a weapon must be moved down to be used).
+//   v13 — buildings are enterable: the only saved state is the CLEARED list
+//        (`cleared <n> <id...>`), because the structures and their interiors
+//        regenerate deterministically. Saving while indoors writes the
+//        standing position OUTSIDE the door (an interior has no coordinates in
+//        the world map).
 //   v12 — chests become 36-SLOT STACK containers (the same type/count/dur
 //        model as the bag), so the container screen can hold a 64-stack in one
 //        cell. The wire shape changes: `chest <x> <y> <used>` followed by
@@ -105,7 +110,7 @@
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 12;
+inline constexpr int SAVE_VERSION = 13;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──
@@ -145,6 +150,11 @@ struct SaveState {
     std::vector<GroundItem> groundItems;
     // v10: the world's containers (position + what is still inside).
     std::vector<Chest> chests;
+    // Building indices whose interior has been looted. Buildings themselves
+    // are REGENERATED deterministically (same world every run); only "this one
+    // is already emptied" has to survive, otherwise save/reload would refill
+    // every interior and loot could be farmed.
+    std::vector<int> clearedBuildings;
     std::vector<Enemy>      enemies;
 
     Lang lang = Lang::ZH;

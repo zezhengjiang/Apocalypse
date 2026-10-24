@@ -165,6 +165,12 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             openCraftModal();
             audio_.play(Sfx::MenuMove);
         } else if (key == K::E) {
+            // Indoors: E on the exit mat walks you back out. It sits ABOVE
+            // the containers so the way home is never ambiguous.
+            if (inBuilding_ >= 0 && onExitMat()) {
+                exitBuilding();
+                return;
+            }
             if (pickupIdx_ >= 0) {
                 // Standing on loot: the polled pickup in updateGame owns E
                 // this frame — don't also burn the held item.
@@ -177,6 +183,12 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 state_    = GameState::Pause;
                 chestSel_ = 0; // cursor starts on the first stack
                 audio_.play(Sfx::Confirm);
+            } else if (buildingIdx_ >= 0) {
+                // A door under the player: step inside. Below the fast verbs
+                // (loot, containers, survivors) for the same reason they rank
+                // above each other — the deliberate action goes last.
+                enterBuilding(buildingIdx_);
+                return;
             } else if (talkNpcIdx_ >= 0) {
                 // Standing on a survivor: TALK. Priority is deliberate —
                 // loot is the fast verb, conversation is the deliberate one,

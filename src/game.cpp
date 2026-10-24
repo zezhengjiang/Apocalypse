@@ -212,6 +212,10 @@ void Game::startRun() {
     groundItems_.clear();
     generateChests(chests_);           // deterministic containers + contents
     generateNPCs(npcs_);               // deterministic NPCs in safe rooms
+    generateBuildings(buildings_, chests_, npcs_); // after loot/NPCs (no overlap)
+    inBuilding_  = -1;                 // a fresh run starts outside
+    buildingIdx_ = -1;
+    interiorWalls_.clear();
     generateEnemies(enemies_);         // same zombie map every run
     // Room-entry alert bookkeeping: seed the mirror at the SPAWN room so
     // frame 1 can't fire a phantom alert, and clear every alert flag (fresh
@@ -266,6 +270,7 @@ void Game::updateGame(float dt) {
     updatePickup();
     updateNPCTalk(); // recompute NPC under player every frame
     updateChestTarget(); // recompute chest under player every frame
+    updateBuildingTarget(); // …and the door under the player (outside only)
     updateHudTimers(dt);
     updateCamera(dt);
 

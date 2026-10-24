@@ -31,10 +31,14 @@ struct Player {
 // player WOULD occupy on that axis ([l,r] x [t,b]) and returns true to refuse
 // the move. Empty = no entity collision (the old behaviour, and what the
 // collision harness relies on).
+// `useRoomWalls` false turns OFF the procedural room-grid walls: an interior
+// is its own map and supplies its walls through `blocked` instead (otherwise
+// the room grid would put invisible walls across the inside of a building).
 void updateMovement(Player& p, int dirC, int dirR, float dt,
                     float halfW, float drawH, float speedFactor = 1.f,
                     const std::function<bool(float, float, float, float)>&
-                        blocked = {});
+                        blocked = {},
+                    bool useRoomWalls = true);
 
 // Advance the walk cycle while moving, snap back to idle when stopped.
 // Callers must gate this on GameState::Game — otherwise the paused frame

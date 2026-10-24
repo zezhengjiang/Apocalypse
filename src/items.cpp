@@ -939,3 +939,94 @@ void slotClick(ItemStack& slot, ItemStack& held, bool rightButton) {
     // exchanged with what is under it.
     std::swap(slot, held);
 }
+
+// ── Buildings ───────────────────────────────────────────────────────────
+// Placement rules, in order: skip the spawn room (the opening frame must stay
+// empty), keep 1-in-4 rooms, keep off the room's walls, keep clear of loot and
+// survivors. Everything is hashed from the room coordinates, so the same world
+// produces the same buildings every run.
+void generateBuildings(std::vector<Building>& out,
+                       const std::vector<Chest>& chests,
+                       const std::vector<NPC>& npcs) {
+    out.clear();
+    for (int r = 0; r < ROOMS_N; ++r) {
+        for (int c = 0; c < ROOMS_N; ++c) {
+            if (r == 12 && c == 12)
+                continue; // spawn room: nothing blocks the first step
+            const std::uint32_t h = hash32(static_cast<std::uint32_t>(r) * 73856093u ^
+                                           static_cast<std::uint32_t>(c) * 19349663u ^
+                                           0xB01D1u);
+            if ((h >> 4) % 100u >= 25u)
+                continue; // ~1 in 4 rooms
+
+            Building b;
+            b.kind = static_cast<int>((h >> 12) % 3u);
+            // Interior margin: walls are 16 px and the door needs room too.
+            const float roomX = static_cast<float>(c) * ROOM_PX;
+            const float roomY = static_cast<float>(r) * ROOM_PX;
+            const float span  = ROOM_PX - 2.f * (WALL_THICK + 60.f);
+            b.x = roomX + WALL_THICK + 60.f +
+                  static_cast<float>((h >> 16) % static_cast<unsigned>(span - BUILDING_W));
+            b.y = roomY + WALL_THICK + 60.f +
+                  static_cast<float>((h >> 8) % static_cast<unsigned>(span - BUILDING_H));
+
+            const auto hits = [&](float ox, float oy, float ow, float oh) {
+                return b.x < ox + ow && b.x + BUILDING_W > ox &&
+                       b.y < oy + oh && b.y + BUILDING_H > oy;
+            };
+            bool clash = false;
+            for (const Chest& ch : chests)
+                if (hits(ch.x - 24.f, ch.y - 24.f, ITEM_BOX + 48.f, ITEM_BOX + 48.f))
+                    clash = true;
+            for (const NPC& n : npcs)
+                if (hits(n.x - 24.f, n.y - 24.f, ITEM_BOX + 48.f, ITEM_BOX + 48.f))
+                    clash = true;
+            if (clash)
+                continue;                 // give up this room rather than overlap
+            out.push_back(std::move(b));
+        }
+    }
+}
+
+// Interior contents: three fixed spots (a shelf by the wall, a crate mid-room,
+// a footlocker near the door), each rolled from the district's flavour table.
+void generateBuildingInterior(Building& b, int districtSeed) {
+    b.chests.clear();
+    const float cx = INTERIOR_PX * 0.5f;
+    const float spots[3][2] = {
+        {cx - 240.f, 200.f},
+        {cx + 210.f, 300.f},
+        {cx - 40.f,  560.f},
+    };
+    for (int i = 0; i < 3; ++i) {
+        if ((districtSeed >> (i * 3)) % 100 >= 78)
+            continue; // not every spot is used
+        Chest c;
+        c.x = spots[i][0];
+        c.y = spots[i][1];
+        const std::uint32_t h = hash32(static_cast<std::uint32_t>(
+            static_cast<int>(b.x) * 31 + static_cast<int>(b.y) * 17 + i));
+        const int roll = static_cast<int>((h >> 8) % 100u);
+        chestAdd(c, lootTypeFor(LootFlavor::General, roll));
+        if ((h >> 20) % 3u == 0)
+            chestAdd(c, ItemType::Cloth);
+        b.chests.push_back(std::move(c));
+    }
+    b.cleared = false;
+}
+
+bool blockedByBuildings(const std::vector<Building>& buildings,
+                        float l, float t, float r, float b,
+                        float cl, float ct, float cr, float cb) {
+    for (const Building& bd : buildings) {
+        const float br = bd.x + BUILDING_W, bb = bd.y + BUILDING_H;
+        if (!(l < br && r > bd.x && t < bb && b > bd.y))
+            continue;
+        // Already inside it (loaded save / placed underfoot): driving out is
+        // always allowed, same rule as chests and survivors.
+        if (cl < br && cr > bd.x && ct < bb && cb > bd.y)
+            continue;
+        return true;
+    }
+    return false;
+}

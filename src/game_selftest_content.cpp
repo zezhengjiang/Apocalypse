@@ -416,10 +416,73 @@ int Game::contentSelfTest() {
         check(spawnClear, "the spawn room is clear (no stranger blocks frame 1)");
     }
 
+    // ── B4. Buildings: placement, solidity, interior contents ──────────
+    // The world's structures are generated, not authored, so the laws that
+    // make them livable are worth pinning: same world, inside the room, clear
+    // of walls/loot/survivors, solid but never a trap, and interiors that do
+    // not accumulate loot when re-entered.
+    {
+        std::vector<Building> a, b;
+        generateBuildings(a, chests_, npcs_);
+        generateBuildings(b, chests_, npcs_);
+        check(!a.empty(), "the world generates buildings");
+        bool same = a.size() == b.size();
+        for (std::size_t i = 0; same && i < a.size(); ++i)
+            same = a[i].x == b[i].x && a[i].y == b[i].y && a[i].kind == b[i].kind;
+        check(same, "building placement is deterministic");
+
+        bool inside = true, clear = true, notSpawn = true;
+        for (const Building& bd : a) {
+            const int rc = static_cast<int>(bd.x / ROOM_PX);
+            const int rr = static_cast<int>(bd.y / ROOM_PX);
+            const float l = bd.x, t = bd.y;
+            const float r = bd.x + BUILDING_W, bo = bd.y + BUILDING_H;
+            if (rc < 0 || rc >= ROOMS_N || rr < 0 || rr >= ROOMS_N ||
+                l < rc * ROOM_PX + WALL_THICK ||
+                r > (rc + 1) * ROOM_PX - WALL_THICK ||
+                t < rr * ROOM_PX + WALL_THICK ||
+                bo > (rr + 1) * ROOM_PX - WALL_THICK)
+                inside = false;
+            if (rc == 12 && rr == 12)
+                notSpawn = false;
+            for (const Chest& c : chests_)
+                if (l < c.x + ITEM_BOX && r > c.x && t < c.y + ITEM_BOX &&
+                    bo > c.y)
+                    clear = false;
+            for (const NPC& n : npcs_)
+                if (l < n.x + ITEM_BOX && r > n.x && t < n.y + ITEM_BOX &&
+                    bo > n.y)
+                    clear = false;
+        }
+        check(inside, "every building sits inside its room, clear of the walls");
+        check(notSpawn, "the spawn room has no building");
+        check(clear, "no building overlaps a chest or a survivor");
+
+        std::vector<Building> one(1);
+        one[0].x = 100.f;
+        one[0].y = 100.f;
+        check(blockedByBuildings(one, 70.f, 120.f, 120.f, 200.f,
+                                 70.f, 120.f, 100.f, 200.f),
+              "walking INTO a building is refused");
+        check(!blockedByBuildings(one, 110.f, 120.f, 160.f, 200.f,
+                                  104.f, 120.f, 150.f, 200.f),
+              "a player already inside can walk out (never wedged)");
+
+        Building bd;
+        bd.x = 500.f;
+        bd.y = 500.f;
+        generateBuildingInterior(bd, 3);
+        const std::size_t n1 = bd.chests.size();
+        generateBuildingInterior(bd, 3);
+        check(n1 >= 1 && n1 <= 3, "an interior holds 1..3 containers");
+        check(bd.chests.size() == n1,
+              "regenerating an interior REPLACES its loot (no stacking)");
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
-                    "v9 round-trip, craft window pins)\n");
+                    "v9 round-trip, craft window pins, building laws)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();
