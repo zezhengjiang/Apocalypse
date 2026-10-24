@@ -291,9 +291,30 @@ void Game::drawNPCs(sf::RenderTarget& target) {
         }
 
         if (i == talkNpcIdx_ && state_ == GameState::Game) {
-            sf::RectangleShape hl({ITEM_BOX + 6.f, ITEM_BOX + 6.f});
-            hl.setPosition({sx - 3.f, sy - 3.f});
-            hl.setFillColor(sf::Color(120, 210, 230, 70));
+            // The highlight must cover the FIGURE, not the interaction box.
+            // The box is the 26 px footprint at the feet while the sprite is
+            // SPRITE_PX (72) tall, so a box around it framed the survivor's
+            // legs — reported as "靠近时只有下半身有个方框". The rect now
+            // matches what is drawn, and falls back to the small box only
+            // when there is no sprite (the procedural figure really is small).
+            // Geometry lives in npcHighlightRect (ui.hpp) so a headless probe
+            // can pin it: the frame must cover the FIGURE, not the 26 px
+            // footprint whose legs it used to frame.
+            float dw = 0.f;
+            if (npcTexOk_[n.id]) {
+                const sf::Vector2u sz = npcTex_[n.id].getSize();
+                dw = static_cast<float>(sz.x) *
+                     (SPRITE_PX / static_cast<float>(sz.y));
+            }
+            const ScreenRect hr = npcHighlightRect(
+                sx, sy, dw, SPRITE_PX, npcTexOk_[n.id]);
+            sf::RectangleShape hl({hr.w, hr.h});
+            hl.setPosition({hr.x, hr.y});
+            // A 70-alpha wash looked right over a 26 px box but tints a
+            // full-height figure blue; with a sprite the outline carries the
+            // signal and the fill is a hint.
+            hl.setFillColor(npcTexOk_[n.id] ? sf::Color(120, 210, 230, 22)
+                                            : sf::Color(120, 210, 230, 70));
             hl.setOutlineColor(sf::Color(120, 210, 230, 230));
             hl.setOutlineThickness(2.f);
             target.draw(hl);

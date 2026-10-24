@@ -251,6 +251,22 @@ int Game::debugSelfTest() {
         }
     }
 
+    // ── NPC highlight geometry: the frame must cover the FIGURE. It used to
+    //    be the 26 px interaction box, which framed only the survivor's legs
+    //    (reported from play: "只有下半身有个方框"). ──
+    {
+        const float bx = 100.f, by = 200.f;
+        const ScreenRect r = npcHighlightRect(bx, by, 27.f, SPRITE_PX, true);
+        check(r.x + r.w * 0.5f == bx + ITEM_BOX * 0.5f &&
+                  r.w >= 27.f,
+              "the highlight is centred on the footprint and wider than the art");
+        check(r.y <= by + ITEM_BOX - SPRITE_PX && r.y + r.h >= by + ITEM_BOX,
+              "…and spans head to feet, not just the legs");
+        const ScreenRect f = npcHighlightRect(bx, by, 0.f, 0.f, false);
+        check(f.w == ITEM_BOX + 6.f && f.h == ITEM_BOX + 6.f,
+              "the procedural figure keeps the small box");
+    }
+
     const auto have = [](const Inventory& iv, ItemType t) {
         int k = 0;
         for (const ItemStack& st : iv.slots)

@@ -126,6 +126,28 @@ inline int pauseRowAt(float y) {
     return -1;
 }
 
+// ── NPC highlight (the "talk to me" frame) ──────────────────────────────
+// Pure geometry, because it has to match what is DRAWN: the interaction box
+// is the 26 px footprint at the feet while the figure is SPRITE_PX tall, and
+// framing the footprint framed the legs (reported as "只有下半身有个方框").
+struct ScreenRect {
+    float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
+};
+
+// `boxX/boxY` is the interaction box's top-left (world→screen already applied);
+// `spriteW/spriteH` the DRAWN sprite size. With no sprite the procedural
+// figure really is small, so the small box is correct there.
+inline ScreenRect npcHighlightRect(float boxX, float boxY, float spriteW,
+                                   float spriteH, bool hasSprite) {
+    constexpr float PAD = 3.f; // the frame sits just outside the art
+    if (!hasSprite)
+        return {boxX - PAD, boxY - PAD, ITEM_BOX + PAD * 2.f,
+                ITEM_BOX + PAD * 2.f};
+    return {boxX + ITEM_BOX * 0.5f - spriteW * 0.5f - PAD,
+            boxY + ITEM_BOX - spriteH - PAD, spriteW + PAD * 2.f,
+            spriteH + PAD * 2.f};
+}
+
 // ── Container screen (chest on top, the player's bag below) ──────────────
 // Geometry for the DRAW, the hover test and the click test: one definition,
 // so a cell can never highlight where a click would land somewhere else.
