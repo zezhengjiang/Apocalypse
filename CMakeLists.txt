@@ -116,6 +116,20 @@ endforeach()
 # exits 77 (SKIP) when neither is available — a missing checker SKIPS, it
 # never fakes a pass. Exits 1 on a real missing glyph.
 find_package(Python3 COMPONENTS Interpreter)
+
+# A cached interpreter path goes stale whenever the system Python moves (a
+# mise/uv shim bump is enough): the gates then report "Could not find
+# executable ... python3.14" and, worse, count as FAILED rather than skipped
+# even though nothing is wrong with the code. Re-resolve once instead.
+if(NOT Python3_Interpreter_FOUND)
+    # The cached path may simply be stale (the system Python moved): drop both
+    # the public and the internal cache entries and search ONCE more before
+    # concluding that Python is missing.
+    unset(Python3_EXECUTABLE CACHE)
+    unset(Python3_EXECUTABLE)
+    unset(_Python3_EXECUTABLE CACHE)
+    find_package(Python3 COMPONENTS Interpreter)
+endif()
 if(Python3_Interpreter_FOUND)
     # Hoisted so the COMMAND lines stay within the 100-col format width
     # (.cmake-format.yaml) — the paths are long enough to blow past it inline.
