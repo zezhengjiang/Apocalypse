@@ -266,6 +266,15 @@ int Game::slotsSelfTest() {
                 if (toVersion < 12 &&
                     (l.rfind("chest ", 0) == 0 || l.rfind("cs ", 0) == 0))
                     continue;
+                // v13 added the looted-buildings line. Same rule as the other
+                // format growths: an older BODY has no such line at all, so
+                // stamping an older version means dropping it — otherwise the
+                // old reader meets `cleared` where it expects `enemy` and the
+                // fixture fails to parse for a reason that has nothing to do
+                // with what it tests. (This is the fourth time a new line broke
+                // the fixtures; the rule is now stated HERE, at the strip.)
+                if (toVersion < 13 && l.rfind("cleared ", 0) == 0)
+                    continue;
                 const bool dropWarn = toVersion < 3 && l.rfind("warn ", 0) == 0;
                 const bool dropClock = toVersion < 2 &&
                     (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);

@@ -564,6 +564,8 @@ int Game::itemsSelfTest() {
                             ln.rfind("chest ", 0) == 0 ||
                             ln.rfind("cs ", 0) == 0)
                             continue; // containers (v10+, v12 stack rows)
+                        if (ln.rfind("cleared ", 0) == 0)
+                            continue; // v13 looted-building list
                         if (ln.rfind("slot ", 0) == 0) {
                             std::istringstream ss(ln);
                             std::string kw;
