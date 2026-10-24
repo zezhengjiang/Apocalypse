@@ -31,10 +31,40 @@ class _Unavailable(Exception):
     """ruff could not be obtained here — the check did not run."""
 
 
+def _ruff_elsewhere() -> str | None:
+    """A ruff binary outside PATH.
+
+    Package managers keep tools in their own venvs, and uv keeps the
+    environments it built for `uv run --with ruff` in a content-addressed
+    cache. A machine can therefore HAVE ruff while `ruff` is not on PATH and
+    uv itself is gone — which is exactly when the old code skipped a lint it
+    could have run.
+    """
+    import glob
+    patterns = [
+        "~/.local/share/uv/tools/*/bin/ruff",
+        "~/.local/share/pipx/venvs/*/bin/ruff",
+        "~/.cargo/bin/ruff",
+        "~/.cache/uv/archive-v0/*/bin/ruff",
+    ]
+    found = []
+    for pattern in patterns:
+        found.extend(glob.glob(os.path.expanduser(pattern)))
+    # Newest first: uv's cache keeps several versions around.
+    for cand in sorted(found, key=lambda p: os.path.getmtime(p), reverse=True):
+        if os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
 def _ruff_cmd() -> list[str]:
     """The argv that runs `ruff check` on tools/, or raise _Unavailable."""
     if shutil.which("ruff"):
         return ["ruff"]
+    other = _ruff_elsewhere()
+    if other:
+        print(f"ruff not on PATH → using {other}")
+        return [other]
     if "--via-uv" in sys.argv[1:] or not shutil.which("uv"):
         raise _Unavailable
     # --python pins the interpreter so the child runs the SAME one; ruff
@@ -59,8 +89,8 @@ def main() -> int:
     try:
         cmd = _ruff_cmd()
     except _Unavailable:
-        print(f"SKIP {SKIP}: could not obtain ruff (see the line above for why) "
-              "— try: uv run --with ruff ruff check tools/")
+        print(f"SKIP {SKIP}: no ruff (PATH, uv/pipx venvs, uv cache) and no uv "
+              "to fetch it — install the `ruff` package")
         return SKIP
 
     # noqa: S603 - argv is built here, not from user input

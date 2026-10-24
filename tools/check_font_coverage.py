@@ -28,13 +28,54 @@ class _Unavailable(Exception):
     """fontTools could not be obtained here — the check did not run."""
 
 
+def _other_interpreters():
+    """Interpreters that commonly carry fontTools, besides sys.executable.
+
+    Package managers install docs/CLI tools into their own venvs (uv tool,
+    pipx), so a machine can have fontTools WITHOUT the interpreter running
+    this script having it — and WITHOUT uv on PATH any more. Looking there is
+    the difference between "the gate ran" and "the gate skipped while the
+    dependency sat on disk".
+    """
+    import glob
+    # Dedup by PATH, not realpath: a venv's `python3` is a SYMLINK to the same
+    # base binary (so realpath is identical to sys.executable), but the venv
+    # flag makes it see the venv's site-packages — which is where the module
+    # is. Comparing real paths skipped exactly the interpreters we want.
+    seen = {os.path.abspath(sys.executable)}
+    patterns = [
+        os.path.expanduser("~/.local/share/uv/tools/*/bin/python3"),
+        os.path.expanduser("~/.local/share/pipx/venvs/*/bin/python3"),
+        os.path.expanduser("~/.local/bin/python3*"),
+    ]
+    for pattern in patterns:
+        for cand in sorted(glob.glob(pattern)):
+            if os.path.abspath(cand) in seen or not os.access(cand, os.X_OK):
+                continue
+            seen.add(os.path.abspath(cand))
+            yield cand
+
+
 def _font_tools():
-    """The TTFont class, transparently re-executing under uv when missing."""
+    """The TTFont class, re-executing under an interpreter that has it."""
     try:
         from fontTools.ttLib import TTFont
         return TTFont
     except ImportError:
         pass
+    if "--via-python" not in sys.argv[1:]:
+        for cand in _other_interpreters():
+            try:
+                probe = subprocess.call(
+                    [cand, "-c", "import fontTools"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                continue  # a venv whose base interpreter is gone
+            if probe == 0:
+                print(f"fontTools lives in {cand} → re-running there")
+                rc = subprocess.call([cand, os.path.abspath(__file__),
+                                      "--via-python"])
+                sys.exit(rc)   # the child owns the 0/1/77 verdict
     if "--via-uv" not in sys.argv[1:] and shutil.which("uv"):
         # --python pins the interpreter so the child runs the SAME one (uv's
         # default env is a different interpreter and would still lack the
@@ -65,8 +106,8 @@ def main() -> int:
     except _Unavailable:
         return SKIP   # the reason is already on stdout; never a fake pass
     if TTFont is None:
-        print(f"SKIP {SKIP}: fontTools not installed and no uv "
-              "(uv run --with fonttools python3 tools/check_font_coverage.py)")
+        print(f"SKIP {SKIP}: fontTools not installed (looked in PATH, uv tool and "
+              "pipx venvs) and no uv — install python-fonttools or uv")
         return SKIP
 
     if not os.path.exists(FONT):
