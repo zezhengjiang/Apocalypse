@@ -437,6 +437,49 @@ int Game::itemsSelfTest() {
                   "full bag: fit-check refuses, inputs untouched (no half-craft)");
         }
 
+        // (c+1) CROSS-SCOPE craft: materials split between hotbar and
+        // backpack. canCraftRecipe counts all 36 slots; craftRecipe must
+        // consume from all 36 too, and refuse atomically if the bag can't
+        // fit the output. Regression: the consume loop used to stop at
+        // HOTBAR_SLOTS, destroying hotbar inputs while the backpack half
+        // sat unused.
+        {
+            inv_ = Inventory{};
+            inv_.slots[0] = {ItemType::Cloth, 1, 0};   // hotbar
+            inv_.slots[HOTBAR_SLOTS] = {ItemType::Cloth, 1, 0}; // backpack
+            inv_.slots[1] = {ItemType::Alcohol, 1, 0};  // hotbar
+            const Recipe& band = recipeAt(0); // Cloth×2 + Alcohol → Bandage
+            check(canCraftRecipe(inv_, band),
+                  "cross-scope: canCraft sees hotbar+backpack materials");
+            const bool made = craftRecipe(inv_, band);
+            check(made && have(inv_, ItemType::Cloth) == 0 &&
+                      have(inv_, ItemType::Alcohol) == 0 &&
+                      have(inv_, ItemType::Bandage) == 1,
+                  "cross-scope: craft consumes both scopes, produces output");
+
+            // Same recipe with materials ONLY in the backpack: offered but
+            // cannot be crafted (no hotbar home for the output either if full,
+            // but here there's space — the point is the consume scope).
+            inv_ = Inventory{};
+            inv_.slots[HOTBAR_SLOTS + 5] = {ItemType::Cloth, 2, 0}; // backpack
+            inv_.slots[HOTBAR_SLOTS + 6] = {ItemType::Alcohol, 1, 0}; // backpack
+            check(canCraftRecipe(inv_, band),
+                  "cross-scope: backpack-only materials still list the row");
+            const bool made2 = craftRecipe(inv_, band);
+            check(made2 && have(inv_, ItemType::Bandage) == 1,
+                  "cross-scope: backpack-only craft produces output in bag");
+
+            // Insufficient across both scopes: refuse, nothing moves.
+            inv_ = Inventory{};
+            inv_.slots[0] = {ItemType::Cloth, 1, 0};   // only 1 of 2
+            inv_.slots[HOTBAR_SLOTS] = {ItemType::Alcohol, 1, 0};
+            const bool made3 = craftRecipe(inv_, band);
+            check(!made3 && have(inv_, ItemType::Cloth) == 1 &&
+                      have(inv_, ItemType::Alcohol) == 1 &&
+                      have(inv_, ItemType::Bandage) == 0,
+                  "cross-scope: insufficient across both scopes → atomic refuse");
+        }
+
         // (d) the single-input (count 0 sentinel) recipe and the WEAPON
         //     output rule: crafting a SECOND bat yields a second COUNT-1
         //     stack, never count 2 on one slot (durability instance rule).

@@ -343,7 +343,11 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
     }
 
     if (district(lastBlockR_, lastBlockC_).tag == DistrictTag::Safe)
-        applySafeHeal(survival_, dt);
+        // darkness() goes in explicitly: the night speed-up of the rest timer
+        // was dead for exactly as long as this argument was omitted behind a
+        // defaulted parameter (same failure mode as updateEnemies' old night
+        // default). The parameter has no default now, so it cannot regress.
+        applySafeHeal(survival_, dt, darkness());
     else
         survival_.safeTimer = 0.f; // left the safe zone: bank nothing
     if (survival_.dead()) {
@@ -391,7 +395,8 @@ void Game::updatePickup() {
         for (int i = static_cast<int>(groundItems_.size()) - 1; i >= 0; --i)
             if (pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
                               sprites_.drawHeight(), groundItems_[i])) {
-                if (inv_.add(groundItems_[i].type)) {
+                if (inv_.add(groundItems_[i].type,
+                             groundItems_[i].durability)) {
                     groundItems_.erase(groundItems_.begin() + i);
                     ++taken;
                 }
@@ -497,9 +502,15 @@ bool burnDur(Inventory& inv, int slot, Lang lang, Audio& audio,
     if (slot < 0 || slot >= HOTBAR_SLOTS)
         return false;
     ItemStack& st = inv.slots[slot];
-    if (st.count <= 0 || st.type != ItemType::Torch || st.durability <= 0)
+    if (st.count <= 0 || st.type != ItemType::Torch)
         return false;
-    if (--st.durability > 0) {
+    // A zero-fuel FRONT stick is already spent (a file/manipulation edge can
+    // produce one). Treat it with the same pop protocol instead of refusing:
+    // refusing left the slot in a state that BURNED FOREVER — count > 0 and
+    // dur 0 reads as "torch held", so the lantern stayed lit while burnDur
+    // never consumed anything. One spent stick, then a fresh one (or the
+    // burn-out), exactly like a stick that reached 0 by burning.
+    if (st.durability > 0 && --st.durability > 0) {
         // Task 5 low-fuel ping: fires EXACTLY on the crossing (dur == the
         // threshold), so once per stick by construction — no latch state,
         // nothing to serialize; a stack pings one stick at a time. Same

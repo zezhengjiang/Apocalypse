@@ -136,6 +136,7 @@ int Game::slotsSelfTest() {
     // item down before capturing the baseline — otherwise the ground-list
     // round-trip below would compare 0 with 0 and prove nothing.
     groundItems_.push_back({ItemType::Bread, 123.f, 456.f});
+    groundItems_.push_back({ItemType::Torch, 234.f, 567.f, 73});
     const std::size_t groundN = groundItems_.size();
     player_.x += 123.f;
     player_.y -= 45.f;
@@ -181,6 +182,10 @@ int Game::slotsSelfTest() {
         check(!enemies_.empty() && enemies_[0].hp == 11.5f,
               "enemy hp round-trip");
         check(groundItems_.size() == groundN, "ground items round-trip");
+        check(groundItems_.size() >= 2 &&
+                  groundItems_.back().type == ItemType::Torch &&
+                  groundItems_.back().durability == 73,
+              "ground lifetime-item durability round-trip");
         check(days_ == 42 && timeOfDay_ == 0.723f,
               "days/timeOfDay round-trip");
         check(nightWarned_ == true, "nightWarned (v3 latch) round-trip");
@@ -275,6 +280,18 @@ int Game::slotsSelfTest() {
                 // the fixtures; the rule is now stated HERE, at the strip.)
                 if (toVersion < 13 && l.rfind("cleared ", 0) == 0)
                     continue;
+                if (toVersion < 14 && l.rfind("gitem ", 0) == 0) {
+                    std::istringstream gs(l);
+                    std::string kw4;
+                    int type = 0, durability = 0;
+                    float x = 0.f, y = 0.f;
+                    gs >> kw4 >> type >> x >> y >> durability;
+                    char buf[128];
+                    std::snprintf(buf, sizeof buf, "gitem %d %.6g %.6g",
+                                  type, static_cast<double>(x),
+                                  static_cast<double>(y));
+                    l = buf;
+                }
                 const bool dropWarn = toVersion < 3 && l.rfind("warn ", 0) == 0;
                 const bool dropClock = toVersion < 2 &&
                     (l.rfind("days ", 0) == 0 || l.rfind("tod ", 0) == 0);
@@ -593,7 +610,8 @@ int Game::slotsSelfTest() {
                 if (eChests != std::string::npos &&
                     (e == std::string::npos || eChests < e))
                     e = eChests;
-                t.insert(e, "\ngitem 13 500.5 500.5"); // Herb
+                t.insert(e, ver >= 14 ? "\ngitem 13 500.5 500.5 0"
+                                      : "\ngitem 13 500.5 500.5"); // Herb
                 return t;
             };
             const std::filesystem::path v7Path = upgDir / "v7_with_herb.apoc";

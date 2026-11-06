@@ -213,6 +213,12 @@ private:
     // and every panel action writes fields the save already carries, so no
     // format change rides on it. Cleared only by process exit.
     bool    debugMode_   = false;
+    // Double-click guard: when a click or key opens a modal, the following
+    // MouseButtonPressed (the second click of a double-click at the same
+    // screen spot) must not fall through onto the surface that just opened.
+    // Set by every modal-opening path, cleared at the top of each handleEvents
+    // call so it only ever eats exactly one event.
+    bool    inputLock_   = false;
     std::vector<BrowserSlot> browser_; // built on open, freed on close
     float   badgeTimer_ = 0.f;         // seconds left of the autosave badge
 

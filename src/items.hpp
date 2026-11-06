@@ -109,7 +109,7 @@ struct Inventory {
     // the caller must then leave the item on the ground.
     // Step C: WEAPONS NEVER MERGE (one weapon = one slot = one instance,
     // because durability lives on the stack) and enter at full durability.
-    bool add(ItemType t);
+    bool add(ItemType t, int durability = -1);
 
     // Step C: spend weapon durability after a connected swing.
     // `hits` = enemies the swing struck (each pays
@@ -124,6 +124,7 @@ struct GroundItem {
     ItemType type = ItemType::Bread;
     float x = 0.f; // world px, top-left of the drawn box
     float y = 0.f;
+    int durability = 0;
 };
 
 // Deterministic world loot: the same rooms always hold the same items,
@@ -302,10 +303,14 @@ struct Recipe { RecipeInput in[2]; ItemType out; int outCount; };
 int recipeCount();                    // number of recipes (kRecipes in .cpp)
 const Recipe& recipeAt(int idx);      // idx in [0, recipeCount())
 bool canCraftRecipe(const Inventory& inv, const Recipe& r); // enough materials?
-// Consume r's inputs from the hotbar and add the output. Returns false and
-// changes NOTHING when the materials aren't there (re-checked, so a stale
-// panel selection can never half-craft) or the hotbar can't fit the result
-// (the free-slot scan runs BEFORE any consumption → inputs never burn).
+// Consume r's inputs from the WHOLE bag (hotbar + backpack) and add the
+// output there too. Returns false and changes NOTHING when the materials
+// aren't there (re-checked, so a stale panel selection can never half-craft)
+// or the bag can't fit the result (the free/merge-slot scan runs BEFORE any
+// consumption → inputs never burn). One scan scope for the predicate, the
+// consumption and the output placement: canCraftRecipe() counts every slot,
+// so the other two must as well, or the panel advertises a craft that eats
+// ingredients and produces nothing.
 bool craftRecipe(Inventory& inv, const Recipe& r);
 
 // "Enough materials" VIEWS the craft panel draws and navigates BY — the

@@ -404,6 +404,34 @@ int Game::debugSelfTest() {
               "0 closes the bag back to the live run");
     }
 
+      // Closing with a full bag must spill the held instance onto the floor,
+      // preserving a worn weapon's life and only the front torch's fuel.
+      {
+            inv_ = Inventory{};
+            for (ItemStack& st : inv_.slots)
+                  st = {ItemType::Bread, STACK_MAX, 0};
+            groundItems_.clear();
+            chestIdx_ = -1;
+            state_ = GameState::Game;
+            uiMode_ = UiModal::None;
+            held_ = {ItemType::Bat, 1, 7};
+            onKeyPressed(K::Num0);
+            handleModalKey(K::Num0);
+            check(uiMode_ == UiModal::None && groundItems_.size() == 1 &&
+                          groundItems_[0].type == ItemType::Bat &&
+                          groundItems_[0].durability == 7,
+                    "closing a full bag drops the worn weapon with its durability");
+
+            groundItems_.clear();
+            held_ = {ItemType::Torch, 2, 73};
+            onKeyPressed(K::Num0);
+            handleModalKey(K::Escape);
+            check(uiMode_ == UiModal::None && groundItems_.size() == 2 &&
+                          groundItems_[0].durability == 73 &&
+                          groundItems_[1].durability == TORCH_START_DUR,
+                    "closing a full bag drops the worn torch then a fresh one");
+      }
+
 
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "

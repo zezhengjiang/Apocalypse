@@ -59,6 +59,14 @@ void addExhaustion(McMeter& m, float amount);
 // safeTimer on exit so no half-charged heal banks across the border.
 // `night` = Game::darkness() ∈ [0,1] shortens the interval by
 // NIGHT_SAFE_HEAL_MULT at midnight (1 + dark × (mult − 1): the night=0 path
-// is bit-identical, and the default parameter keeps daylight-only callers
-// unchanged) — the shelter is worth reaching before dark.
-void applySafeHeal(Survival& s, float dt, float night = 0.f);
+// is bit-identical to the old daylight-only timer).
+//
+// **NO DEFAULT ON PURPOSE.** It used to default to 0, and the only product
+// call site (updateEnemiesStep) simply never passed it — so the whole
+// "shelter heals faster after dark" mechanic was dead in the shipped game
+// while APOC_NIGHT_TEST drove the free function explicitly and stayed green.
+// This is exactly the updateEnemies(night) defect documented in the README's
+// maintenance rules: a missing argument must be a compile error, never a
+// silent behaviour change. A genuine daylight-only caller (there is none in
+// the product) has to say `0.f` and mean it.
+void applySafeHeal(Survival& s, float dt, float night);

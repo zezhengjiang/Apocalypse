@@ -255,6 +255,75 @@ int Game::torchSelfTest() {
         check(!burnGate(1.f, false),
               "deep night + unheld: dormant (bag torch is free)");
         check(burnGate(1.f, true), "deep night + held: burning");
+
+        // (v) FUEL PRESERVATION: a torch's durability is instance state.
+        //     Moving a whole stack must not zero its fuel (a zero-dur torch
+        //     is silently unburnable and poisons every later save).
+        {
+            // dur-0 front stick is already spent: burnDur pops it and hands
+            // over to a fresh stick (or empties the slot).
+            inv_ = Inventory{};
+            inv_.slots[0] = {ItemType::Torch, 1, 0}; // count 1, burned out
+            inv_.selected = 0;
+            check(burnDur(inv_, 0, lang_, audio_, toast_, toastTimer_),
+                  "zero-dur front stick: slot empties (burn-out)");
+            check(inv_.slots[0].count == 0, "…and the slot is free");
+
+            // Moving a torch stack through invMoveIn keeps its front dur.
+            inv_ = Inventory{};
+            inv_.slots[0] = {ItemType::Torch, 1, 120}; // half-burned torch
+            ItemStack src = inv_.slots[0];
+            inv_.slots[0] = ItemStack{}; // simulate lift onto cursor
+            const bool ok = invMoveIn(inv_, src);
+            check(ok && src.count == 0 && inv_.slots[0].count == 1 &&
+                      inv_.slots[0].durability == 120,
+                  "invMoveIn preserves the front stick's fuel");
+
+            // The worn front gets its own cell; fresh remainder can merge
+            // without refueling it or duplicating the worn durability.
+            inv_ = Inventory{};
+            inv_.slots[0] = {ItemType::Torch, 1, 40};
+            inv_.slots[1] = {ItemType::Torch, 1, TORCH_START_DUR};
+            src = {ItemType::Torch, 2, 80};
+            const bool moved = invMoveIn(inv_, src);
+            check(moved && src.count == 0 && inv_.slots[0].count == 2 &&
+                      inv_.slots[0].durability == 40 &&
+                      inv_.slots[1].durability == TORCH_START_DUR &&
+                      inv_.slots[2].count == 1 &&
+                      inv_.slots[2].durability == 80,
+                  "invMoveIn isolates a worn torch before merging fresh ones");
+
+            Chest chest;
+            chest.slots[0] = {ItemType::Torch, 2, TORCH_START_DUR};
+            src = {ItemType::Torch, 3, 60};
+            const bool chestMoved = chestMoveIn(chest, src);
+            check(chestMoved && src.count == 0 &&
+                      chest.slots[0].count == 4 &&
+                      chest.slots[0].durability == TORCH_START_DUR &&
+                      chest.slots[1].count == 1 &&
+                      chest.slots[1].durability == 60,
+                  "chestMoveIn preserves one worn front and fresh remainder");
+
+            inv_ = Inventory{};
+            inv_.add(ItemType::Torch);
+            const bool pickedWorn = inv_.add(ItemType::Torch, 73);
+            check(pickedWorn && inv_.slots[0].count == 1 &&
+                      inv_.slots[1].count == 1 &&
+                      inv_.slots[1].durability == 73,
+                  "picking up a worn torch keeps its fuel in a separate slot");
+
+            // Merging a partial front onto a fresh stack is refused
+            // (no free refuel): slotClick keeps both stacks intact.
+            inv_ = Inventory{};
+            inv_.slots[0] = {ItemType::Torch, 1, 40};   // partial front
+            inv_.slots[1] = {ItemType::Torch, 1, 240};  // fresh
+            ItemStack held = inv_.slots[0];
+            inv_.slots[0] = ItemStack{};
+            slotClick(inv_.slots[1], held, false); // left-click merge attempt
+            check(held.count == 1 && held.durability == 40 &&
+                      inv_.slots[1].count == 1 && inv_.slots[1].durability == 240,
+                  "slotClick refuses to merge partial front (no free refuel)");
+        }
     }
 
     if (fails == 0)

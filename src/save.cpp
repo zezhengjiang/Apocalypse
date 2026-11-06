@@ -141,7 +141,7 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
     out << "ground " << s.groundItems.size() << '\n';
     for (const GroundItem& g : s.groundItems)
         out << "gitem " << static_cast<int>(g.type) << ' ' << g.x << ' '
-            << g.y << '\n';
+            << g.y << ' ' << g.durability << '\n';
 
     // v10: chests — position plus the items still inside. Written before
     // `enemy` so the reader's order stays a stable prefix: v≤9 files simply
@@ -339,7 +339,6 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         if (idx != i || !inRange(type, 0, maxTypeFor(version)) ||
             !inRange(count, 0, STACK_MAX))
             return false;
-        const ItemDef& d = itemDef(static_cast<ItemType>(type));
         if (!validStack(type, count, dur))
             return false;
         s.inv.slots[i] = {static_cast<ItemType>(type), count, dur};
@@ -375,9 +374,12 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
     s.groundItems.clear();
     s.groundItems.reserve(static_cast<std::size_t>(gCount));
     for (int i = 0; i < gCount; ++i) {
-        int type = 0;
+        int type = 0, dur = 0;
         float x = 0.f, y = 0.f;
-        if (!next() || !parseLine(line, "gitem", type, x, y))
+        if (!next() ||
+            (version >= 14
+                 ? !parseLine(line, "gitem", type, x, y, dur)
+                 : !parseLine(line, "gitem", type, x, y)))
             return false;
         // Same world gate as player/erec: consistent "reject, don't
         // reinterpret" for every coordinate in the file (no int-cast here,
@@ -386,7 +388,18 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         if (!inRange(type, 0, maxTypeFor(version)) || !allFinite(x, y) ||
             !inWorld(x) || !inWorld(y))
             return false;
-        s.groundItems.push_back({static_cast<ItemType>(type), x, y});
+        const ItemDef& d = itemDef(static_cast<ItemType>(type));
+        if (d.durability > 0) {
+            if (version >= 14) {
+                if (!inRange(dur, 1, d.durability))
+                    return false;
+            } else {
+                dur = d.durability;
+            }
+        } else if (dur != 0) {
+            return false;
+        }
+        s.groundItems.push_back({static_cast<ItemType>(type), x, y, dur});
     }
 
     // ── chests (v10+) ───────────────────────────────────────────────────

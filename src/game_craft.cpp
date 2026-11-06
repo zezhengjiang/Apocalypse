@@ -24,6 +24,7 @@ using Sfx = Audio::Sfx; // audio_.play shorthand, same alias as game_ui.cpp
 // single visit — you craft, the list re-filters, you craft again) and only
 // Esc/empty selection ever returns to the field.
 void Game::openCraftModal() {
+    inputLock_ = true; // see Game::handleEvents' double-click guard
     if (uiMode_ != UiModal::None)
         return; // focus trap: one modal at a time
     state_   = GameState::Pause;
@@ -94,9 +95,9 @@ void Game::dropHeld() {
         // one by one so nothing silently disappears.
         for (int i = 0; i < back.count; ++i) {
             groundItems_.push_back({back.type, player_.x,
-                                    player_.y + sprites_.drawHeight() * 0.5f});
-            if (groundItems_.size() > 64)
-                break;
+                                    player_.y + sprites_.drawHeight() * 0.5f,
+                                    i == 0 ? back.durability
+                                           : itemDef(back.type).durability});
         }
         toast_      = lang_ == Lang::ZH ? "已丢在地上" : "Dropped on the floor";
         toastTimer_ = 1.4f;
@@ -189,6 +190,7 @@ void Game::craftSelected(int nth) {
 // F1 or Esc closes back to Game. debugAction NEVER closes (fire repeatedly)
 // and only writes fields the save already carries — no format rides on it.
 void Game::openDebugModal() {
+    inputLock_ = true; // see Game::handleEvents' double-click guard
     if (uiMode_ != UiModal::None)
         return; // focus trap: one modal at a time
     state_    = GameState::Pause;

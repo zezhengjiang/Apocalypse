@@ -182,29 +182,39 @@ const ItemDef& itemDef(ItemType t) {
     return kItemDefs[static_cast<int>(t)];
 }
 
-bool Inventory::add(ItemType t) {
+bool Inventory::add(ItemType t, int durability) {
     const ItemDef& d = itemDef(t);
+    if (durability < 0)
+        durability = d.durability;
+    if (d.durability > 0 &&
+        (durability < 1 || durability > d.durability))
+        return false;
+    if (d.durability == 0)
+        durability = 0;
+
     if (d.category == ItemCategory::Weapon) {
         // Step C: weapons never merge — durability lives on the instance, so
         // a second Bat is a SECOND slot at full durability, never +1 on the
         // first (stack cap for weapons is 1, by construction here).
         for (auto& s : slots)
             if (s.count == 0) {
-                s = {t, 1, d.durability}; // full life on pickup/craft
+                s = {t, 1, durability};
                 return true;
             }
         return false; // no free slot (hotbar full)
     }
     // 1) merge into an existing partial pile of the same type
+    const bool wornLifetimeItem = d.durability > 0 && durability < d.durability;
     for (auto& s : slots)
-        if (s.count > 0 && s.type == t && s.count < STACK_MAX) {
+        if (!wornLifetimeItem && s.count > 0 && s.type == t &&
+            s.count < STACK_MAX) {
             ++s.count;
             return true;
         }
     // 2) otherwise the first empty slot
     for (auto& s : slots)
         if (s.count == 0) {
-            s = {t, 1, d.durability}; // 0 for consumables/materials
+            s = {t, 1, durability};
             return true;
         }
     return false;
@@ -310,14 +320,21 @@ bool craftRecipe(Inventory& inv, const Recipe& r) {
     // ── 1. FIT CHECK BEFORE ANY CONSUMPTION: find where the output lands
     //    (merge into the item's own partial stack if legal, else the first
     //    free slot). No home ⇒ return false with every input intact — a
-    //    full hotbar can never half-craft. The slot found here is recorded
+    //    full inventory can never half-craft. The slot found here is recorded
     //    BEFORE the inputs are eaten: consuming can only EMPTy slots, never
     //    fill one, so `place` stays valid (and no recipe crafts an item it
     //    also consumes — output types are disjoint from inputs in the
-    //    table, so the merge target can't shrink under us). ──
+    //    table, so the merge target can't shrink under us).
+    //
+    //    THE WHOLE BAG IS ONE BOARD (hotbar ++ backpack): canCraftRecipe()
+    //    counts ingredients across all INV_SLOTS, so the consume and fit
+    //    passes MUST use the same set. They used to stop at HOTBAR_SLOTS:
+    //    a recipe whose materials sat in the backpack showed up in the panel,
+    //    then burned the matching hotbar ingredients and returned false with
+    //    nothing produced. One scan scope, no half-craft, no silent loss.
     int place = -1;
     if (mergeable) {
-        for (int i = 0; i < HOTBAR_SLOTS; ++i) {
+        for (int i = 0; i < INV_SLOTS; ++i) {
             const ItemStack& st = inv.slots[i];
             if (st.count > 0 && st.type == r.out && st.count + need <= STACK_MAX) {
                 place = i;
@@ -326,22 +343,23 @@ bool craftRecipe(Inventory& inv, const Recipe& r) {
         }
     }
     if (place < 0) {
-        for (int i = 0; i < HOTBAR_SLOTS; ++i)
+        for (int i = 0; i < INV_SLOTS; ++i)
             if (inv.slots[i].count == 0) {
                 place = i;
                 break;
             }
     }
     if (place < 0)
-        return false; // no home (hotbar full) — inputs untouched
+        return false; // no home (bag full) — inputs untouched
 
     // ── 2. CONSUME. canCraftRecipe already proved sufficiency; the loop
-    //    counts down so two inputs of the SAME type can't double-spend. ──
+    //    counts down so two inputs of the SAME type can't double-spend.
+    //    Same INV_SLOTS scope as the predicate and the fit scan above. ──
     for (const RecipeInput& in : r.in) {
         if (in.count <= 0)
             continue;
         int left = in.count;
-        for (int i = 0; i < HOTBAR_SLOTS && left > 0; ++i) {
+        for (int i = 0; i < INV_SLOTS && left > 0; ++i) {
             ItemStack& st = inv.slots[i];
             if (st.count <= 0 || st.type != in.type)
                 continue;
@@ -801,13 +819,14 @@ bool blockedByWorldEntities(const std::vector<Chest>& chests,
 }
 
 // ── Whole-stack transfers (container screen) ────────────────────────────
-bool invMoveIn(Inventory& inv, ItemStack& src) {
+template <typename Slots>
+bool moveStackIntoSlots(Slots& slots, ItemStack& src) {
     if (src.count <= 0)
         return false;
     const ItemDef& d = itemDef(src.type);
     if (d.category == ItemCategory::Weapon) {
         // One weapon, one cell, durability carried over verbatim.
-        for (ItemStack& st : inv.slots)
+        for (ItemStack& st : slots)
             if (st.count == 0) {
                 st = src;
                 src = ItemStack{};
@@ -815,8 +834,28 @@ bool invMoveIn(Inventory& inv, ItemStack& src) {
             }
         return false;
     }
+
+    // A stack's durability describes only its front item. Preserve a worn
+    // front in its own slot before merging or splitting the fresh remainder.
+    if (d.durability > 0 && src.durability < d.durability) {
+        ItemStack* empty = nullptr;
+        for (ItemStack& st : slots)
+            if (st.count == 0) {
+                empty = &st;
+                break;
+            }
+        if (!empty)
+            return false;
+        *empty = {src.type, 1, src.durability};
+        if (--src.count == 0) {
+            src = ItemStack{};
+            return true;
+        }
+        src.durability = d.durability;
+    }
+
     int left = src.count;
-    for (ItemStack& st : inv.slots) {
+    for (ItemStack& st : slots) {
         if (left <= 0)
             break;
         if (st.count > 0 && st.type == src.type && st.count < STACK_MAX) {
@@ -825,11 +864,11 @@ bool invMoveIn(Inventory& inv, ItemStack& src) {
             left -= room;
         }
     }
-    for (ItemStack& st : inv.slots) {
+    for (ItemStack& st : slots) {
         if (left <= 0)
             break;
         if (st.count == 0) {
-            st = {src.type, std::min(left, STACK_MAX), 0};
+            st = {src.type, std::min(left, STACK_MAX), src.durability};
             left -= st.count;
         }
     }
@@ -840,47 +879,33 @@ bool invMoveIn(Inventory& inv, ItemStack& src) {
     return all;
 }
 
+bool invMoveIn(Inventory& inv, ItemStack& src) {
+    return moveStackIntoSlots(inv.slots, src);
+}
+
 bool chestMoveIn(Chest& chest, ItemStack& src) {
-    if (src.count <= 0)
-        return false;
-    const ItemDef& d = itemDef(src.type);
-    if (d.category == ItemCategory::Weapon) {
-        const int i = chestFreeSlot(chest);
-        if (i < 0)
-            return false;
-        chest.slots[static_cast<std::size_t>(i)] = src;
-        src = ItemStack{};
-        return true;
-    }
-    int left = src.count;
-    for (ItemStack& st : chest.slots) {
-        if (left <= 0)
-            break;
-        if (st.count > 0 && st.type == src.type && st.count < STACK_MAX) {
-            const int room = std::min(left, STACK_MAX - st.count);
-            st.count += room;
-            left -= room;
-        }
-    }
-    for (ItemStack& st : chest.slots) {
-        if (left <= 0)
-            break;
-        if (st.count == 0) {
-            st = {src.type, std::min(left, STACK_MAX), 0};
-            left -= st.count;
-        }
-    }
-    const bool all = (left == 0);
-    src.count = left;
-    if (src.count == 0)
-        src = ItemStack{};
-    return all;
+    return moveStackIntoSlots(chest.slots, src);
 }
 
 // ── Minecraft slot semantics ────────────────────────────────────────────
 void slotClick(ItemStack& slot, ItemStack& held, bool rightButton) {
     const auto isWeapon = [](ItemType t) {
         return itemDef(t).category == ItemCategory::Weapon;
+    };
+    // A lifetime item's `durability` is its FRONT stick's remaining fuel; all
+    // other sticks in the stack are fresh. Two rules keep that model exact:
+    //   • moving the front OUT of a stack (right-take-half / place-one) makes
+    //     the next stick the front, so the old stack's front is FULL again;
+    //   • only a FULL front may be merged INTO another stack. Merging a
+    //     partially burned front would promote it to "fresh" in the result
+    //     (the model cannot represent two fronts), i.e. conjure fuel. Such a
+    //     merge is refused instead; the stack can still be placed whole in an
+    //     empty cell, swapped, or burned down.
+    const auto lifetimeMax = [](ItemType t) {
+        return itemDef(t).durability;
+    };
+    const auto frontFull = [&](ItemType t, int dur) {
+        return lifetimeMax(t) <= 0 || dur >= lifetimeMax(t);
     };
     const bool slotFull = slot.count > 0;
     const bool heldEmpty = held.count == 0;
@@ -893,22 +918,32 @@ void slotClick(ItemStack& slot, ItemStack& held, bool rightButton) {
             const int take = isWeapon(slot.type) ? 1 : (slot.count + 1) / 2;
             held = {slot.type, take, slot.durability};
             slot.count -= take;
-            if (slot.count == 0)
+            if (slot.count == 0) {
                 slot = ItemStack{};
+            } else if (lifetimeMax(slot.type) > 0) {
+                // The front stick left with `held`; the next stick is fresh.
+                slot.durability = lifetimeMax(slot.type);
+            }
             return;
         }
         // Placing ONE.
         if (!slotFull) {
             slot = {held.type, 1, held.durability};
-            if (--held.count == 0)
+            if (--held.count == 0) {
                 held = ItemStack{};
+            } else if (lifetimeMax(held.type) > 0) {
+                // The front stick was placed; the remainder's front is fresh.
+                held.durability = lifetimeMax(held.type);
+            }
             return;
         }
         if (slot.type == held.type && !isWeapon(slot.type) &&
-            slot.count < STACK_MAX) {
+            slot.count < STACK_MAX &&
+            frontFull(held.type, held.durability)) {
             ++slot.count;
             if (--held.count == 0)
                 held = ItemStack{};
+            return;
         }
         return;
     }
@@ -927,6 +962,8 @@ void slotClick(ItemStack& slot, ItemStack& held, bool rightButton) {
         return;
     }
     if (slot.type == held.type && !isWeapon(slot.type)) {
+        if (!frontFull(held.type, held.durability))
+            return; // would conjure fuel — see the header rule
         const int room = STACK_MAX - slot.count;
         const int move = std::min(room, held.count);
         slot.count += move;
