@@ -31,12 +31,21 @@ using Sfx = Audio::Sfx;
 
 
 void Game::handleEvents() {
+    // Eat at most one mouse click: it belongs to the activation that just
+    // opened a modal (a double-click's second press at the same screen spot),
+    // and must not act on the surface that just opened.
+    inputLock_ = false;
     while (const auto event = window_.pollEvent()) {
         if (event->is<sf::Event::Closed>()) {
             // SFML has no separate CloseRequested event: Closed IS the close
             // request (the window stays open until close() runs below).
             // Checkpoint a live run first so quitting mid-game loses nothing;
             // Menu/Dead frames are skipped by autoSaveIfInRun().
+            //
+            // A stack on the cursor (held_) is NOT in any slot yet, so drop it
+            // back into the bag / container / floor BEFORE the close checkpoint
+            // writes the slot — otherwise it vanishes from the save.
+            dropHeld();
             autoSaveIfInRun();
             window_.close();
         }
@@ -53,13 +62,20 @@ void Game::handleEvents() {
             if (!inputMuted_)
                 onKeyPressed(kp->code);
 
-        // Mouse: wired ONLY for the save-system modals — there were no
-        // clickable surfaces anywhere before this batch, and onModalClick()
-        // is a no-op whenever uiMode_ is None, so gameplay and the existing
-        // menus keep behaving exactly as before.
+        // Mouse: the pointer is the only selection everywhere it matters —
+        // main/pause menus, the container and bag screens, the browser and the
+        // confirm box. onModalClick() ignores clicks while no modal is up.
+
+        // Eating the activation click: a menu row opens a modal on the PRESS
+        // itself, so the second press of a double-click would land on the new
+        // surface at the same spot/flip something in it. The first mouse press
+        // after an opener runs is therefore swallowed (one press per queue,
+        // reset each call above).
         if (const auto* mb = event->getIf<sf::Event::MouseButtonPressed>())
-            if (!inputMuted_)
+            if (!inputMuted_ && !inputLock_) {
+                inputLock_ = true; // this click is consumed by the opener
                 onModalClick(mb->button, mb->position);
+            }
     }
 }
 

@@ -117,7 +117,12 @@ bool Game::captureSlotShot(const std::filesystem::path& png) {
         tmp.setView(sceneView_); // logical 800×800 — same view as the RT path
         tmp.clear(sf::Color(20, 20, 30));
         drawWorld(tmp);
-        drawGroundItems(tmp);
+        if (inBuilding_ < 0) {
+            drawBuildings(tmp);   // structures stand on the ground
+            drawGroundItems(tmp); // world loot under the player sprite
+            drawNPCs(tmp);        // survivors stand on the ground like loot
+        }
+        drawChests(tmp);          // containers hold the world loot (active list)
         const float psx = (player_.x - camera_.cx) + WIN_W * 0.5f;
         const float psy = (player_.y - camera_.cy) + WIN_H * 0.5f;
         drawEntities(tmp, psx, psy);
@@ -214,16 +219,36 @@ void Game::applySaveState(SaveState&& s) {
     // v10 carries chests; a v≤9 file predates them, so regenerate the
     // deterministic container layout instead of leaving the world empty of
     // loot (the same generator startRun uses, so the map matches).
-    if (s.version >= 10)
+    //
+    // CRITICAL: a v≤9 save carried its loot on the FLOOR (groundItems_,
+    // just restored above). The v10+ convention moved all room loot into
+    // CHESTS, so if we keep those floor items AND regenerate a full chest
+    // set, the upgraded world has ~double loot and the floor clutter the
+    // change was meant to remove. Drop the old floor items — they are the
+    // very loot the chests now hold — before regenerating containers.
+    if (s.version >= 10) {
         chests_ = std::move(s.chests);
-    else
+    } else {
+        groundItems_.clear();
         generateChests(chests_); // v≤9 predates containers: rebuild the map
+    }
     // Buildings: regenerate deterministically (same world), then restore the
     // looted flags. We always come back OUTSIDE — a saved interior position has
     // no meaning in the world map (see saveRun's note).
+    //
+    // NPCs MUST be regenerated BEFORE the buildings: Continue from the MAIN
+    // MENU runs in a process whose npcs_ is still empty (only startRun ever
+    // filled it), so a load made every survivor disappear for the rest of the
+    // session — and generateBuildings() was then fed an empty NPC list, which
+    // is the wrong collision input for the deterministic layout. The vector is
+    // not serialized (positions are deterministic); rebuilding it restores the
+    // same world startRun would have made.
+    generateNPCs(npcs_);
     generateBuildings(buildings_, chests_, npcs_);
     inBuilding_  = -1;
     buildingIdx_ = -1;
+    talkNpcIdx_  = -1; // recomputed on the first Game frame at the new position
+    chestIdx_    = -1; // …ditto; a stale index could name a different container
     interiorWalls_.clear();
     for (int id : s.clearedBuildings) {
         if (id < 0 || id >= static_cast<int>(buildings_.size()))
@@ -235,7 +260,17 @@ void Game::applySaveState(SaveState&& s) {
     lang_ = s.lang;
     days_ = s.days;           // v1 saves keep SaveState's defaults (1 / 0 /
     timeOfDay_ = s.timeOfDay; // — see the version branch in saveRead
-    nightWarned_ = s.nightWarned; // v3 latch; v1/v2 keep false = "never warned"
+    nightWarned_ = s.nightWarned; // v3 latch, restored as written — see below
+    // WHY THE LATCH IS RESTORED VERBATIM, not re-derived from the clock:
+    // it answers "has THIS night already been hinted?", and the clock always
+    // travels with it, so a load lands on the very same night the save did
+    // (minutes apart at most). Re-deriving from the clock would break that on
+    // the 21:00..24:00 stretch of a night whose hint fired early: latch=false
+    // plus a clock past MC_DUSK_WARN_END_T would read as "hint still owed" and
+    // re-pop the toast for a night the player already saw. The window bound in
+    // updateClock already keeps a load outside 20:30..21:00 quiet, which is
+    // the only case a restored latch could otherwise have lied about.
+    // (APOC_SAVE_TEST pins the round trip: tod 0.723, latch true.)
 
     // Not saved → back to their startup values:
     pickupIdx_ = -1;      // SEED only — recomputed below at the RESTORED
@@ -244,7 +279,10 @@ void Game::applySaveState(SaveState&& s) {
                           // a frame-0 E press BOTH burn an item (pickupIdx_
                           // fresh) and eat from the ground pile (updatePickup
                           // recomputing under the cursor) in one press.
-    attackNow_ = false;   // no phantom swing on resume
+    attackNow_ = false;   // no phantom swing on resume: Space is a single-press
+                          // flag, never serialized (save.hpp's omission list),
+                          // so a load can't restore a half-queued swing. This
+                          // line is the loader's contract, not a repair.
     // Room-entry alert: no phantom alert on Continue — seed the mirror at
     // the RESTORED position (updateGame would otherwise see -1 ≠ current
     // room and fire on the first frame), and drop stale alert flags (the

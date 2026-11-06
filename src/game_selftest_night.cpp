@@ -288,6 +288,30 @@ int Game::nightSelfTest() {
                   MOVE_SPEED * MC_SPRINT_FACTOR,
               "even at the cap a sprint out-runs the chase (escapable by design)");
 
+          // Final-night transition: the clock is the single writer of `days_`,
+          // so crossing midnight on the goal day must enter Won on that frame.
+          // The paused case pins the state guard without invoking startRun(),
+          // which would clear the user's save slots from inside a test.
+          const float edge = 1.f - 0.25f * kDt / MC_DAY_CYCLE_SEC;
+          state_ = GameState::Pause;
+          days_ = WIN_DAYS - 1;
+          timeOfDay_ = edge;
+          updateClock(kDt);
+          check(days_ == WIN_DAYS && state_ == GameState::Pause,
+              "crossing the goal day while paused does not trigger victory");
+
+          state_ = GameState::Game;
+          days_ = WIN_DAYS - 1;
+          timeOfDay_ = edge;
+          toastTimer_ = 1.f;
+          updateClock(kDt);
+          check(days_ == WIN_DAYS && state_ == GameState::Won &&
+                toastTimer_ == 0.f,
+              "surviving the final midnight enters Won and clears the toast");
+          onKeyPressed(sf::Keyboard::Key::Escape);
+          check(state_ == GameState::Menu && state_ != GameState::Won,
+              "Escape from victory returns to the title menu");
+
         // The WIRING (that Game::updateGame passes darkness() rather than
         // dropping the argument) is intentionally NOT asserted here: a unit
         // test driving updateEnemies directly cannot see what the call site

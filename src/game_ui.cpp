@@ -117,6 +117,10 @@ static sf::Image boxDownscale(const sf::Image& src, unsigned maxEdge) {
 }
 
 void Game::openBrowser() {
+    // Eat the activation click's twin: a double-click's second press arrives
+    // in this same event queue and must not land on the browser that just
+    // opened (see Game::handleEvents' inputLock_).
+    inputLock_ = true;
     uiFromPause_ = (state_ != GameState::Menu);
     uiMode_      = UiModal::Browser;
     browser_.clear();
@@ -289,6 +293,7 @@ void Game::activateMainMenuEntry(int id) {
     } else if (id == MENU_NEW_RUN) {
         // The story is the DOOR to a new run, not a cutscene bolted on: the
         // run starts when the last page is dismissed (or when Esc skips).
+        inputLock_ = true; // see Game::handleEvents' double-click guard
         storyPage_ = 0;
         uiMode_    = UiModal::Story;
     } else if (id == MENU_LANGUAGE) {
@@ -320,6 +325,7 @@ void Game::activatePauseEntry(int id) {
         if (anySaves())
             openBrowser();
     } else { // Main Menu → return-to-title confirm (no save here)
+        inputLock_ = true; // see Game::handleEvents' double-click guard
         uiMode_      = UiModal::Confirm;
         uiFromPause_ = true;
     }

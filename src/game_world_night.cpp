@@ -442,8 +442,15 @@ void Game::renderGameAndPause(float dt) {
                                logicalMouse(), itemTex_, itemTexOk_);
         }
     } else if (uiMode_ == UiModal::Chest) {
-        if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(chests_.size()))
-            drawChestPanel(window_, uiFont_, uiFontOk_, lang_, chests_[chestIdx_],
+        // The ACTIVE container list, not the world one: indoors the chest
+        // target and every click/move go through activeChests() (the
+        // building's interior), so drawing chests_[chestIdx_] showed a
+        // DIFFERENT container's contents than the one being edited — or
+        // nothing at all when the world list was shorter.
+        const std::vector<Chest>& list = activeChests();
+        if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(list.size()))
+            drawChestPanel(window_, uiFont_, uiFontOk_, lang_,
+                           list[static_cast<std::size_t>(chestIdx_)],
                            inv_, modalHover(), held_, logicalMouse(),
                            itemTex_, itemTexOk_);
         if (toastTimer_ > 0.f)
@@ -478,7 +485,11 @@ void Game::renderGameAndPause(float dt) {
             ui_draw::textMid(window_, uiFont_, line, 16,
                              sf::Color(186, 174, 158), WIN_W * 0.5f, 344.f);
         }
+    }
+    // Won is Dead's mirror and must stay a SIBLING of it, never nested inside
+    // it: the original nesting made this condition unreachable (state_ cannot
+    // be both), so surviving day 50 froze the world on a plain game frame
+    // with no victory card at all.
     if (state_ == GameState::Won)
         drawWinOverlay(window_, uiFont_, uiFontOk_, lang_);
-    }
 }
