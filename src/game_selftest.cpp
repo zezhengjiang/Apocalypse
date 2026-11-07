@@ -357,7 +357,8 @@ int Game::collisionSelfTest() {
     foes[0].y = kPY;
     foes[0].hp = ENEMY_HP;
     foes[0].alive = true;
-    int hits = playerAttack(foes, drops, kPX, kPY, Dir::Up, drawH);
+    int hits = playerAttack(foes, drops, kPX, kPY, Dir::Up, drawH, 0.f,
+                             PLAYER_ATTACK_DMG, ATTACK_RANGE);
     std::printf("[collision] part2: hits=%d (centred zombie, facing away)\n", hits);
     check(hits >= 1, "point-blank: centred zombie is hittable facing away");
 
@@ -365,13 +366,15 @@ int Game::collisionSelfTest() {
     //     zombie 100 px below (in ATTACK_RANGE=110, out of 28), dot < 0.
     foes[0].y = kPY + 100.f;
     foes[0].hp = ENEMY_HP;
-    hits = playerAttack(foes, drops, kPX, kPY, Dir::Up, drawH);
+    hits = playerAttack(foes, drops, kPX, kPY, Dir::Up, drawH, 0.f,
+                              PLAYER_ATTACK_DMG, ATTACK_RANGE);
     check(hits == 0, "facing gate intact outside point-blank radius");
 
     // 4b. Range gate: facing toward it, but centre distance 150 > 110.
     foes[0].y = kPY + 150.f;
     foes[0].hp = ENEMY_HP;
-    hits = playerAttack(foes, drops, kPX, kPY, Dir::Down, drawH);
+    hits = playerAttack(foes, drops, kPX, kPY, Dir::Down, drawH, 0.f,
+                              PLAYER_ATTACK_DMG, ATTACK_RANGE);
     check(hits == 0, "range gate intact");
 
     // 4c. Wall gate: room (0,0)/(0,1) wall band is x ∈ [784, 800). A player
@@ -382,7 +385,8 @@ int Game::collisionSelfTest() {
     foes[0].x = 810.f;
     foes[0].y = 150.f;
     foes[0].hp = ENEMY_HP;
-    hits = playerAttack(foes, drops, 760.f, 150.f, Dir::Right, drawH);
+    hits = playerAttack(foes, drops, 760.f, 150.f, Dir::Right, drawH, 0.f,
+                              PLAYER_ATTACK_DMG, ATTACK_RANGE);
     check(hits == 0, "wall gate intact");
 
     if (fails == 0)

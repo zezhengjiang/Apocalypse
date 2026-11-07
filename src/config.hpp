@@ -218,6 +218,17 @@ constexpr float LIGHT_R_SMOOTH_STEP = 0.012f; // view-frac per 1/60 s frame
 constexpr float TORCH_BURN_TICK_SEC = 0.5f; // one dur point per half-second
 constexpr float TORCH_BURN_DARK_MIN = 0.05f; // darkness() above this = night
                                              // (0 exactly between 06:00–20:30)
+                                             // THE "is it night yet" line, and
+                                             // it has two readers: the torch
+                                             // burn gate (whose block this is
+                                             // named for) and the corpse table,
+                                             // which switches to the always-drop
+                                             // material column past it. Both
+                                             // want "past dusk's floor", so
+                                             // both read ONE threshold — two
+                                             // copies would drift and the two
+                                             // night features would disagree
+                                             // about when night starts.
 constexpr int   TORCH_START_DUR     = 240;   // = 120 s of fuel per fresh torch
 constexpr float TORCH_BURN_TOAST_SEC = 2.0f; // 火把烧尽了 / The torch burned out
 // Task 5: one "get to the next craft" ping per stick when fuel crosses this

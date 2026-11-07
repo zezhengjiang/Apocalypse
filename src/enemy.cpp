@@ -289,7 +289,7 @@ float updateEnemies(std::vector<Enemy>& enemies,
 
 int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
                  float playerX, float playerY, Dir facing,
-                 float drawH,
+                 float drawH, float night,
                  float dmg, float range) {
     const float pcx = playerX;
     const float pcy = playerY + drawH * 0.5f;
@@ -323,15 +323,40 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
         ++hits;
         if (e.hp <= 0.f) {
             e.alive = false;
-            // Deterministic corpse loot: 3 in 4 drops (bread/water/can).
+            // ── Corpse loot ──
+            // Day keeps the original table byte-for-byte: 3 in 4 drop, from
+            // bread/water/can only — run this at night=0 and the roll and the
+            // three types are the ones this function always had.
+            //
+            // Night pays for the risk: it ALWAYS drops (no bare corpse — the
+            // empty roll is exactly what makes night combat a bad trade) and
+            // it drops a CRAFTING material from the five the recipes actually
+            // consume, so the loop closes: loot by day to eat, fight by night
+            // to stock Bandage/Torch/Rope/Spear/Antiseptic.
+            //
+            // The clock picks WHICH column, and inside a column the item is
+            // still a pure function of the enemy id — so a given corpse dies
+            // the same way twice and every run sees the same corpse loot.
+            // Determinism rule 1 (world GENERATION never reads the clock: a
+            // map is the same map at any hour) is untouched: this is the
+            // swing, not the placement, and a swing that happened at night
+            // already paid for the hour in blood.
             const std::uint32_t roll = hash32(e.id ^ 0xD3A7u) % 4u;
-            if (roll != 0) {
-                const ItemType t = roll == 1 ? ItemType::Bread
-                                 : roll == 2 ? ItemType::Water
-                                             : ItemType::CannedFood;
-                drops.push_back({t, e.x - ITEM_BOX * 0.5f,
-                                 e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+            ItemType t;
+            if (night > TORCH_BURN_DARK_MIN) { // past dusk's floor: night
+                static const ItemType kNightMat[] = {
+                    ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
+                    ItemType::Alcohol, ItemType::Herb};
+                t = kNightMat[hash32(e.id ^ 0x41C7u) % 5u];
+            } else if (roll != 0) {
+                t = roll == 1 ? ItemType::Bread
+                             : roll == 2 ? ItemType::Water
+                                         : ItemType::CannedFood;
+            } else {
+                continue; // day roll came up empty — bare corpse, as always
             }
+            drops.push_back({t, e.x - ITEM_BOX * 0.5f,
+                             e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
         }
     }
     return hits;

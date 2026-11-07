@@ -264,7 +264,7 @@ void Game::updateCombat(float dt) {
             spawnSlash(); // the arc belongs to the swing, hit or miss
             const int hits =
                 playerAttack(enemies_, groundItems_, player_.x, player_.y,
-                             player_.dir, sprites_.drawHeight(),
+                             player_.dir, sprites_.drawHeight(), darkness(),
                              armed ? wd.damage : PLAYER_ATTACK_DMG,
                              armed ? wd.range   : ATTACK_RANGE);
             if (hits > 0) {

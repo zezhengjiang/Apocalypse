@@ -143,11 +143,19 @@ inline float nightDangerMul(int days) {
 // Kills (hp ≤ 0) become corpses and may drop loot at their position
 // (deterministic per enemy id). Returns the number of enemies hit this swing.
 // Step C: `dmg`/`range` are the EQUIPPED weapon's stats (the hotbar slot the
-// cursor is on when it holds a Weapon) — they default to the empty-hand
-// PLAYER_ATTACK_DMG / ATTACK_RANGE, so every pre-weapon call site (the
-// collision harness above all) keeps the exact old behaviour without edits.
+// cursor is on when it holds a Weapon) — pass PLAYER_ATTACK_DMG /
+// ATTACK_RANGE for the empty hand.
+//
+// `night` = Game::darkness() ∈ [0,1]: the corpse table is the ONE thing in
+// this game that pays differently after dark. By day a corpse drops food 3
+// times in 4; at night it ALWAYS drops, and what it drops is a CRAFTING
+// material (the five that feed every recipe), so "fight at night" is the way
+// to stock the bandage/torch/spear lines and "loot by day" stays the way to
+// eat. **NO DEFAULT ON PURPOSE** — a defaulted night hid behind the same
+// exact defect as updateEnemies'(now deleted) default: the product call site
+// omitted it, every harness passed it explicitly, eleven gates stayed green,
+// and the shipped game never saw it. Here omission fails to compile.
 int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
                  float playerX, float playerY, Dir facing,
-                 float drawH,
-                 float dmg = PLAYER_ATTACK_DMG,
-                 float range = ATTACK_RANGE);
+                 float drawH, float night,
+                 float dmg, float range);

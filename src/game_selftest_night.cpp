@@ -53,6 +53,8 @@ int Game::nightSelfTest() {
     constexpr float kDt = 1.f / 60.f;
     constexpr int   kSteps = 45; // 0.75 s — no contact reached from y=100
 
+
+
     // ── 1. Chase speed over a clean lane (pure displacement) ──
     const auto stepFor = [&](float night) {
         std::vector<Enemy> foes(1);
@@ -322,10 +324,102 @@ int Game::nightSelfTest() {
         // asserted here.
     }
 
+    // A kill's corpse: swing a 1-hp zombie standing in front of the player
+    // (point-blank, same room, the wall-free x=400 lane) and report what the
+    // drop list is. It records a miss instead of printing inside the loop, so
+    // a sweep that kills 256 corpses still says ONE thing about the swing.
+    bool whiffed = false;
+    const auto killDrop = [&](float night, unsigned id) {
+        std::vector<Enemy> foes(1);
+        foes[0].id = id;
+        foes[0].x = kPX;
+        foes[0].y = kPY - 10.f; // 10 px above -> in range, in front (Up)
+        foes[0].hp = 1.f;       // dies on this swing
+        foes[0].alive = true;
+        std::vector<GroundItem> drops;
+        const int hits = playerAttack(foes, drops, kPX, kPY, Dir::Up, drawH,
+                                      night, PLAYER_ATTACK_DMG, ATTACK_RANGE);
+        if (hits != 1 || foes[0].alive)
+            whiffed = true;
+        return drops;
+    };
+    const auto isMaterial = [](ItemType t) {
+        return t == ItemType::Cloth || t == ItemType::Plank ||
+               t == ItemType::MetalParts || t == ItemType::Alcohol ||
+               t == ItemType::Herb;
+    };
+    const auto isFood = [](ItemType t) {
+        return t == ItemType::Bread || t == ItemType::Water ||
+               t == ItemType::CannedFood;
+    };
+
+    // ── 6. Night drops: the corpse pays for the risk ──
+    // By day the table is untouched: 3-in-4 drops, and only bread / water /
+    // canned food (the three this function has always picked). By night EVERY
+    // corpse drops, and what it drops is a CRAFTING material — Cloth, Plank,
+    // MetalParts, Alcohol, Herb — exactly the inputs the recipes consume
+    // (Bandage = Cloth+Alcohol or Herb+Cloth, Torch = Plank+Cloth,
+    // IronPipe = Plank+MetalParts, Knife = MetalParts+Cloth, Rope = Cloth,
+    // Spear = Rope+Plank, Antiseptic = Alcohol+Herb). A night column of food
+    // would feed nobody: the chests hand food out already, so "loot by day,
+    // fight by night" has to pay in the OTHER currency or it pays nothing.
+    {
+        unsigned bareDay = 0;
+        bool    foundBare = false;
+        int     dayNonFood = 0, dayItems = 0;
+        int     nightBare = 0, nightNonMaterial = 0, nightItems = 0;
+        // 256 ids off one prefix: the 3-in-4 roll lands on 0 about 64 times,
+        // so the bare half of the DAY table is certain to appear — a sweep
+        // over fixed ids, not a bet on a probability.
+        for (unsigned i = 0; i < 256u; ++i) {
+            const unsigned id = 0xC0DE00u + i;
+
+            const std::vector<GroundItem> byDay = killDrop(0.f, id);
+            if (byDay.empty() && !foundBare) {
+                bareDay = id; // remember ONE bare corpse for the pair below
+                foundBare = true;
+            }
+            dayItems += static_cast<int>(byDay.size());
+            for (const GroundItem& g : byDay)
+                if (!isFood(g.type))
+                    ++dayNonFood;
+
+            const std::vector<GroundItem> byNight = killDrop(1.f, id);
+            if (byNight.empty())
+                ++nightBare;
+            nightItems += static_cast<int>(byNight.size());
+            for (const GroundItem& g : byNight)
+                if (!isMaterial(g.type))
+                    ++nightNonMaterial;
+        }
+
+        check(!whiffed, "every test swing connects (each 1-hp corpse dies)");
+        check(foundBare, "day: the 3-in-4 roll still leaves corpses bare");
+        check(dayItems > 0 && dayNonFood == 0,
+              "day: corpses drop the original food table only");
+        check(nightBare == 0 && nightItems > 0,
+              "night: every corpse drops (no bare roll after dark)");
+        check(nightNonMaterial == 0,
+              "night: what drops is a craft material, never food");
+
+        // THE PAIR — one corpse, both columns. The sweep picks an id the day
+        // table skips ON PURPOSE (rather than hoping a sample lands on one),
+        // then re-kills it at midnight: it must not skip there, and what it
+        // leaves must feed a recipe. That is the whole rule stated as a
+        // contrast, instead of as two unrelated odds that happen to agree.
+        const std::vector<GroundItem> pairedDay = killDrop(0.f, bareDay);
+        const std::vector<GroundItem> pairedNight = killDrop(1.f, bareDay);
+        check(foundBare && pairedDay.empty(),
+              "control: that corpse really is bare at noon");
+        check(pairedNight.size() == 1 && isMaterial(pairedNight[0].type),
+              "the same corpse at night pays a craft material");
+    }
+
+
     if (fails == 0)
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
-                    "safe-heal/dusk-hint-window asserted at noon, dusk and "
-                    "midnight)\n");
+                    "safe-heal/dusk-hint-window/night-drops asserted at noon, "
+                    "dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);
     window_.close();
