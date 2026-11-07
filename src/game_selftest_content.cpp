@@ -304,6 +304,44 @@ int Game::contentSelfTest() {
         check(craftRowStats(true, itemDef(ItemType::Torch)).find("120") !=
                   std::string::npos,
               "torch chip shows fuel in SECONDS (dur 240 x 0.5 s)");
+
+        // ── The panel FOOTERS promise keys, so they are pinned like any
+        //    other contract. Both used to advertise Up/Down + Enter while
+        //    handleModalKey had no branch for them (the item self-test
+        //    asserts by name that Enter no longer crafts), and the empty
+        //    craft state pointed a normal player at F1 — which only opens
+        //    the debug panel in a debug session. A hint that names a key
+        //    with no handler is worse than no hint. ──
+        // Literals, not escapes: the font gate scans SOURCE text for glyphs,
+        // so a \uXXXX here would hide the very characters it must cover.
+        // `zh` first: true = Chinese strings, false = English (not "isEn").
+        const std::string zhHint = craftHintText(true, false, false);
+        const std::string enHint = craftHintText(false, false, false);
+        check(zhHint.find("点击") != std::string::npos &&
+                  enHint.find("Click") != std::string::npos,
+              "craft hint says CLICK (the pointer is the only selection)");
+        check(zhHint.find("↑↓") == std::string::npos &&
+                  zhHint.find("回车") == std::string::npos &&
+                  enHint.find("Up/Down") == std::string::npos &&
+                  enHint.find("Enter") == std::string::npos,
+              "craft hint never promises Up/Down or Enter (no such handler)");
+
+        const std::string zhEmptyDbg = craftHintText(true, true, true);
+        const std::string zhEmptyPlain = craftHintText(false, true, false);
+        check(zhEmptyDbg.find("F1") != std::string::npos,
+              "empty state + debug session MAY point at F1 (it works there)");
+        check(zhEmptyPlain.find("F1") == std::string::npos,
+              "empty state WITHOUT debug must not send a player to a dead F1");
+
+        const std::string zhDbg = debugHintText(true);
+        const std::string enDbg = debugHintText(false);
+        check(zhDbg.find("↑↓") == std::string::npos &&
+                  enDbg.find("Up/Down") == std::string::npos &&
+                  enDbg.find("Enter") == std::string::npos,
+              "debug hint never promises Up/Down or Enter");
+        check(zhDbg.find("F1") != std::string::npos &&
+                  enDbg.find("F1") != std::string::npos,
+              "debug hint keeps F1/Esc (the only keys that panel has)");
     }
 
     // ── 3. Story layer: the narration and the epilogue are DATA ────────

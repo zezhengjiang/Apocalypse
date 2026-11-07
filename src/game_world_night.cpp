@@ -429,7 +429,7 @@ void Game::renderGameAndPause(float dt) {
             craftSel_ = h; // the scroll window follows the pointer
         drawCraftPanel(window_, uiFont_, uiFontOk_, lang_, inv_, craftSel_,
                        modalHover(),
-                       recipeVisibleCount(inv_));
+                       recipeVisibleCount(inv_), debugMode_);
         if (toastTimer_ > 0.f) // crafted / full / missing says so ON the panel
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Inventory) {

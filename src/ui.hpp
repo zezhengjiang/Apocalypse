@@ -363,6 +363,37 @@ inline std::string craftOverflowText(bool zh, const CraftOverflow& o) {
 }
 
 
+// ── Panel footers: the key hints, as PURE functions ────────────────────────
+// These exist because a hint is a PROMISE. Both footers used to print
+// `↑↓ 选择 / Up-Down: select · Enter: craft/run` while handleModalKey had no
+// branch for Up, Down or Enter in these modals, and the item self-test asserts
+// by name that Enter no longer crafts — the panels were advertising three
+// keys that did nothing. There is no keyboard cursor in this game (README:
+// "没有键盘光标", and commit 9975a80 deleted the default highlight on purpose),
+// so the pointer is the only selection and the hint says CLICK.
+//
+// `debugSession` gates the F1 clause: F1 only opens the debug panel when
+// debugMode_ is set (the menu row that arms it), so in a NORMAL run the empty
+// craft state must not point at a key that cannot stock the bag — and the empty
+// state is exactly when a player goes looking for help.
+inline std::string craftHintText(bool zh, bool empty, bool debugSession) {
+    if (empty) {
+        std::string s = zh ? "没有可制作的配方（材料不足）"
+                           : "No recipe is craftable (need more materials)";
+        if (debugSession)
+            s += zh ? " — 或先用 F1 调试补给"
+                    : " - or stock via F1";
+        return s;
+    }
+    return zh ? "点击制作   Esc 关闭" : "Click: craft   Esc: close";
+}
+
+// The debug panel is only reachable in a debug session (F1 is armed by the
+// menu row), so its F1 clause is unconditionally TRUE — no gate needed.
+inline std::string debugHintText(bool zh) {
+    return zh ? "点击执行   F1/Esc 关闭" : "Click to run   F1/Esc close";
+}
+
 inline int craftRowAt(float y) {
     if (y < CL_ROW_Y0 || y >= CL_ROW_Y0 + CL_ROWS * CL_ROW_H)
         return -1;
@@ -385,12 +416,12 @@ void drawStoryPage(sf::RenderWindow& window, const sf::Font& font,
 // ── Craft panel (step D; modal over the frozen run) ──────────────────
 // Only recipes with ENOUGH materials are listed (`avail` =
 // recipeVisibleCount(inv) — the strict, advertised rule; the empty state's
-// footer points at F1's stock action, which is the real unblock, rather
-// than diluting rows with un-affordable greys).
+// footer offers F1's stock action, but ONLY when `debugSession` says F1 is
+// actually armed — see craftHintText, which owns that promise).
 // `sel`/`hover` are VISIBLE-row indices, same contract as the browser.
 void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
                     bool fontOk, Lang lang, const Inventory& inv,
-                    int sel, int hover, int avail);
+                    int sel, int hover, int avail, bool debugSession);
 
 // ── Debug panel (task 6; modal over the frozen run, F1/Esc to leave) ──
 // The rows debugAction() executes (same order, one source): time ±1 h /

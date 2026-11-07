@@ -28,7 +28,7 @@ using ui_draw::modalDim;
 // CL_* geometry the hit-test in ui.hpp shares, so pixels and mouse agree.
 void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
                     bool fontOk, Lang lang, const Inventory& inv,
-                    int sel, int hover, int avail) {
+                    int sel, int hover, int avail, bool debugSession) {
     modalDim(window, 195); // darker than a pause dim — nothing behind matters
     if (!fontOk)
         return;
@@ -113,11 +113,10 @@ void drawCraftPanel(sf::RenderWindow& window, const sf::Font& font,
     // + stock combo can finally trigger) and the overflow marker for rows
     // past the CURRENT window (the old condition compared avail only, so a
     // bottom-anchored window would have claimed nothing remained).
-    std::string foot = emptyMsg
-        ? (zh ? "没有可制作的配方（材料不足）— 或先用 F1 调试补给"
-              : "No recipe is craftable (need more materials) - or stock via F1")
-        : (zh ? "↑↓ 选择   回车制作   Esc 关闭"
-              : "Up/Down: select   Enter: craft   Esc: close");
+    // THE hint, from the pure function — see craftHintText's contract: this
+    // line promises keys, so it must never promise ones the handler lacks,
+    // and the F1 escape hatch may only appear when debugMode_ armed it.
+    std::string foot = craftHintText(zh, emptyMsg, debugSession);
     // Overflow marker: COUNT the rows the window is hiding. A bare "……" (the
     // previous marker) told the player "something" without saying how much or
     // which way, and the honest reading of six rows with 10 craftable was
@@ -195,8 +194,7 @@ void drawDebugPanel(sf::RenderWindow& window, const sf::Font& font,
                  CL_ROW_X + 12.f, y + 12.f);
     }
 
-    std::string foot = zh ? "↑↓ 选择   回车执行   F1/Esc 关闭"
-                          : "Up/Down select   Enter run   F1/Esc close";
+    std::string foot = debugHintText(zh);
     if (DEBUG_UI_COUNT > first + CL_ROWS)
         foot += zh ? "   ……" : " ...";
     textMid(window, font, foot, 14, sf::Color(150, 150, 150),
