@@ -116,9 +116,13 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
     }
 
     // Capture the state ONCE and route to exactly one handler (else-if).
-    // A Pause→Menu transition on this event must not also be handled as a
-    // main-menu key press — it would instantly re-enter the game via
-    // menuSel_==MENU_LOAD (the browser) or MENU_NEW_RUN (startRun).
+    // A Pause->Menu transition on this event must not also be handled as a
+    // main-menu key press — the only state CHANGING keys reach here are the
+    // any-key ones (Won starts a run, Dead respawns, Esc walks back), and a
+    // Menu branch that also ran would re-enter via openBrowser()/startRun()
+    // on the same event. Menus themselves are pointer-only: no key activates
+    // a row any more, so there is no menuSel_ to double-fire (it went with
+    // the keyboard cursor in 9975a80).
     const GameState s = state_;
 
     if (s == GameState::Dead) {

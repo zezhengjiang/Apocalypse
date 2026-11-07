@@ -76,7 +76,10 @@ Game::Game(const char* argv0)
     window_.setFramerateLimit(60);
     // FIX: SFML 3's KeyPressed event has no `repeat` flag, so auto-repeat can
     // only be suppressed here. Without it, holding Esc toggles pause every
-    // repeat tick (flicker) and holding Up/Down sprints through menu items.
+    // repeat tick (flicker) and holding a key walks the "press any key"
+    // surfaces — narration and dialogue — one line per repeat tick, skipping
+    // text the player is still reading. (Holding Up/Down used to sprint
+    // through the menus; that went with the keyboard cursor in 9975a80.)
     window_.setKeyRepeatEnabled(false);
 
     // Fixed 800x800 logical view with aspect-preserving letterbox viewport.

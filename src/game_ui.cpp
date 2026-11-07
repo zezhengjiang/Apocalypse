@@ -190,15 +190,17 @@ sf::Vector2f Game::logicalMouse() const {
 int Game::modalHover() const {
     // Screenshot runs read NO pointer: the highlighted row IS a mouse read
     // (measured: two APOC_UI=debug shots with the cursor parked differently
-    // differed across 37k px of panel rows — the keyboard-leak family again).
-    // inputMuted_ gates the click already; this is its read twin, so a shot
-    // frames the KEYBOARD state (cursor row), which is reproducible.
+    // differed across 37k px of panel rows — that was the pointer, not a
+    // keyboard state). inputMuted_ gates the click already; this is its read
+    // twin, so a shot with the pointer parked frames the SAME row-free UI a
+    // frozen shot should, and two captures of the same state are identical.
     if (inputMuted_)
         return -1;
     const sf::Vector2f p = logicalMouse();
     // No modal open: the main menu and the pause list are clickable too, so
-    // hover works there as well (drawn as a dim-gold row, distinct from the
-    // yellow keyboard selection).
+    // hover works there as well — and there is exactly ONE highlight: the
+    // yellow row under the pointer (the second, keyboard-driven highlight was
+    // removed with the keyboard cursor in 9975a80).
     if (uiMode_ == UiModal::None) {
         if (state_ == GameState::Menu)
             return mainMenuRowAt(p.y, anySaves());

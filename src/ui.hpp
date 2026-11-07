@@ -205,8 +205,9 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger
 // preview of the SELECTED slot on the right, empty state when the list is
-// empty. `hover` is the row under the cursor (-1 = none), `sel` the
-// keyboard selection — both index `slots`.
+// empty. `hover` is the row under the cursor (-1 = none), `sel` the last
+// CLICKED row (kept as the preview when the pointer leaves the list) — both
+// index `slots`.
 void drawLoadBrowser(sf::RenderWindow& window, const sf::Font& font,
                      bool fontOk, Lang lang,
                      const std::vector<BrowserSlot>& slots, int sel, int hover);
@@ -235,10 +236,10 @@ inline int browserRowAt(float x, float y) {
 // Pitch-hit (the 6 px gap still belongs to the row ABOVE it): returns the
 // SCREEN-ROW (0..CL_ROWS-1); the caller converts with
 // `panelRowFirst(sel, avail) + screenRow` and clamps against
-// recipeVisibleCount(inv) — hover, keyboard selection and click all derive
-// from that sum, so the highlight can never point at a different recipe
-// than Enter crafts (and a windowed bottom row maps to its ABSOLUTE index,
-// not to `bottom + 0`).
+// recipeVisibleCount(inv) — hover, the scroll cursor and click all derive
+// from that sum, so the row under the pointer can never be a different recipe
+// than the one the highlight covers (and a windowed bottom row maps to its
+// ABSOLUTE index, not to `bottom + 0`).
 // First VISIBLE row for a given cursor — THE sliding-window rule, shared by
 // every row-list panel (craft, debug): the window FOLLOWS the cursor
 // (bottom-anchored past page 1) so the SELECTED row is always drawn, then

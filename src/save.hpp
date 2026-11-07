@@ -101,9 +101,12 @@
 //
 // SaveState is a dumb snapshot of everything a run owns — no Game type and
 // no game.hpp include, so this module stays testable in isolation. It
-// deliberately omits state_/menuSel_/pauseSel_/camera/pickupIdx_/attackNow_:
-// the loader re-derives all of them (camera snapped to the player, pickup
-// target recomputed on the first frame, attackNow_ starts false).
+// deliberately omits state_/camera/pickupIdx_/attackNow_: the loader
+// re-derives all of them (camera snapped to the player, pickup target
+// recomputed on the first frame, attackNow_ starts false).
+// (menuSel_ and pauseSel_ used to be listed here; they went with the keyboard
+// cursor in 9975a80 — selection is the pointer now, so there is no cursor
+// position to serialize.)
 //
 // The player is stored FLAT rather than as `Player` because Player::moving
 // is input-derived and must never ride along in a save (updateGame

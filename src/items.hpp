@@ -314,8 +314,9 @@ bool canCraftRecipe(const Inventory& inv, const Recipe& r); // enough materials?
 bool craftRecipe(Inventory& inv, const Recipe& r);
 
 // "Enough materials" VIEWS the craft panel draws and navigates BY — the
-// single source for draw order, keyboard selection and click→row mapping,
-// so a highlight can never point at a different recipe than Enter crafts.
+// single source for draw order, scroll cursor and click→row mapping, so the
+// row under the pointer can never be a different recipe than the one the
+// highlight covers.
 int recipeVisibleCount(const Inventory& inv);
 int recipeVisibleNth(const Inventory& inv, int nth); // -1 past the end
 

@@ -204,7 +204,7 @@ private:
 
     UiModal uiMode_   = UiModal::None; // None | Browser|Confirm|Craft|Debug
     bool    uiFromPause_ = false;      // browser opened from Pause?
-    int     browserSel_  = 0;          // keyboard selection into browser_
+    int     browserSel_  = 0;          // last clicked slot row (preview fallback)
     int     craftSel_    = 0;          // craft panel: VISIBLE-row cursor
     int     debugSel_    = 0;          // debug panel: VISIBLE-row cursor
     // Session flag: this run is a DEBUG one (menu row 调试模式 / Debug Mode).
