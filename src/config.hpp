@@ -124,6 +124,19 @@ constexpr float NIGHT_FIRST_HIT_MULT   = 0.5f; // ENEMY_FIRST_HIT_DELAY × …
 // Safe-zone rest: the reward for sleeping in the shelter overnight —
 // 1 HP per 2.0 s by day → per 1.4 s at midnight.
 constexpr float NIGHT_SAFE_HEAL_MULT   = 0.7f; // SAFE_HEAL_INTERVAL × …
+// ── The torch's PRICE (why you sometimes put it out) ────────────────────────
+// A lit torch was pure upside: a wider pool (postfx) for a fuel bar nobody
+// needed to survive, so at night you held it because there was no reason not
+// to. Now the light MARKS you: while it is up, every moving zombie steps
+// faster (chaser and wanderer alike — the whole point is that the light is
+// seen across the room), same
+// `1 + dark × (mult − 1)` shape as every other night knob, so it is exactly
+// no faster at dusk's edge and fully so at midnight.
+//   1.10: midnight chase 195 → 214 px/s (day-1); at DANGER_MAX 273 → 300,
+//   still under the 312 sprint — see the static_assert in enemy.cpp, which
+//   now carries this constant, so retuning it can never make a lit night
+//   unwinnable. Shutter it (hold a cold hand) and you get the old 195 back.
+constexpr float TORCH_NIGHT_SPEED_MULT  = 1.10f; // zombie step ×… while the light is up
 // ── Danger escalation: DAYS SURVIVED raises the night pressure ─────────
 // The day counter used to be decoration — every night was the same fight,
 // so surviving had no cost and no arc. This is a small, CAPPED multiplier on

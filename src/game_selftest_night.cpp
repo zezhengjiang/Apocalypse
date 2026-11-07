@@ -56,7 +56,7 @@ int Game::nightSelfTest() {
 
 
     // ── 1. Chase speed over a clean lane (pure displacement) ──
-    const auto stepFor = [&](float night) {
+    const auto stepFor = [&](float night, bool lit) {
         std::vector<Enemy> foes(1);
         Enemy& e = foes[0];
         e.id = 0x51EEDEu;
@@ -69,7 +69,7 @@ int Game::nightSelfTest() {
         e.rng = e.id | 1u;
         for (int i = 0; i < kSteps; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, night, 1.f);
+                          /*roomChanged=*/false, 0, 0, night, 1.f, lit);
         return e.y - 100.f;
     };
     // The bit-identical claim, asserted on the formula itself: at night=0
@@ -78,9 +78,9 @@ int Game::nightSelfTest() {
     check((ENEMY_SPEED * (1.f + 0.f * (NIGHT_ENEMY_SPEED_MULT - 1.f))) ==
               ENEMY_SPEED,
           "day formula: x1.0f path is bit-identical to pre-night step");
-    const float dNoon = stepFor(0.f);
-    const float dMid  = stepFor(1.f);
-    const float dHalf = stepFor(0.5f);
+    const float dNoon = stepFor(0.f, false);
+    const float dMid  = stepFor(1.f, false);
+    const float dHalf = stepFor(0.5f, false);
     const float base   = ENEMY_SPEED * kDt * kSteps; // ≈ displacement target
     const float kNight = NIGHT_ENEMY_SPEED_MULT;     // 1.3 at midnight
     const float kHalf  = 1.f + 0.5f * (kNight - 1.f); // dusk = midpoint
@@ -94,8 +94,35 @@ int Game::nightSelfTest() {
     // 0.75 s DISPLACEMENT compared against a per-second speed, which is true
     // for any sane multiplier and so proved nothing. Assert the real claim:
     // the midnight zombie's SPEED stays under the sprint's effective speed.
+    // Checked at the WORST case the sim can build — night capped, day cap AND
+    // the torch held — because that is the state that must not go unwinnable.
     check(ENEMY_SPEED * kNight <= MC_SPRINT_FACTOR * MOVE_SPEED,
           "night speed still below the player sprint (escape stays possible)");
+    check(ENEMY_SPEED * kNight * DANGER_MAX * TORCH_NIGHT_SPEED_MULT <=
+              MC_SPRINT_FACTOR * MOVE_SPEED,
+          "lit + capped danger + midnight still below the sprint");
+
+    // ── 1b. The torch's price: `lit` multiplies the chase, gated on night ──
+    //    The light used to be free. Now holding it at midnight is measurably
+    //    worse than shuttering it — and at NOON it changes nothing (the ×1.0
+    //    path is bit-identical, like every other night knob in this file).
+    {
+        const float dNoonLit = stepFor(0.f, true);
+        const float dMidLit  = stepFor(1.f, true);
+        check(dNoonLit == dNoon,
+              "noon: lit makes no difference (x1.0 path bit-identical)");
+        check(inRange(dMidLit, base * kNight * TORCH_NIGHT_SPEED_MULT),
+              "midnight lit: step x NIGHT x TORCH multipliers");
+        check(dMidLit > dMid,
+              "lit chase is strictly faster than the shuttered one");
+        // And the price only exists where the light exists: dusk's edge is
+        // still exactly the linear midpoint, so the torch cannot turn the
+        // ramp into a cliff.
+        const float dHalfLit = stepFor(0.5f, true);
+        check(inRange(dHalfLit, base * kHalf * (1.f + 0.5f *
+                      (TORCH_NIGHT_SPEED_MULT - 1.f))),
+              "midway lit: also the linear midpoint of the torch factor");
+    }
 
     // ── 2. Alert semantics are NIGHT-INVARIANT (spec item 2: confirm only) ──
     {
@@ -111,7 +138,7 @@ int Game::nightSelfTest() {
 
         // The player enters room (0,0) at MIDNIGHT: release-then-alert.
         updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                      /*roomChanged=*/true, 0, 0, 1.f, 1.f);
+                      /*roomChanged=*/true, 0, 0, 1.f, 1.f, false);
         check(a.alerted, "midnight entry wakes the entered room's zombie");
         check(!b.alerted,
               "neighbour room NOT woken (no cross-room alert; room lock kept)");
@@ -119,7 +146,7 @@ int Game::nightSelfTest() {
         // The player stays: no decay of a's alert, no new wake event.
         for (int i = 0; i < 120; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, 1.f, 1.f);
+                          /*roomChanged=*/false, 0, 0, 1.f, 1.f, false);
         check(a.alerted, "alert does NOT decay while the player stays (unchanged)");
         check(!b.alerted, "staying never wakes the neighbour either");
 
@@ -128,7 +155,7 @@ int Game::nightSelfTest() {
         foes[1].alerted = true;
         for (int i = 0; i < 180; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, 1.f, 1.f);
+                          /*roomChanged=*/false, 0, 0, 1.f, 1.f, false);
         check(b.x >= ROOM_PX + halfW - 0.01f,
               "room LOCK holds at night: chaser stops flush at its anchor");
     }
@@ -151,7 +178,7 @@ int Game::nightSelfTest() {
         repeat = -1.f;
         for (int i = 1; i <= 600; ++i) {
             const float dmg = updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                                            /*roomChanged=*/false, 0, 0, night, 1.f);
+                                            /*roomChanged=*/false, 0, 0, night, 1.f, false);
             if (dmg > 0.f && first < 0.f)
                 first = static_cast<float>(i) * kDt;
             else if (dmg > 0.f && repeat < 0.f)

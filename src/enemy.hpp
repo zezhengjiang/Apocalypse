@@ -101,22 +101,30 @@ void generateEnemies(std::vector<Enemy>& out);
 // `night` = Game::darkness() ∈ [0,1]: scales the step by
 // NIGHT_ENEMY_SPEED_MULT and the unbitten first-contact mercy by
 // NIGHT_FIRST_HIT_MULT (1 + dark × (mult − 1) — day path bit-identical).
-// Defaults to 0 (pure daylight), which keeps older call sites and the
-// collision harness on the exact pre-night behaviour.
+// There is NO default: a daylight caller passes `0.f` and says so.
 // `danger` = nightDangerMul(days survived): a bounded, days-driven multiplier
 // on the same chased step.
+// `lit` = the lantern is UP this frame — the same burnGate(darkness,
+// torchHeld) predicate the light pool and the fuel bar read, so the three can
+// never disagree about "is it lit". While it is up EVERY moving zombie is
+// faster (TORCH_NIGHT_SPEED_MULT), chasers and wanderers alike: the light
+// used to be pure upside — a wider view for a fuel bar that cost nothing to hold — so this is the reason you
+// sometimes shut it. Scaled by `night`, so dusk's edge is free and midnight
+// costs the whole 1.10; at night = 0 the factor is exactly 1.0 like every
+// other knob here, and no product frame can light a torch in daylight
+// (burnGate already requires darkness past the floor).
 //
-// NEITHER `night` NOR `danger` HAS A DEFAULT, ON PURPOSE. They used to, and
-// the only PRODUCT call site simply never passed `night` — so the whole night
-// buff (speed ×1.3, first-hit mercy ×0.5) was dead in the shipped game while
-// every harness passed it explicitly and stayed green. A default turned a
-// missing argument into a silent behaviour change. Now forgetting one is a
-// compile error: a daylight caller must say `0.f, 1.f` and mean it.
+// NONE OF THE THREE HAS A DEFAULT, ON PURPOSE. The first two used to, and the
+// only PRODUCT call site simply never passed `night` — so the whole night buff
+// (speed ×1.3, first-hit mercy ×0.5) was dead in the shipped game while every
+// harness passed it explicitly and stayed green. A default turned a missing
+// argument into a silent behaviour change. Now forgetting one is a compile
+// error: a daylight caller must write `0.f, 1.f, false` and mean it.
 float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,
                     bool roomChanged, int roomR, int roomC,
-                    float night, float danger);
+                    float night, float danger, bool lit);
 
 // ── Danger escalation (pure, bounded) ───────────────────────────────────
 // How much harder the chase gets for a run that has SURVIVED `days` days.

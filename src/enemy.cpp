@@ -83,7 +83,7 @@ float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,
                     bool roomChanged, int roomR, int roomC,
-                    float night, float danger) {
+                    float night, float danger, bool lit) {
     // ── Room-entry alerting — runs FIRST, before the per-enemy SIM_RANGE
     //    skip below, so the release reaches EVERY zombie (an alerted zombie
     //    is always in the player's room ≈ ≤1131 px away and never hits that
@@ -128,13 +128,24 @@ float updateEnemies(std::vector<Enemy>& enemies,
     // chase can always be broken off. night = 0 multiplies by exactly 1.0,
     // so daylight steps ENEMY_SPEED * dt bit-identically to before.
     // The cap is what keeps a long run HARD rather than impossible: even at
-    // DANGER_MAX the chased step stays under MOVE_SPEED × MC_SPRINT_FACTOR,
-    // so a sprint always breaks the chase (static_assert below).
-    static_assert(ENEMY_SPEED * NIGHT_ENEMY_SPEED_MULT * DANGER_MAX <
+    // DANGER_MAX with the torch held, the chased step stays under MOVE_SPEED ×
+    // MC_SPRINT_FACTOR, so a sprint always breaks the chase (static_assert
+    // below). `lit` is the ONLY new pressure and it is the player's own
+    // choice: shut the torch (switch slots, or let it burn out) and the step
+    // is the one it was before. It multiplies EVERY moving zombie below —
+    // wanderers too, not just chasers — because the whole point is that the
+    // light is seen from across the room.
+    static_assert(ENEMY_SPEED * NIGHT_ENEMY_SPEED_MULT * DANGER_MAX *
+                          TORCH_NIGHT_SPEED_MULT <
                       MOVE_SPEED * MC_SPRINT_FACTOR,
                   "escalated chase speed must stay below the player's sprint, "
                   "or a long run becomes unwinnable instead of hard");
-    const float speedMul = (1.f + night * (NIGHT_ENEMY_SPEED_MULT - 1.f)) * danger;
+    // lit multiplies only through `night`, so at night = 0 it is exactly 1.0
+    // (IEEE ×1.0 is a no-op) and daylight steps are bit-identical regardless.
+    const float litMul = lit ? (1.f + night * (TORCH_NIGHT_SPEED_MULT - 1.f))
+                              : 1.f;
+    const float speedMul =
+        (1.f + night * (NIGHT_ENEMY_SPEED_MULT - 1.f)) * danger * litMul;
     const float step = (ENEMY_SPEED * speedMul) * dt;
 
     float damage = 0.f;

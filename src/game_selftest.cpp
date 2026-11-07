@@ -338,7 +338,7 @@ int Game::collisionSelfTest() {
         // no defaults: this harness pins contact/penetration, not the night
         // curve or the days escalation (those live in APOC_NIGHT_TEST).
         damage += updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                                /*roomChanged=*/false, 0, 0, 0.f, 1.f);
+                                /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
         const float ov = std::min(kPY + drawH, foes[0].y + drawH) -
                          std::max(kPY, foes[0].y);
         maxOv = std::max(maxOv, ov);
