@@ -190,6 +190,13 @@ private:
     void closeChestPanel();            // Chest exit (resets the stack cursor)
     void containerSlotClick(int cell, bool rightButton); // MC click in the chest screen
     void bagSlotClick(int slot, bool rightButton);       // MC click in the bag
+    // Double-click gather (MC). `dblClickSecond` classifies a click against
+    // the previous LEFT click on the same cell/screen within
+    // DBL_CLICK_MAX_SEC and spends the pair when it matches; `gatherOnCursor`
+    // then pulls the matching stacks of `type` onto held_ across the whole
+    // open screen (both halves in a container). Session UI only — never saved.
+    bool dblClickSecond(int cell, bool rightButton);
+    bool gatherOnCursor(ItemType type);
     void dropHeld();                                    // never lose the cursor stack
     void handleModalKey(sf::Keyboard::Key key);
     void activateMainMenuEntry(int id);
@@ -219,6 +226,20 @@ private:
     // Set by every modal-opening path, cleared at the top of each handleEvents
     // call so it only ever eats exactly one event.
     bool    inputLock_   = false;
+    // Double-click gather state (session UI, never saved — save.hpp's omit
+    // contract): the previous LEFT click's time and WHERE it landed.
+    // `dblClickCell_` is a screen-tagged key so a bag click can never pair
+    // with a chest click at the same index, and the reset value (-1) can
+    // never equal a real slot:  container cell c (0..71) → key c;
+    // bag slot s (0..35)        → key DBL_KEY_BAG + s (=100..135);
+    // nothing pending           → -1 (run start, and every screen close).
+    // A dedicated CLOCK (not the loop's, which restart()s each frame) so the
+    // pair's spacing is real elapsed time — and a self-test can pair two
+    // clicks that land microseconds apart.
+    int      dblClickCell_ = -1;
+    sf::Time dblClickAt_;                                 // when it happened
+    sf::Clock dblClickClock_;                             // source of "now"
+    static constexpr int DBL_KEY_BAG = 100;              // see above
     std::vector<BrowserSlot> browser_; // built on open, freed on close
     float   badgeTimer_ = 0.f;         // seconds left of the autosave badge
 

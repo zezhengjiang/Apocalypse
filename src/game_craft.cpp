@@ -30,6 +30,7 @@ void Game::openCraftModal() {
     state_   = GameState::Pause;
     uiMode_  = UiModal::Craft;
     craftSel_ = 0; // first craftable row
+    dblClickCell_ = -1; // pairs belong to the bag/chest only — never cross
 }
 
 // ── Story modal (the door to a new run) ────────────────────────────────
@@ -74,6 +75,51 @@ void Game::bagSlotClick(int slot, bool rightButton) {
     audio_.play(Sfx::MenuMove);
 }
 
+// ── Double-click gather (MC: "grabs up to a full stack") ──────────────────
+// A second LEFT click on the SAME cell within DBL_CLICK_MAX_SEC spends the
+// pair and gathers the clicked item's scattered stacks onto the cursor
+// instead of running a second slotClick. RIGHT clicks and clicks on a
+// different cell re-arm the window (MC pairs per slot, not per screen).
+//
+// `cell` is the screen-native index the caller just resolved: 0..71 for the
+// container (bag half and chest half are DISTINCT cells there, so a bag cell
+// and a chest cell at the same index cannot pair), 0..35 for the bag. It is
+// keyed by uiMode_ — this is called from inside the branch that already
+// matched the screen, so there is no ambiguity to pass down.
+//
+// Session UI: never saved — save.hpp's omit list keeps the loader
+// re-deriving a reopen from scratch, and this is nothing but transient.
+// The clock is a member (not the loop's) so a self-test can pair two calls
+// that happen microseconds apart; the WINDOW is the only thing that matters,
+// not where the time came from.
+bool Game::dblClickSecond(int cell, bool rightButton) {
+    if (rightButton || cell < 0)
+        return false; // only LEFT-click pairs, and only ON a slot
+    const int key = (uiMode_ == UiModal::Chest) ? cell : DBL_KEY_BAG + cell;
+    const sf::Time now = dblClickClock_.getElapsedTime();
+    const bool paired =
+        dblClickCell_ == key &&
+        (now - dblClickAt_).asSeconds() <= DBL_CLICK_MAX_SEC;
+    dblClickCell_ = key; // ALWAYS re-arm: the next click pairs with THIS one
+    dblClickAt_   = now; // (a third click becomes pair-two of a new pair)
+    return paired;
+}
+
+bool Game::gatherOnCursor(ItemType type) {
+    // Both halves of an open container are ONE screen (MC gathers across the
+    // whole inventory), so the chest path sweeps bag + chest, the bag path
+    // only the bag.
+    bool moved = false;
+    moved = gatherSameType(inv_, 0, INV_SLOTS, type, held_) || moved;
+    if (uiMode_ == UiModal::Chest) {
+        std::vector<Chest>& list = activeChests();
+        if (chestIdx_ >= 0 && chestIdx_ < static_cast<int>(list.size()))
+            moved = gatherSameType(list[static_cast<std::size_t>(chestIdx_)],
+                                   0, CHEST_SLOTS, type, held_) || moved;
+    }
+    return moved;
+}
+
 // Closing a screen with something on the cursor must not delete it: the stack
 // goes back where it fits, else into the container, else onto the floor as a
 // real (pickable) ground item. Never into the void.
@@ -113,6 +159,7 @@ void Game::closeChestPanel() {
     refreshBuildingCleared(); // emptied interior chests mark the building done
     chestSel_ = 0;
     uiMode_   = UiModal::None;
+    dblClickCell_ = -1; // forget the pending pair: next open starts fresh
     state_    = GameState::Game;
 }
 
@@ -139,6 +186,7 @@ void Game::closeStory(bool startRunNow) {
 void Game::closeCraftModal() {
     audio_.play(Sfx::MenuMove);
     uiMode_  = UiModal::None;
+    dblClickCell_ = -1; // a stale pair must not survive the close
     state_   = GameState::Game; // back to the field, exactly where we froze
 }
 
@@ -196,11 +244,13 @@ void Game::openDebugModal() {
     state_    = GameState::Pause;
     uiMode_   = UiModal::Debug;
     debugSel_ = 0;
+    dblClickCell_ = -1; // pairs belong to the bag/chest only — never cross
 }
 
 void Game::closeDebugModal() {
     audio_.play(Sfx::MenuMove);
     uiMode_  = UiModal::None;
+    dblClickCell_ = -1; // session-UI reset, same as every other screen close
     state_   = GameState::Game; // back to the field where we froze
 }
 

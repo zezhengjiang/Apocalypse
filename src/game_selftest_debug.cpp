@@ -432,6 +432,113 @@ int Game::debugSelfTest() {
                     "closing a full bag drops the worn torch then a fresh one");
       }
 
+    // ── Double-click gather (MC: "grabs up to a full stack") ──────────────
+    // Pure-function invariants first, through items.hpp's public overloads,
+    // so a break in the shared body fails here loudly and specifically.
+    {
+        {
+            Inventory probe{};
+            probe.slots[0] = {ItemType::Bread, 10, 0};
+            probe.slots[3] = {ItemType::Bread, 40, 0};
+            probe.slots[4] = {ItemType::Water, 5, 0}; // different type: inert
+            ItemStack cursor = {ItemType::Bread, 20, 0};
+            check(gatherSameType(probe, 0, INV_SLOTS, ItemType::Bread, cursor),
+                  "gather reports true when it moved something");
+            check(cursor.count == STACK_MAX,
+                  "gather pulls matching stacks up to exactly STACK_MAX");
+            check(probe.slots[0].count == 0 && probe.slots[3].count == 6 &&
+                      probe.slots[4].count == 5,
+                  "gather empties matching slots in order and never past "
+                  "STACK_MAX (6 Bread stay behind), leaving other types inert");
+        }
+        {
+            Inventory probe{};
+            probe.slots[0] = {ItemType::Bread, STACK_MAX, 0};
+            ItemStack cursor = {ItemType::Bread, STACK_MAX, 0};
+            check(!gatherSameType(probe, 0, INV_SLOTS, ItemType::Bread, cursor),
+                  "a full cursor gathers nothing (returns false, silent)");
+            check(cursor.count == STACK_MAX && probe.slots[0].count == STACK_MAX,
+                  "…and never moves anything past STACK_MAX");
+        }
+        {
+            Inventory probe{};
+            probe.slots[0] = {ItemType::Bat, 1, 40};
+            probe.slots[1] = {ItemType::Bat, 1, 30};
+            ItemStack cursor{};
+            check(!gatherSameType(probe, 0, INV_SLOTS, ItemType::Bat, cursor),
+                  "weapons never gather (durability lives on the instance)");
+            check(cursor.count == 0 && probe.slots[0].count == 1 &&
+                      probe.slots[1].count == 1,
+                  "…both bats stay exactly where they were");
+        }
+        {
+            // Torch front rule: a worn incoming stack must NOT be promoted
+            // to fresh fuel, but a fresh one may join a carried stack.
+            Inventory probe{};
+            probe.slots[0] = {ItemType::Torch, 1, 50};  // worn
+            probe.slots[1] = {ItemType::Torch, 1, 60};  // worn
+            probe.slots[2] = {ItemType::Torch, 1, TORCH_START_DUR}; // fresh
+            ItemStack cursor = {ItemType::Torch, 2, TORCH_START_DUR};
+            check(gatherSameType(probe, 0, INV_SLOTS, ItemType::Torch, cursor),
+                  "the fresh torch joins the carried stack");
+            check(cursor.count == 3 && cursor.durability == TORCH_START_DUR,
+                  "…and the worn ones were skipped (no conjured fuel)");
+            check(probe.slots[0].count == 1 && probe.slots[0].durability == 50,
+                  "the worn torch keeps its burn where it lies");
+        }
+        {
+            // Empty cursor: the FIRST source becomes the carried front as-is
+            // (any wear is legal — it IS the front now).
+            Inventory probe{};
+            probe.slots[1] = {ItemType::Torch, 1, 50};
+            ItemStack cursor{};
+            check(gatherSameType(probe, 0, INV_SLOTS, ItemType::Torch, cursor) &&
+                      cursor.count == 1 && cursor.durability == 50,
+                  "an empty cursor takes the first source's front as-is");
+        }
+
+        // Game level: the pair logic. Calls mirror what onModalClick does
+        // (classify → slot click / gather), because the window-geometry path
+        // is already pinned by the shots harness, not here.
+        inv_ = Inventory{};
+        chests_[0].slots[0] = {ItemType::Bread, 2, 0};
+        chests_[0].slots[5] = {ItemType::Bread, 3, 0};
+        inv_.slots[10]      = {ItemType::Bread, 1, 0};
+        held_      = ItemStack{};
+        chestIdx_  = 0;
+        state_     = GameState::Pause;
+        uiMode_    = UiModal::Chest;
+        dblClickCell_ = -1; // run start: nothing pending
+        check(!dblClickSecond(0, false),
+              "the FIRST left click only arms the window");
+        containerSlotClick(0, false); // the same first click picks the stack up
+        check(held_.type == ItemType::Bread && held_.count == 2 &&
+                  chests_[0].slots[0].count == 0,
+              "…and still performs its own slotClick (pick-up)");
+        // The cell is empty NOW — the gather type was resolved BEFORE the
+        // pick-up (Bread), which is exactly what the UI branch passes down.
+        check(dblClickSecond(0, false),
+              "a second LEFT click on the same cell within the window pairs");
+        check(gatherOnCursor(ItemType::Bread) && held_.count == 6,
+              "gather sweeps chest cells 0+5 AND the bag's stack onto the cursor");
+        check(chests_[0].slots[5].count == 0 && have(inv_, ItemType::Bread) == 0,
+              "…leaving the matching slots empty everywhere");
+        dblClickCell_ = -1; // what onModalClick does after a SPENT pair
+        check(!dblClickSecond(0, false),
+              "a spent pair does not chain: the next click re-arms");
+        check(!dblClickSecond(0, true),
+              "RIGHT clicks never pair (and never re-arm either)");
+        check(!dblClickSecond(7, false),
+              "a different cell never pairs with the previous click");
+        // Cross-screen: a chest cell and a bag slot with the same index are
+        // DIFFERENT keys, so a pair can never straddle the two halves.
+        dblClickSecond(0, false); // arms chest key 0
+        uiMode_ = UiModal::Inventory;
+        check(!dblClickSecond(0, false),
+              "a bag slot never pairs with a chest cell of the same index");
+        uiMode_ = UiModal::Chest; // restore what the arm saw
+    }
+
 
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "

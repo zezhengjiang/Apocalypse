@@ -403,6 +403,17 @@ constexpr int   CL_ROWS      = 6;    // visible rows (the panel only LISTS craft
 constexpr float CL_HINT_Y   = 610.f; // footer hint line (inside the panel)
 constexpr float CRAFT_TOAST_SEC = 1.6f; // 已制作 / Crafted toast lifetime
 
+// Two container clicks within this window on the SAME slot gather the
+// scattered stacks of that item onto the cursor (MC's double-click). Real
+// double-clicks land well under 0.5 s; a stray second click of 0.9 s later
+// would silently move the whole inventory. Measured against the pair's OWN
+// clock (Game::dblClickClock_, not the per-frame one the loop restart()s),
+// so this is real elapsed seconds.
+constexpr float DBL_CLICK_MAX_SEC = 0.4f;
+static_assert(DBL_CLICK_MAX_SEC > 0.f && DBL_CLICK_MAX_SEC < 1.f,
+              "a double-click window: fast enough to be one gesture, too fast "
+              "to be two separate clicks");
+
 // ── Shared enums ───────────────────────────────────────────────────
 // Dir's numeric order MUST match PlayerSprites::kDirNames:
 // Down→"forward", Up→"backward", Left→"left", Right→"right".

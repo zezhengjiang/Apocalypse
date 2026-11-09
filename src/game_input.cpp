@@ -123,6 +123,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
     // on the same event. Menus themselves are pointer-only: no key activates
     // a row any more, so there is no menuSel_ to double-fire (it went with
     // the keyboard cursor in 9975a80).
+    dblClickCell_ = -1; // a key that changes SCREEN ends any pending pair
     const GameState s = state_;
 
     if (s == GameState::Dead) {
@@ -156,8 +157,9 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
         if (key == K::Num0) {
             // The bag. Focus-trapped like every other modal: opening freezes
             // the run, and the same key closes it again (see handleModalKey).
-            uiMode_    = UiModal::Inventory;
-            state_     = GameState::Pause;
+            uiMode_   = UiModal::Inventory;
+            state_    = GameState::Pause;
+            dblClickCell_ = -1; // fresh key: the next pair starts on-screen
             invCursor_ = inv_.selected; // start on the slot you were using
             audio_.play(Sfx::MenuMove);
             return;
@@ -201,6 +203,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 // the fast interactions never change meaning.
                 uiMode_   = UiModal::Chest;
                 state_    = GameState::Pause;
+                dblClickCell_ = -1; // fresh key: pairs never cross screens
                 chestSel_ = 0; // cursor starts on the first stack
                 audio_.play(Sfx::Confirm);
             } else if (buildingIdx_ >= 0) {

@@ -504,6 +504,21 @@ int Game::run() {
                 openDebugModal();
                 std::cout << "[ui] debug panel armed (rows: " << DEBUG_UI_COUNT
                           << ", sel " << debugSel_ << ")" << std::endl;
+            } else if (std::strcmp(uiEnv, "bag") == 0) {
+                // Bag panel over a stocked run: two scattered stacks so the
+                // shot shows real content, not the empty-state line. Same
+                // 3-frame arm→shot cadence as `craft`. Validation only.
+                if (state_ != GameState::Game)
+                    startRun();
+                inv_.add(ItemType::Bread);
+                inv_.add(ItemType::Bread);
+                inv_.add(ItemType::Water);
+                uiMode_ = UiModal::Inventory;
+                state_  = GameState::Pause;
+                invCursor_ = inv_.selected;
+                std::cout << "[ui] bag armed (cells: "
+                          << (inv_.slots[0].count > 0 ? 1 : 0) + (inv_.slots[1].count > 0 ? 1 : 0)
+                          << ")" << std::endl;
             } else if (std::strcmp(uiEnv, "confirm") == 0) {
                 state_      = GameState::Pause;
                 uiMode_     = UiModal::Confirm;

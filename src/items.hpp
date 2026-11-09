@@ -223,6 +223,27 @@ bool chestMoveIn(Chest& chest, ItemStack& src);
 // two bats stay two cells no matter how they are clicked.
 void slotClick(ItemStack& slot, ItemStack& held, bool rightButton);
 
+// ── Double-click gather (MC: "grabs up to a full stack") ──────────────────
+// Pull the scattered stacks of ONE item onto the cursor, from either or both
+// containers, until `held` reaches STACK_MAX — the exact ceiling slotClick's
+// `room = STACK_MAX - slot.count` assumes, so this can never mint a stack
+// that cannot be placed back.
+//
+// `begin` (inclusive) / `end` (exclusive) walk ONE contiguous span of the
+// container's own slots (the bag and the chest are separate overloads of the
+// same rule, so each walks `Inventory::slots` or `Chest::slots` directly);
+// the container screen calls it on the bag, the chest, or both. Order is
+// forward, so a front stack merges first and a partially burned torch front
+// never joins a fresher one (no free fuel). Weapons never gather: durability
+// lives on the instance (slotClick's rule).
+//
+// Returns true iff `held` actually gained anything — the caller plays the
+// click sound only then, so a double-click on an empty region is silent.
+bool gatherSameType(Inventory& inv, int begin, int end, ItemType type,
+                    ItemStack& held);
+bool gatherSameType(Chest& chest, int begin, int end, ItemType type,
+                    ItemStack& held);
+
 // ── Buildings ───────────────────────────────────────────────────────────
 // An enterable structure on open ground. The camera is ROOM-SNAPPED (it shows
 // exactly one 800x800 room), so the interior is one screen by construction:

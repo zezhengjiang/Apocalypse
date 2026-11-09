@@ -977,6 +977,70 @@ void slotClick(ItemStack& slot, ItemStack& held, bool rightButton) {
     std::swap(slot, held);
 }
 
+namespace {
+
+// One body behind the two gatherSameType overloads (bag and chest are
+// different std::array types but the rule is identical — see items.hpp).
+// The merge direction is slotClick's: `held` is the TARGET and keeps its own
+// front, every SOURCE slot is incoming and must be FRESH (slotClick's
+// `frontFull(held.type, held.durability)` guards its incoming stack the same
+// way) — a worn front behind a carried one cannot be represented and would
+// burn as fresh, i.e. conjure fuel. The FIRST source becomes the carried
+// front as-is (any wear is legal there: it IS the front now).
+template <typename Slots>
+bool gatherImpl(Slots& slots, int begin, int end, ItemType type,
+                ItemStack& held) {
+    const ItemDef& d = itemDef(type);
+    if (d.category == ItemCategory::Weapon)
+        return false; // durability lives on the instance: never gathers
+    // Clamp the span: `slots` is a fixed array and the callers pass its
+    // bounds, but this is a pure function the tests poke directly — an
+    // out-of-range [begin,end) must be empty, not undefined behaviour.
+    begin = std::max(begin, 0);
+    end   = std::min(end, static_cast<int>(slots.size()));
+    // TYPE guard: the carried stack is the TARGET, so a foreign item on the
+    // cursor must abort rather than absorb the sweep (a Bread+Water stack
+    // would pass every later check and be un-placeable — the one thing
+    // slotClick's whole model forbids).
+    if (held.count > 0 && held.type != type)
+        return false;
+    const int lifetime = d.durability;
+    bool any = false;
+    for (int i = begin; i < end; ++i) {
+        if (held.count >= STACK_MAX)
+            return any; // MC: up to a full stack, never past it
+        ItemStack& st = slots[static_cast<std::size_t>(i)];
+        if (st.count <= 0 || st.type != type)
+            continue;
+        if (held.count > 0 && lifetime > 0 && st.durability < lifetime)
+            continue; // worn incoming front — would be promoted to fresh
+        const int take = std::min(STACK_MAX - held.count, st.count);
+        if (take <= 0)
+            break;
+        if (held.count == 0)
+            held = st; // first source's front becomes the carried front
+        else
+            held.count += take; // held's own front stays (nothing conjured)
+        st.count -= take;
+        if (st.count == 0)
+            st = ItemStack{};
+        any = true;
+    }
+    return any;
+}
+
+} // namespace
+
+bool gatherSameType(Inventory& inv, int begin, int end, ItemType type,
+                    ItemStack& held) {
+    return gatherImpl(inv.slots, begin, end, type, held);
+}
+
+bool gatherSameType(Chest& chest, int begin, int end, ItemType type,
+                    ItemStack& held) {
+    return gatherImpl(chest.slots, begin, end, type, held);
+}
+
 // ── Buildings ───────────────────────────────────────────────────────────
 // Placement rules, in order: skip the spawn room (the opening frame must stay
 // empty), keep 1-in-4 rooms, keep off the room's walls, keep clear of loot and

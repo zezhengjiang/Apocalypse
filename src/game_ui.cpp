@@ -368,6 +368,7 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         if (key == K::Escape || key == K::Num0) {
             dropHeld(); // never lose the carried stack to a keypress
             uiMode_ = UiModal::None;
+            dblClickCell_ = -1; // forget the pending pair: next open is fresh
             state_  = GameState::Game;
             audio_.play(Sfx::MenuMove);
         }
@@ -451,21 +452,78 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
 
     // ── Container screen: Minecraft semantics. Left takes/places the whole
     //    stack, right takes half / places one; the carried stack follows the
-    //    cursor and survives moving between the two halves.
+    //    cursor and survives moving between the two halves. A second left
+    //    click on the SAME cell within DBL_CLICK_MAX_SEC gathers that item's
+    //    scattered stacks (both halves) onto the cursor instead (MC's
+    //    double-click).
+    //
+    //    The TYPE is read BEFORE this click's slotClick, because that first
+    //    click picks the stack up and empties the cell — resolving it after
+    //    would see an empty slot and the second click would gather nothing.
+    //    Same reason a resolve-after would break the swap case (clicking an
+    //    already-carrying cursor onto Water makes Water the cell's content;
+    //    gathering `type` from AFTER would then pick Water's peers while the
+    //    player double-clicked on Bread).
     if (uiMode_ == UiModal::Chest) {
         const int cell = containerCellAt(p.x, p.y);
-        if (cell >= 0)
+        if (cell >= 0) {
+            std::vector<Chest>& list = activeChests();
+            const bool chestLive = chestIdx_ >= 0 &&
+                chestIdx_ < static_cast<int>(list.size());
+            // By VALUE: the chest half may resolve to ItemStack{} below, and
+            // a ternary over an lvalue + a prvalue yields a prvalue — binding
+            // it by reference would alias a temporary. A copy is also the
+            // honest semantic: this is the cell's content AT ENTRY, which is
+            // exactly what the type resolution must see (slotClick runs after).
+            const ItemStack pre =
+                (cell < CT_SLOTS)
+                    ? (chestLive
+                           ? list[static_cast<std::size_t>(chestIdx_)].slots
+                                 [static_cast<std::size_t>(cell)]
+                           : ItemStack{})
+                    : inv_.slots[static_cast<std::size_t>(
+                          bagSlotForCell(cell))];
+            // pre.count > 0 ⇒ gather THAT item. pre empty ⇒ the cell held
+            // nothing (we are past the first pick-up of a pair), so fall back
+            // to what the cursor now carries: same item, gathered to a full
+            // stack. Empty cell AND empty cursor ⇒ nothing to gather; the
+            // pairing below still runs and just falls through to a no-op.
+            const ItemType t = pre.count > 0 ? pre.type : held_.type;
+            const bool heldNonEmpty = held_.count > 0;
+            if (dblClickSecond(cell, right)) {
+                if ((pre.count > 0 || heldNonEmpty) && gatherOnCursor(t)) {
+                    audio_.play(Sfx::MenuMove);
+                    dblClickCell_ = -1; // spent: a triple-click is two singles
+                    return;
+                }
+                dblClickCell_ = -1; // paired but nothing to move: don't linger
+                return;
+            }
             containerSlotClick(cell, right);
-        else
+        } else {
             dropHeld(); // a click outside the grids drops what you carry
+        }
         return;
     }
 
-    // ── Bag: the same drag model over the 36 slots ──
+    // ── Bag: the same drag model over the 36 slots, gather included ──
     if (uiMode_ == UiModal::Inventory) {
         const int slot = invCellAt(p.x, p.y);
-        if (slot >= 0)
+        if (slot >= 0) {
+            const ItemStack pre = inv_.slots[static_cast<std::size_t>(slot)];
+            const ItemType t = pre.count > 0 ? pre.type : held_.type;
+            const bool heldNonEmpty = held_.count > 0;
+            if (dblClickSecond(slot, right)) {
+                if ((pre.count > 0 || heldNonEmpty) && gatherOnCursor(t)) {
+                    audio_.play(Sfx::MenuMove);
+                    dblClickCell_ = -1;
+                    return;
+                }
+                dblClickCell_ = -1;
+                return;
+            }
             bagSlotClick(slot, right);
+        }
         return;
     }
 

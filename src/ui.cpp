@@ -618,8 +618,8 @@ void drawChestPanel(
             CT_BOT_Y + CT_ROWS * (CT_CELL + CT_GAP) + 16.f);
 
     textMid(window, font,
-            zh ? "左键 取/放整堆   右键 取半/放一个   Esc 关闭"
-               : "Left: take/place all   Right: half/one   Esc: close",
+            zh ? "左键 取/放整堆   右键 取半/放一个   快速双击 聚拢整摞   Esc 关闭"
+               : "Left: take/place all   Right: half/one   Double-click: gather   Esc: close",
             13, sf::Color(160, 150, 128), WIN_W * 0.5f,
             CT_BOT_Y + CT_ROWS * (CT_CELL + CT_GAP) + 42.f);
 
@@ -760,8 +760,8 @@ void drawInventoryPanel(
     }
 
     textMid(window, font,
-            zh ? "左键 取/放   右键 取半/放一个   0/Esc 关闭"
-               : "Left: take/place   Right: half/one   0/Esc: close",
+            zh ? "左键 取/放   右键 取半/放一个   快速双击 聚拢整摞   0/Esc 关闭"
+               : "Left: take/place   Right: half/one   Double-click: gather   0/Esc: close",
             14, sf::Color(160, 160, 172), WIN_W * 0.5f,
             y0 + 4.f * (SLOT + GAP) + 54.f);
 
