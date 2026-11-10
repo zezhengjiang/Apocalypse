@@ -209,6 +209,7 @@ void Game::startRun() {
     lastStepToggle_ = player_.stepToggle; // no phantom footstep on spawn
     survival_.reset();
     inv_ = Inventory{};
+    held_ = ItemStack{}; // a stack on the cursor is session UI, never a run
     // The world's loot lives in CHESTS now (generated below); ground items
     // remain only for what ENEMIES drop during a run, so the floor starts
     // empty and every pickup was either opened or dropped on purpose.

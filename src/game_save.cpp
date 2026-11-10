@@ -180,6 +180,11 @@ void Game::applySaveState(SaveState&& s) {
     // Player (dir/frame already range-checked by saveRead).
     player_.x = s.playerX;
     player_.y = s.playerY;
+    // A stack on the cursor is session UI (save.hpp's omission list): a
+    // load lands in Game with an empty hand, never with the LOADED run's
+    // player suddenly carrying the PREVIOUS session's drag.
+    held_ = ItemStack{};
+    dblClickCell_ = -1; // same contract as every other screen change
     player_.lastDirC = s.lastDirC;
     player_.lastDirR = s.lastDirR;
     player_.dir = static_cast<Dir>(s.dir);

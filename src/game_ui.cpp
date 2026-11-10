@@ -176,6 +176,7 @@ void Game::openBrowser() {
 
 void Game::closeBrowser() {
     uiMode_ = UiModal::None;
+    dblClickCell_ = -1; // session-UI reset, same as every other screen close
     browser_.clear();
     browser_.shrink_to_fit(); // every thumbnail texture is freed here —
                               // nothing is cached while the browser is closed
