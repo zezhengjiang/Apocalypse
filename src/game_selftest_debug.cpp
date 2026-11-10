@@ -461,6 +461,32 @@ int Game::debugSelfTest() {
                   "…and never moves anything past STACK_MAX");
         }
         {
+            // TYPE guard: the carried stack is the TARGET. Water on the
+            // cursor asking for Bread's sweep must abort whole, never
+            // absorb (a mixed stack cannot be placed back — the one thing
+            // slotClick's model forbids).
+            Inventory probe{};
+            probe.slots[0] = {ItemType::Bread, 10, 0};
+            ItemStack cursor = {ItemType::Water, 3, 0};
+            check(!gatherSameType(probe, 0, INV_SLOTS, ItemType::Bread, cursor),
+                  "a foreign type on the cursor aborts the sweep");
+            check(cursor.type == ItemType::Water && cursor.count == 3 &&
+                      probe.slots[0].count == 10,
+                  "…neither side changed");
+        }
+        {
+            // Span clamp: a pure function the tests poke directly must
+            // treat an out-of-range [begin,end) as empty, not UB.
+            Inventory probe{};
+            probe.slots[0] = {ItemType::Bread, 10, 0};
+            ItemStack cursor{};
+            check(!gatherSameType(probe, INV_SLOTS, INV_SLOTS + 4,
+                                  ItemType::Bread, cursor),
+                  "an out-of-range span gathers nothing (clamped, no UB)");
+            check(cursor.count == 0 && probe.slots[0].count == 10,
+                  "…the stack survives");
+        }
+        {
             Inventory probe{};
             probe.slots[0] = {ItemType::Bat, 1, 40};
             probe.slots[1] = {ItemType::Bat, 1, 30};
