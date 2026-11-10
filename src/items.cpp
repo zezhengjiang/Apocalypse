@@ -773,7 +773,7 @@ void generateChests(std::vector<Chest>& out) {
                 ItemType t = lootTypeFor(flavor, roll);
                 if (tag == DistrictTag::Safe && t == ItemType::Medkit)
                     t = ItemType::Water; // havens stock sustenance, not kits
-                chestAdd(chest, t);
+                chestAdd(chest, t, 1);
             }
             out.push_back(std::move(chest));
         }
@@ -790,7 +790,7 @@ void generateChests(std::vector<Chest>& out) {
         for (ItemType t : {ItemType::Bread, ItemType::Bread, ItemType::Bread,
                            ItemType::CannedFood, ItemType::Water,
                            ItemType::Medkit})
-            chestAdd(kit, t);
+            chestAdd(kit, t, 1);
         out.push_back(std::move(kit));
     }
 }
@@ -1108,9 +1108,9 @@ void generateBuildingInterior(Building& b, int districtSeed) {
         const std::uint32_t h = hash32(static_cast<std::uint32_t>(
             static_cast<int>(b.x) * 31 + static_cast<int>(b.y) * 17 + i));
         const int roll = static_cast<int>((h >> 8) % 100u);
-        chestAdd(c, lootTypeFor(LootFlavor::General, roll));
+        chestAdd(c, lootTypeFor(LootFlavor::General, roll), 1);
         if ((h >> 20) % 3u == 0)
-            chestAdd(c, ItemType::Cloth);
+            chestAdd(c, ItemType::Cloth, 1);
         b.chests.push_back(std::move(c));
     }
     b.cleared = false;

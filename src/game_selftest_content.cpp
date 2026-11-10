@@ -81,8 +81,8 @@ int Game::contentSelfTest() {
         // The two content recipes consume exactly and never touch the
         // bandage-from-cloth path's inputs they don't share.
         inv_ = Inventory{};
-        for (int i = 0; i < 2; ++i) inv_.add(ItemType::Herb);
-        inv_.add(ItemType::Cloth);
+        for (int i = 0; i < 2; ++i) inv_.add(ItemType::Herb, -1);
+        inv_.add(ItemType::Cloth, -1);
         const Recipe& pou = recipeAt(5);   // Herb×2 → Poultice
         check(pou.out == ItemType::Poultice && canCraftRecipe(inv_, pou) &&
                   craftRecipe(inv_, pou) && have(inv_, ItemType::Herb) == 0 &&
@@ -93,14 +93,14 @@ int Game::contentSelfTest() {
         // pouch lands at selected by hand-off? craftRecipe is the LOW-level
         // fn (hand-off belongs to craftSelected) — E on the result must heal 4.
         inv_ = Inventory{};
-        inv_.add(ItemType::Poultice);
+        inv_.add(ItemType::Poultice, -1);
         inv_.selected = 0;
         survival_.health = 3.f;
         check(useSelected(inv_, survival_) && survival_.health == 7.f,
               "poultice usable: heals 3 → 7 (heal 4 through the E path)");
         inv_ = Inventory{};
-        for (int i = 0; i < 3; ++i) inv_.add(ItemType::Herb);
-        inv_.add(ItemType::Cloth); // the recipe's SECOND input — my first
+        for (int i = 0; i < 3; ++i) inv_.add(ItemType::Herb, -1);
+        inv_.add(ItemType::Cloth, -1); // the recipe's SECOND input — my first
         // draft forgot it and canCraft correctly refused (honest FAIL).
         const Recipe& hb = recipeAt(6);   // Herb×1 + Cloth×1 → Bandage
         check(hb.out == ItemType::Bandage && canCraftRecipe(inv_, hb) &&
@@ -136,7 +136,7 @@ int Game::contentSelfTest() {
                   "绳索 = 布×2 精确 (the first two-step chain)");
 
             inv_ = Inventory{};
-            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth);
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth, -1);
             check(canCraftRecipe(inv_, *rope) && craftRecipe(inv_, *rope) &&
                       have(inv_, ItemType::Rope) == 1 &&
                       have(inv_, ItemType::Cloth) == 0,
@@ -145,12 +145,12 @@ int Game::contentSelfTest() {
             // The spear must NOT be reachable from raw loot alone: plank +
             // metal is the pipe/knife shape, and it has to refuse.
             inv_ = Inventory{};
-            inv_.add(ItemType::Plank);
-            for (int i = 0; i < 2; ++i) inv_.add(ItemType::MetalParts);
+            inv_.add(ItemType::Plank, -1);
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::MetalParts, -1);
             check(!canCraftRecipe(inv_, *spear),
                   "长矛 needs the CRAFTED rope — plank+metal alone is refused");
 
-            inv_.add(ItemType::Rope);
+            inv_.add(ItemType::Rope, -1);
             check(canCraftRecipe(inv_, *spear) && craftRecipe(inv_, *spear) &&
                       have(inv_, ItemType::Spear) == 1 &&
                       have(inv_, ItemType::Rope) == 0 &&
@@ -177,8 +177,8 @@ int Game::contentSelfTest() {
 
             // Antiseptic: the two loot-only lines meeting, heal 7 via E.
             inv_ = Inventory{};
-            inv_.add(ItemType::Alcohol);
-            inv_.add(ItemType::Herb);
+            inv_.add(ItemType::Alcohol, -1);
+            inv_.add(ItemType::Herb, -1);
             check(canCraftRecipe(inv_, *anti) && craftRecipe(inv_, *anti) &&
                       have(inv_, ItemType::Antiseptic) == 1 &&
                       have(inv_, ItemType::Alcohol) == 0 &&
@@ -209,9 +209,9 @@ int Game::contentSelfTest() {
     // lives in slotsSelfTest; here it is only write/read of the new values.
     {
         inv_ = Inventory{};
-        for (int i = 0; i < 2; ++i) inv_.add(ItemType::Rope);
-        inv_.add(ItemType::Spear);
-        inv_.add(ItemType::Antiseptic);
+        for (int i = 0; i < 2; ++i) inv_.add(ItemType::Rope, -1);
+        inv_.add(ItemType::Spear, -1);
+        inv_.add(ItemType::Antiseptic, -1);
         const bool wrote = writeNewSlot();
         inv_ = Inventory{}; // scramble: only the file can restore this
         const bool loaded = loadRun();

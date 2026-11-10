@@ -200,7 +200,7 @@ inline int bagSlotForCell(int cell) {
 // selection state: the hovered row is drawn yellow with the "> " marker,
 // every other row plain. Nothing hovered = nothing highlighted.
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                  Lang lang, bool hasSave, bool debugMode, int hover = -1);
+                  Lang lang, bool hasSave, bool debugMode, int hover);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger
@@ -450,7 +450,7 @@ inline int confirmButtonAt(float x, float y) {
 // `hasSave` dims the 读取/Load entry when there is no slot to read —
 // the same affordance the main menu uses for 继续/Continue.
 void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
-                      Lang lang, bool hasSave, int hover = -1);
+                      Lang lang, bool hasSave, int hover);
 
 // ── HUD: status bars (top-left, bilingual labels) ───────────────────
 // Bars display on a 0..100 scale (STAT_DISPLAY_SCALE × the 0..20 MC model).

@@ -169,7 +169,7 @@ int Game::torchSelfTest() {
         //     slot AND raises the burn-out toast (part 3, the only path
         //     that returns true for a lone torch).
         inv_ = Inventory{};
-        inv_.add(ItemType::Torch);
+        inv_.add(ItemType::Torch, -1);
         inv_.selected = 0;
         check(inv_.slots[0].durability == TORCH_START_DUR &&
                   inv_.slots[0].count == 1,
@@ -205,8 +205,8 @@ int Game::torchSelfTest() {
         // (ii) STACK: the front stick pops at 0 and a FRESH stick takes the
         //      burn (TORCH_START_DUR, part 2) — fuel never hands over empty.
         inv_ = Inventory{};
-        inv_.add(ItemType::Torch);
-        inv_.add(ItemType::Torch);
+        inv_.add(ItemType::Torch, -1);
+        inv_.add(ItemType::Torch, -1);
         inv_.selected = 0;
         toastTimer_ = 0.f;
         toast_.clear();
@@ -229,7 +229,7 @@ int Game::torchSelfTest() {
         // (iii) Inert guards: wrong type / empty / out-of-range must not
         //       touch anything or count as an event.
         inv_ = Inventory{};
-        inv_.add(ItemType::Bread);
+        inv_.add(ItemType::Bread, -1);
         inv_.selected = 0;
         const std::string keep = toast_;
         check(!burnDur(inv_, 0, lang_, audio_, toast_, toastTimer_),
@@ -305,7 +305,7 @@ int Game::torchSelfTest() {
                   "chestMoveIn preserves one worn front and fresh remainder");
 
             inv_ = Inventory{};
-            inv_.add(ItemType::Torch);
+            inv_.add(ItemType::Torch, -1);
             const bool pickedWorn = inv_.add(ItemType::Torch, 73);
             check(pickedWorn && inv_.slots[0].count == 1 &&
                       inv_.slots[1].count == 1 &&

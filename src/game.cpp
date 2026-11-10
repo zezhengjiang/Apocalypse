@@ -317,7 +317,7 @@ int Game::run() {
     if (const char* th = std::getenv("APOC_TORCH"); th && *th && *th != '0') {
         if (state_ != GameState::Game)
             startRun(); // works with or without APOC_AUTOSTART
-        if (inv_.add(ItemType::Torch))
+        if (inv_.add(ItemType::Torch, -1))
             for (int i = 0; i < HOTBAR_SLOTS; ++i)
                 if (inv_.slots[i].count > 0 &&
                     inv_.slots[i].type == ItemType::Torch) {
@@ -488,9 +488,9 @@ int Game::run() {
                 // TORCH hook was bitten by first.
                 if (state_ != GameState::Game)
                     startRun();
-                inv_.add(ItemType::Cloth);
-                inv_.add(ItemType::Cloth);
-                inv_.add(ItemType::Alcohol);
+                inv_.add(ItemType::Cloth, -1);
+                inv_.add(ItemType::Cloth, -1);
+                inv_.add(ItemType::Alcohol, -1);
                 openCraftModal();
                 std::cout << "[ui] craft panel armed (visible recipes: "
                           << recipeVisibleCount(inv_) << ")" << std::endl;
@@ -510,9 +510,9 @@ int Game::run() {
                 // 3-frame arm→shot cadence as `craft`. Validation only.
                 if (state_ != GameState::Game)
                     startRun();
-                inv_.add(ItemType::Bread);
-                inv_.add(ItemType::Bread);
-                inv_.add(ItemType::Water);
+                inv_.add(ItemType::Bread, -1);
+                inv_.add(ItemType::Bread, -1);
+                inv_.add(ItemType::Water, -1);
                 uiMode_ = UiModal::Inventory;
                 state_  = GameState::Pause;
                 invCursor_ = inv_.selected;

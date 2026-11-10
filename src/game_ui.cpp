@@ -247,7 +247,7 @@ void Game::loadBrowserSlot() {
                              static_cast<int>(browser_.size()) - 1);
     const std::string path = browser_[i].slotPath; // copy: closed below
     if (loadSlot(path)) {
-        audio_.play(Sfx::Confirm);
+        audio_.play(Sfx::Confirm, 1.f);
         closeBrowser(); // applySaveState already put us in GameState::Game
         std::cout << "[ui] load-browser loaded: "
                   << std::filesystem::path(path).filename().string()
@@ -258,14 +258,14 @@ void Game::loadBrowserSlot() {
         // listSaves() already dropped every corrupt slot, so this is the
         // rare "vanished between open and Enter" path: keep the browser up
         // and say why instead of dumping the player back to the menu.
-        audio_.play(Sfx::Fail);
+        audio_.play(Sfx::Fail, 1.f);
         toast_      = lang_ == Lang::ZH ? "存档无法读取" : "Can't load";
         toastTimer_ = 1.8f;
     }
 }
 
 void Game::activateConfirm() {
-    audio_.play(Sfx::Confirm);
+    audio_.play(Sfx::Confirm, 1.f);
     uiMode_ = UiModal::None;
     // Deliberate and unchanged: PAUSE_MAIN_MENU never saved, and this
     // dialog only WARNS — 确认 still writes nothing (the periodic autosave
@@ -274,7 +274,7 @@ void Game::activateConfirm() {
 }
 
 void Game::cancelConfirm() {
-    audio_.play(Sfx::MenuMove);
+    audio_.play(Sfx::MenuMove, 1.f);
     uiMode_ = UiModal::None;
 }
 
@@ -286,7 +286,7 @@ void Game::cancelConfirm() {
 void Game::activateMainMenuEntry(int id) {
     using K = sf::Keyboard::Key;
     (void)sizeof(K);
-    audio_.play(Sfx::Confirm); // load/new/language/exit alike
+    audio_.play(Sfx::Confirm, 1.f); // load/new/language/exit alike
     if (id == MENU_LOAD) {
         // The row only exists while anySaves(), but re-check: the store can
         // be emptied between frames (death / new run).
@@ -311,7 +311,7 @@ void Game::activateMainMenuEntry(int id) {
 }
 
 void Game::activatePauseEntry(int id) {
-    audio_.play(Sfx::Confirm); // every pause entry is an activation
+    audio_.play(Sfx::Confirm, 1.f); // every pause entry is an activation
     if (id == PAUSE_LANGUAGE)
         lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
     else if (id == PAUSE_CONTINUE)
@@ -358,7 +358,7 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
             closeStory(true);
         } else {
             storyPage_ = storyAdvance(storyPage_, introPageCount());
-            audio_.play(Sfx::MenuMove);
+            audio_.play(Sfx::MenuMove, 1.f);
         }
         return;
     }
@@ -370,7 +370,7 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
             uiMode_ = UiModal::None;
             dblClickCell_ = -1; // forget the pending pair: next open is fresh
             state_  = GameState::Game;
-            audio_.play(Sfx::MenuMove);
+            audio_.play(Sfx::MenuMove, 1.f);
         }
         return; // every other key is inert while the bag is open
     }
@@ -400,7 +400,7 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         } else {
             ++n.line;
             n.talked = true;
-            audio_.play(Sfx::MenuMove);
+            audio_.play(Sfx::MenuMove, 1.f);
         }
         return;
     }
@@ -417,7 +417,7 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
     }
     if (uiMode_ == UiModal::Browser) {
         if (key == K::Escape) {
-            audio_.play(Sfx::MenuMove);
+            audio_.play(Sfx::MenuMove, 1.f);
             closeBrowser();
         }
         return;
@@ -492,7 +492,7 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
             const bool heldNonEmpty = held_.count > 0;
             if (dblClickSecond(cell, right)) {
                 if ((pre.count > 0 || heldNonEmpty) && gatherOnCursor(t)) {
-                    audio_.play(Sfx::MenuMove);
+                    audio_.play(Sfx::MenuMove, 1.f);
                     dblClickCell_ = -1; // spent: a triple-click is two singles
                     return;
                 }
@@ -515,7 +515,7 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
             const bool heldNonEmpty = held_.count > 0;
             if (dblClickSecond(slot, right)) {
                 if ((pre.count > 0 || heldNonEmpty) && gatherOnCursor(t)) {
-                    audio_.play(Sfx::MenuMove);
+                    audio_.play(Sfx::MenuMove, 1.f);
                     dblClickCell_ = -1;
                     return;
                 }

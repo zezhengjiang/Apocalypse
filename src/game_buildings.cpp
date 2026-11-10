@@ -90,7 +90,7 @@ void Game::enterBuilding(int idx) {
     chestIdx_ = -1;
     talkNpcIdx_ = -1;
     pickupIdx_ = -1;
-    audio_.play(Sfx::Confirm);
+    audio_.play(Sfx::Confirm, 1.f);
     toast_ = lang_ == Lang::ZH ? "进屋了" : "Inside";
     toastTimer_ = 1.2f;
 }
@@ -112,7 +112,7 @@ void Game::exitBuilding() {
     chestIdx_ = -1;
     talkNpcIdx_ = -1;
     pickupIdx_ = -1;
-    audio_.play(Sfx::MenuMove);
+    audio_.play(Sfx::MenuMove, 1.f);
     toast_ = lang_ == Lang::ZH ? "出来了" : "Back outside";
     toastTimer_ = 1.2f;
 }

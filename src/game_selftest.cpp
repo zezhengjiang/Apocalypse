@@ -63,7 +63,7 @@ int Game::saveSelfTest() {
     survival_.health = 7.5f;
     survival_.hunger.level = 13.f;
     survival_.hunger.saturation = 4.25f;
-    inv_.add(ItemType::Water);
+    inv_.add(ItemType::Water, -1);
     inv_.selected = 3;
     toast_ = "测试 save round-trip";
     toastTimer_ = 1.25f;
@@ -181,7 +181,7 @@ int Game::audioSelfTest() {
     if (!audio_.available()) {
         // (c) No device is a designed-for state, not a defect: buffers are
         // all in, the flag is down, and play() below is a no-op.
-        audio_.play(Audio::Sfx::Confirm); // must not throw/abort
+        audio_.play(Audio::Sfx::Confirm, 1.f); // must not throw/abort
         std::printf("[audiotest] %d/%d buffers OK — no playback device, "
                     "audio disabled as designed (PASS)\n",
                     audio_.loadedCount(), want);
@@ -190,7 +190,7 @@ int Game::audioSelfTest() {
     }
 
     // (b) Real device → playback and gating must be observable.
-    audio_.play(Audio::Sfx::Confirm);
+    audio_.play(Audio::Sfx::Confirm, 1.f);
     if (!audio_.isPlaying(Audio::Sfx::Confirm))
         fail("play(Confirm) but getStatus() never reported Playing");
 
@@ -199,13 +199,13 @@ int Game::audioSelfTest() {
     // play never started it (checking a voice the smoke loop below already
     // started would be reading a leftover, not a gating failure).
     audio_.setMuted(true);
-    audio_.play(Audio::Sfx::Fail);
+    audio_.play(Audio::Sfx::Fail, 1.f);
     if (audio_.isPlaying(Audio::Sfx::Fail))
         fail("muted play() started a sound");
     audio_.setMuted(false);
 
     // …and unmuting restores playback for real.
-    audio_.play(Audio::Sfx::Fail);
+    audio_.play(Audio::Sfx::Fail, 1.f);
     if (!audio_.isPlaying(Audio::Sfx::Fail))
         fail("unmuted play() did not start the sound");
 
@@ -214,7 +214,7 @@ int Game::audioSelfTest() {
 
     // Smoke: touch every voice (any throw or crash would abort the harness).
     for (int i = 0; i < want; ++i)
-        audio_.play(static_cast<Audio::Sfx>(i));
+        audio_.play(static_cast<Audio::Sfx>(i), 1.f);
 
     std::printf("[audiotest] PASS %d/%d buffers, device present, playback and "
                 "mute gating OK\n",
@@ -287,7 +287,8 @@ int Game::collisionSelfTest() {
                                           probe.x + halfW, probe.y + drawH);
         };
         for (int i = 0; i < 120; ++i)
-            updateMovement(probe, 1, 0, 1.f / 60.f, halfW, drawH, 1.f, blocked);
+            updateMovement(probe, 1, 0, 1.f / 60.f, halfW, drawH, 1.f, blocked,
+                        true);
         check(probe.x + halfW <= cs[0].x + 0.001f,
               "a 2 s walk into the chest stops at its edge");
         check(probe.x > 60.f, "…and it actually moved (not stuck)");

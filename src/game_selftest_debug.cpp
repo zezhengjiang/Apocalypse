@@ -122,7 +122,7 @@ int Game::debugSelfTest() {
     inv_ = Inventory{};
     const ItemType fill[4] = {ItemType::Bread, ItemType::Water,
         ItemType::Medkit, ItemType::Torch};
-    for (ItemType t : fill) inv_.add(t);
+    for (ItemType t : fill) inv_.add(t, -1);
     debugAction(7);
     const auto cnt = [&](ItemType t) {
         int n = 0;

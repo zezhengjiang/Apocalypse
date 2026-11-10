@@ -101,7 +101,7 @@ void Game::updateClock(float dt) {
     //     actually reached.
     if (state_ == GameState::Game && days_ >= WIN_DAYS) {
         state_ = GameState::Won;
-        audio_.play(Sfx::Confirm);
+        audio_.play(Sfx::Confirm, 1.f);
         toastTimer_ = 0.f; // the victory card speaks for itself
         std::printf("[win] survived %d days — Last Sanctuary reached\n", days_);
     }
@@ -252,7 +252,7 @@ void Game::updateCombat(float dt) {
         if (attackCd_ <= 0.f) {
             attackCd_    = armed ? wd.cooldown  : PLAYER_ATTACK_CD;
             attackFlash_ = PLAYER_ATTACK_FLASH;
-            audio_.play(Sfx::Swing); // the swing always whooshes …
+            audio_.play(Sfx::Swing, 1.f); // the swing always whooshes …
             // … and connects only if at least one enemy took the hit.
             // Snapshot the red flash BEFORE the swing: hitFlash is set by
             // nothing except playerAttack, so "was dark, is flashing now" is
@@ -281,13 +281,13 @@ void Game::updateCombat(float dt) {
                 }
                 // Killing blows get their own crunch; a plain connect keeps
                 // the existing hit. Either way SOMETHING plays on a hit.
-                audio_.play(killed ? Sfx::Kill : Sfx::Hit);
+                audio_.play(killed ? Sfx::Kill : Sfx::Hit, 1.f);
                 // ── Step C durability: only CONNECTED swings pay (a whiff
                 //    costs nothing), one point per enemy struck — and a
                 //    break frees the slot this frame and says so. Materials/
                 //    consumables in hand never reach here (armed gate). ──
                 if (armed && inv_.consumeDurability(inv_.selected, hits)) {
-                    audio_.play(Sfx::Fail);
+                    audio_.play(Sfx::Fail, 1.f);
                     toast_ = lang_ == Lang::ZH ? "武器已损坏" : "Weapon broke!";
                     toastTimer_ = 1.6f;
                 }
@@ -343,7 +343,7 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
     if (enemyDmg > 0.f) {
         survival_.health = std::max(0.f, survival_.health - enemyDmg);
         hurtFlash_ = PLAYER_HURT_FLASH;
-        audio_.play(Sfx::Hurt); // the player must always notice a bite
+        audio_.play(Sfx::Hurt, 1.f); // the player must always notice a bite
     }
 
     if (district(lastBlockR_, lastBlockC_).tag == DistrictTag::Safe)
@@ -356,7 +356,7 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
         survival_.safeTimer = 0.f; // left the safe zone: bank nothing
     if (survival_.dead()) {
         state_ = GameState::Dead;
-        audio_.play(Sfx::Death); // last sound of the run
+        audio_.play(Sfx::Death, 1.f); // last sound of the run
         // Rolling-store semantics of the old single-slot delete: a dead run
         // is not continuable, so EVERY slot (and screenshot) goes now — the
         // next run's spawn checkpoint starts from an empty store, and there
@@ -407,7 +407,7 @@ void Game::updatePickup() {
             }
         pickupIdx_ = -1; // indexes shifted by the erases above
         if (taken > 0) {
-            audio_.play(Sfx::Pickup); // item actually entered the hotbar
+            audio_.play(Sfx::Pickup, 1.f); // item actually entered the hotbar
             const ItemDef& d = itemDef(firstType);
             const char* nm = lang_ == Lang::ZH ? d.nameZh : d.nameEn;
             if (taken == 1) {
@@ -522,7 +522,7 @@ bool burnDur(Inventory& inv, int slot, Lang lang, Audio& audio,
         // toast lane and the same 2 s — the burn-out always comes later
         // in a sequence and overwrites it, which is the correct order).
         if (st.durability == TORCH_LOW_FUEL_WARN) {
-            audio.play(Audio::Sfx::Fail); // quiet attention cue
+            audio.play(Audio::Sfx::Fail, 1.f); // quiet attention cue
             toast = lang == Lang::ZH ? "火把燃料不足" : "Torch fuel low";
             toastTimer = TORCH_BURN_TOAST_SEC;
         }
@@ -534,7 +534,7 @@ bool burnDur(Inventory& inv, int slot, Lang lang, Audio& audio,
         return false;
     }
     st = ItemStack{}; // last stick gone → slot frees (recomputed by pickup)
-    audio.play(Audio::Sfx::Fail);
+    audio.play(Audio::Sfx::Fail, 1.f);
     toast = lang == Lang::ZH ? "火把烧尽了" : "The torch burned out";
     toastTimer = TORCH_BURN_TOAST_SEC;
     return true;

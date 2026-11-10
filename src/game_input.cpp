@@ -130,7 +130,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
         // The overlay has always said "any key: respawn" while only Esc did
         // anything; now it is true. Esc (handled above) still returns to the
         // menu for a player who has read enough of the epilogue.
-        audio_.play(Sfx::Confirm);
+        audio_.play(Sfx::Confirm, 1.f);
         startRun();
         return;
     }
@@ -138,7 +138,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
     if (s == GameState::Won) {
         // ANY key starts another run ("press any key"); Esc (handled above)
         // returns to the menu instead.
-        audio_.play(Sfx::Confirm); // new run counts as an activation
+        audio_.play(Sfx::Confirm, 1.f); // new run counts as an activation
         startRun();
     } else if (s == GameState::Pause) {
         // Pause list is MOUSE-ONLY now: the row under the pointer is the
@@ -161,7 +161,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             state_    = GameState::Pause;
             dblClickCell_ = -1; // fresh key: the next pair starts on-screen
             invCursor_ = inv_.selected; // start on the slot you were using
-            audio_.play(Sfx::MenuMove);
+            audio_.play(Sfx::MenuMove, 1.f);
             return;
         }
         if (key >= K::Num1 && key <= K::Num9) {
@@ -176,7 +176,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             // to Pause inside — same freeze contract as the craft panel.
             if (debugMode_) {
                 openDebugModal();
-                audio_.play(Sfx::MenuMove);
+                audio_.play(Sfx::MenuMove, 1.f);
             }
             // not a debug session: F1 is not in the controls list either
             // (the menu prints "F1 debug" only while debugMode_)
@@ -185,7 +185,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             // is the freeze point — same as opening the save browser from
             // the pause list, just one keystroke closer to the action.
             openCraftModal();
-            audio_.play(Sfx::MenuMove);
+            audio_.play(Sfx::MenuMove, 1.f);
         } else if (key == K::E) {
             // Indoors: E on the exit mat walks you back out. It sits ABOVE
             // the containers so the way home is never ambiguous.
@@ -205,7 +205,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 state_    = GameState::Pause;
                 dblClickCell_ = -1; // fresh key: pairs never cross screens
                 chestSel_ = 0; // cursor starts on the first stack
-                audio_.play(Sfx::Confirm);
+                audio_.play(Sfx::Confirm, 1.f);
             } else if (buildingIdx_ >= 0) {
                 // A door under the player: step inside. Below the fast verbs
                 // (loot, containers, survivors) for the same reason they rank
@@ -223,9 +223,9 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 state_  = GameState::Pause;
                 if (talkNpcIdx_ < static_cast<int>(npcs_.size()))
                     npcs_[talkNpcIdx_].talked = true;
-                audio_.play(Sfx::Confirm);
+                audio_.play(Sfx::Confirm, 1.f);
             } else if (useSelected(inv_, survival_)) {
-                audio_.play(Sfx::Use); // consumable actually applied
+                audio_.play(Sfx::Use, 1.f); // consumable actually applied
                 const ItemDef& d = itemDef(inv_.slots[inv_.selected].type);
                 const char* nm = lang_ == Lang::ZH ? d.nameZh : d.nameEn;
                 toast_ = (lang_ == Lang::ZH
@@ -233,7 +233,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                               : std::string("Used ") + nm);
                 toastTimer_ = 1.6f;
             } else {
-                audio_.play(Sfx::Fail); // nothing usable in this slot
+                audio_.play(Sfx::Fail, 1.f); // nothing usable in this slot
                 // Split the message by WHY (task 6): a craftable-only item
                 // (materials/weapons) gets actionable advice — the failure
                 // the debug panel exists to fix — while consumables-at-full

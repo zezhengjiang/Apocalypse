@@ -143,7 +143,7 @@ int Game::slotsSelfTest() {
     survival_.health = 7.5f;
     survival_.hunger.level = 13.f;
     survival_.hunger.saturation = 4.25f;
-    inv_.add(ItemType::Water);
+    inv_.add(ItemType::Water, -1);
     inv_.selected = 3;
     toast_ = "测试 slot round-trip";
     enemies_[0].hp = 11.5f;

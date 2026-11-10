@@ -100,7 +100,7 @@ int Game::itemsSelfTest() {
     // round-trip below would compare 0 with 0 and prove nothing.
     groundItems_.push_back({ItemType::Bread, 123.f, 456.f});
     const std::size_t groundN = groundItems_.size();
-    const bool added = inv_.add(ItemType::Cloth);
+    const bool added = inv_.add(ItemType::Cloth, -1);
     int idx = -1;
     for (int i = 0; i < HOTBAR_SLOTS; ++i)
         if (inv_.slots[i].count > 0 && inv_.slots[i].type == ItemType::Cloth) {
@@ -122,7 +122,7 @@ int Game::itemsSelfTest() {
               "E on a material: refused, count AND meters untouched");
 
         // Control: a real consumable still flows through the new gate.
-        const bool addedB = inv_.add(ItemType::Bread);
+        const bool addedB = inv_.add(ItemType::Bread, -1);
         int bIdx = -1;
         for (int i = 0; i < HOTBAR_SLOTS; ++i)
             if (inv_.slots[i].count > 0 && inv_.slots[i].type == ItemType::Bread) {
@@ -181,7 +181,7 @@ int Game::itemsSelfTest() {
         for (int i = 0; i < HOTBAR_SLOTS; ++i)
             inv_.slots[static_cast<std::size_t>(i)] = {ItemType::Bread, 1, 0};
         inv_.selected = 0;
-        check(inv_.add(ItemType::Cloth), "a full hotbar accepts into the backpack");
+        check(inv_.add(ItemType::Cloth, -1), "a full hotbar accepts into the backpack");
         check(inv_.slots[HOTBAR_SLOTS].count == 1 &&
                   inv_.slots[HOTBAR_SLOTS].type == ItemType::Cloth,
               "…and it lands in slot 9, the first backpack slot");
@@ -207,8 +207,8 @@ int Game::itemsSelfTest() {
     // ── 7. Step C — weapons ──────────────────────────────────────────────
     {
         // (a) never merge: two Bats = two full-durability slots, count 1 each
-        const bool w1 = inv_.add(ItemType::Bat);
-        const bool w2 = inv_.add(ItemType::Bat);
+        const bool w1 = inv_.add(ItemType::Bat, -1);
+        const bool w2 = inv_.add(ItemType::Bat, -1);
         int batSlots = 0, batMaxDur = 0;
         bool batNoMerge = true;
         for (const ItemStack& st : inv_.slots)
@@ -245,7 +245,7 @@ int Game::itemsSelfTest() {
         }
         // (c) E must refuse a weapon exactly like a material (no ammo for
         //     SPACE's business): count and meters untouched.
-        const bool gotPipe = inv_.add(ItemType::IronPipe);
+        const bool gotPipe = inv_.add(ItemType::IronPipe, -1);
         int pipeSlot = -1;
         for (int i = 0; i < HOTBAR_SLOTS; ++i)
             if (inv_.slots[i].type == ItemType::IronPipe && inv_.slots[i].count > 0) {
@@ -373,8 +373,8 @@ int Game::itemsSelfTest() {
         //     1, and only that recipe becomes visible first.
         {
             inv_ = Inventory{};
-            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth);
-            inv_.add(ItemType::Alcohol);
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth, -1);
+            inv_.add(ItemType::Alcohol, -1);
             const Recipe& band = recipeAt(0);
             check(itemDef(band.out).category == ItemCategory::Consumable &&
                       band.in[0].type == ItemType::Cloth &&
@@ -395,7 +395,7 @@ int Game::itemsSelfTest() {
         // (b) INSUFFICIENT materials: false, and nothing moves (belt).
         {
             inv_ = Inventory{};
-            inv_.add(ItemType::Cloth); // 1 of the 2 needed
+            inv_.add(ItemType::Cloth, -1); // 1 of the 2 needed
             const Recipe& band = recipeAt(0);
             const bool made = craftRecipe(inv_, band);
             check(!made && have(inv_, ItemType::Cloth) == 1 &&
@@ -485,7 +485,7 @@ int Game::itemsSelfTest() {
         //     stack, never count 2 on one slot (durability instance rule).
         {
             inv_ = Inventory{};
-            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Plank);
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Plank, -1);
             const Recipe& batR = recipeAt(3);
             check(itemDef(batR.out).category == ItemCategory::Weapon &&
                       batR.in[1].count == 0,
@@ -504,7 +504,7 @@ int Game::itemsSelfTest() {
             check(batSlots == 1 && batMax == 1,
                   "crafted weapon: one slot, count 1, full durability");
             // craft a SECOND bat into the same inventory
-            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Plank);
+            for (int i = 0; i < 2; ++i) inv_.add(ItemType::Plank, -1);
             check(craftRecipe(inv_, batR), "second bat crafts too");
             batSlots = 0;
             int counts = 0;
@@ -522,7 +522,7 @@ int Game::itemsSelfTest() {
         //     (Material — placeholder effect per spec).
         {
             inv_ = Inventory{};
-            inv_.add(ItemType::Bandage);
+            inv_.add(ItemType::Bandage, -1);
             inv_.selected = 0;
             survival_.health = 3.f;
             const bool used = useSelected(inv_, survival_);
@@ -530,7 +530,7 @@ int Game::itemsSelfTest() {
                       std::min(MC_HP_MAX, 3.f + itemDef(ItemType::Bandage).heal),
                   "bandage usable with E: heals its ItemDef heal (6)");
             inv_ = Inventory{};
-            inv_.add(ItemType::Torch);
+            inv_.add(ItemType::Torch, -1);
             inv_.selected = 0;
             survival_.hunger.level = 5.f;
             const bool tUsed = useSelected(inv_, survival_);
@@ -540,8 +540,8 @@ int Game::itemsSelfTest() {
 
         // (f) SAVE v6: a crafted result in the slot round-trips.
         inv_ = Inventory{};
-        inv_.add(ItemType::Bandage);
-        inv_.add(ItemType::Torch);
+        inv_.add(ItemType::Bandage, -1);
+        inv_.add(ItemType::Torch, -1);
         if (!writeNewSlot())
             check(false, "v6 slot written");
         inv_ = Inventory{};
@@ -562,7 +562,7 @@ int Game::itemsSelfTest() {
                     ItemType::Plank, ItemType::MetalParts, ItemType::Alcohol,
                     ItemType::Torch};
             inv_ = Inventory{};
-            for (ItemType t : fill) inv_.add(t); // slot 8 = one torch, dur 240
+            for (ItemType t : fill) inv_.add(t, -1); // slot 8 = one torch, dur 240
             check(writeNewSlot(), "v7 slot written (surgery source)");
             // v6 surgery = the REAL v6 world: slot lines were ALREADY
             // 4-field (v5 added the token; v6 only widened the value gate),
@@ -659,8 +659,8 @@ int Game::itemsSelfTest() {
     {
         using K = sf::Keyboard::Key;
         inv_ = Inventory{};
-        for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth);
-        inv_.add(ItemType::Alcohol);
+        for (int i = 0; i < 2; ++i) inv_.add(ItemType::Cloth, -1);
+        inv_.add(ItemType::Alcohol, -1);
         inv_.selected = 4; // somewhere the focus trap must PRESERVE
         state_ = GameState::Game;
 

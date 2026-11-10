@@ -109,7 +109,7 @@ struct Inventory {
     // the caller must then leave the item on the ground.
     // Step C: WEAPONS NEVER MERGE (one weapon = one slot = one instance,
     // because durability lives on the stack) and enter at full durability.
-    bool add(ItemType t, int durability = -1);
+    bool add(ItemType t, int durability);
 
     // Step C: spend weapon durability after a connected swing.
     // `hits` = enemies the swing struck (each pays
@@ -193,9 +193,9 @@ void generateChests(std::vector<Chest>& out);
 // and by generation.
 int chestFreeSlot(const Chest& chest);
 
-// Put one item into the chest, merging into a matching stack when possible.
-// Returns false when there is no room.
-bool chestAdd(Chest& chest, ItemType t, int count = 1);
+// Put `count` items into the chest, merging into a matching stack when
+// possible. Returns false when there is no room.
+bool chestAdd(Chest& chest, ItemType t, int count);
 
 // Move a whole stack from `src` into `inv`, PRESERVING durability (a worn bat
 // must not arrive at full life — that would be a free repair). Empties `src`

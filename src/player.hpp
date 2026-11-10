@@ -35,10 +35,10 @@ struct Player {
 // is its own map and supplies its walls through `blocked` instead (otherwise
 // the room grid would put invisible walls across the inside of a building).
 void updateMovement(Player& p, int dirC, int dirR, float dt,
-                    float halfW, float drawH, float speedFactor = 1.f,
+                    float halfW, float drawH, float speedFactor,
                     const std::function<bool(float, float, float, float)>&
-                        blocked = {},
-                    bool useRoomWalls = true);
+                        blocked,
+                    bool useRoomWalls);
 
 // Advance the walk cycle while moving, snap back to idle when stopped.
 // Callers must gate this on GameState::Game — otherwise the paused frame

@@ -41,7 +41,7 @@ public:
     // (that IS the one-shot semantics we want). No-op when !available() or
     // muted(). Default volume per SFX lives in audio.cpp; `pitch` is
     // transient (1.0 = as authored, e.g. footsteps vary 0.92..1.07).
-    void play(Sfx s, float pitch = 1.f);
+    void play(Sfx s, float pitch);
 
     // Probe used by the harness: status of the voice right now (there is
     // no Sound::isPlaying() — it is getStatus() == Playing).

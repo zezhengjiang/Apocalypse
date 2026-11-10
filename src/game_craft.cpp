@@ -59,7 +59,7 @@ void Game::containerSlotClick(int cell, bool rightButton) {
     slotClick(slot, held_, rightButton);
     if (slot == before && held_ == heldBefore)
         return; // nothing moved: no sound, no toast
-    audio_.play(Sfx::MenuMove);
+    audio_.play(Sfx::MenuMove, 1.f);
 }
 
 // The bag screen: the same gesture, with the whole 36-slot bag as the board.
@@ -72,7 +72,7 @@ void Game::bagSlotClick(int slot, bool rightButton) {
     slotClick(st, held_, rightButton);
     if (st == before && held_ == heldBefore)
         return;
-    audio_.play(Sfx::MenuMove);
+    audio_.play(Sfx::MenuMove, 1.f);
 }
 
 // ── Double-click gather (MC: "grabs up to a full stack") ──────────────────
@@ -173,7 +173,7 @@ void Game::closeDialogue() {
         npcs_[talkNpcIdx_].line = 0;
     uiMode_ = UiModal::None;
     state_  = GameState::Game;
-    audio_.play(Sfx::MenuMove);
+    audio_.play(Sfx::MenuMove, 1.f);
 }
 
 void Game::closeStory(bool startRunNow) {
@@ -184,7 +184,7 @@ void Game::closeStory(bool startRunNow) {
 }
 
 void Game::closeCraftModal() {
-    audio_.play(Sfx::MenuMove);
+    audio_.play(Sfx::MenuMove, 1.f);
     uiMode_  = UiModal::None;
     dblClickCell_ = -1; // a stale pair must not survive the close
     state_   = GameState::Game; // back to the field, exactly where we froze
@@ -196,7 +196,7 @@ void Game::craftSelected(int nth) {
         return; // stale row (materials spent) — panel re-filters next frame
     const Recipe& r = recipeAt(idx);
     if (craftRecipe(inv_, r)) {
-        audio_.play(Sfx::Confirm);
+        audio_.play(Sfx::Confirm, 1.f);
         const ItemDef& od = itemDef(r.out);
         const char* nm = lang_ == Lang::ZH ? od.nameZh : od.nameEn;
         toast_ = (lang_ == Lang::ZH
@@ -226,7 +226,7 @@ void Game::craftSelected(int nth) {
     // Both failure reasons get their OWN bilingual line (spec: never a
     // silent refusal). canCraftRecipe re-reads the inventory AFTER the
     // failed attempt — inputs are untouched by design, so this is faithful.
-    audio_.play(Sfx::Fail);
+    audio_.play(Sfx::Fail, 1.f);
     const bool full = canCraftRecipe(inv_, r); // materials OK ⇒ the bar is full
     toast_ = full ? (lang_ == Lang::ZH ? "背包已满" : "Inventory full")
                   : (lang_ == Lang::ZH ? "材料不足" : "Need more materials");
@@ -248,7 +248,7 @@ void Game::openDebugModal() {
 }
 
 void Game::closeDebugModal() {
-    audio_.play(Sfx::MenuMove);
+    audio_.play(Sfx::MenuMove, 1.f);
     uiMode_  = UiModal::None;
     dblClickCell_ = -1; // session-UI reset, same as every other screen close
     state_   = GameState::Game; // back to the field where we froze
@@ -257,7 +257,7 @@ void Game::closeDebugModal() {
 void Game::debugAction(int row) {
     // Row order IS drawDebugPanel's label table — one source, listed here
     // (the switch is the only execution path; the panel never branches).
-    audio_.play(Sfx::Confirm);
+    audio_.play(Sfx::Confirm, 1.f);
     const bool zh = (lang_ == Lang::ZH);
     const char* msg = zh ? "已应用" : "Applied";
     switch (row) {
@@ -305,7 +305,7 @@ void Game::debugAction(int row) {
         int landed = 0;
         for (ItemType t : kMats)
             for (int k = 0; k < 4; ++k)
-                if (inv_.add(t))
+                if (inv_.add(t, -1))
                     ++landed;
         if (landed == 0) {
             msg = zh ? "背包已满" : "Inventory full";
