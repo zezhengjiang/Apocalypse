@@ -308,12 +308,21 @@ int Game::collisionSelfTest() {
     //    wall-free, and the district must not be Safe (a Safe district
     //    zeroes contact damage and part 1 would prove nothing).
     int probes = 0, clear = 0;
-    for (float y = kEY; y <= kPY + drawH; y += 16.f)
+    // INTEGER steps, float derived: a float loop counter accumulates error
+    // over 2 s of 16-px hops (0.1 is not representable) and the last probe
+    // would silently land off-grid — the count must be exact to prove the
+    // lane was walked completely.
+    constexpr float kProbePitch = 16.f;
+    const int ySteps = static_cast<int>(
+        (kPY + drawH - kEY) / kProbePitch);
+    for (int iy = 0; iy <= ySteps; ++iy) {
+        const float y = kEY + static_cast<float>(iy) * kProbePitch;
         for (const float sx : {kPX - halfW, kPX, kPX + halfW}) {
             ++probes;
             if (!isWallAt(sx, y))
                 ++clear;
         }
+    }
     check(probes == clear, "scene lane is wall-free");
     const District& dist = district(0, 0);
     check(dist.tag != DistrictTag::Safe, "scene district is not Safe");
@@ -458,10 +467,10 @@ int Game::harnessDispatch() {
     // non-consumable E gate, and a save-format-v4 round-trip.
     if (const char* it = std::getenv("APOC_ITEMS_TEST"); it && *it && *it != '0')
         // Two halves under ONE env var (contentSelfTest split off when the
-        // content batch pushed part 1 past 600 lines): OR the results so
-        // either half failing fails the test — an assertion counts wherever
-        // it runs, the split moved text, not coverage.
-        return itemsSelfTest() | contentSelfTest();
+        // content batch pushed part 1 past 600 lines): sum the results so
+        // either half failing fails the test (both are 0/1) — an assertion
+        // counts wherever it runs, the split moved text, not coverage.
+        return itemsSelfTest() + contentSelfTest();
 
     // Rolling slot store (APOC_SLOTS_TEST=1): legacy migration, the
     // 8-slot prune, full round-trip, corrupt-slot removal and clearAll —

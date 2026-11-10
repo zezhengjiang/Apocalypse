@@ -612,16 +612,18 @@ void Game::drawAutosaveBadge() {
     const float r0 = BADGE_R - BADGE_W * 0.5f;
     const float r1 = BADGE_R + BADGE_W * 0.5f;
     const sf::Color ringCol = A(sf::Color(240, 200, 80));
-    sf::VertexArray ring(sf::PrimitiveType::TriangleStrip, (kSeg + 1) * 2);
+    sf::VertexArray ring(sf::PrimitiveType::TriangleStrip,
+                         static_cast<std::size_t>((kSeg + 1) * 2));
     for (int i = 0; i <= kSeg; ++i) {
         const float deg = start + BADGE_ARC_DEG *
                                      (static_cast<float>(i) / kSeg);
         const float rad = deg * 3.14159265f / 180.f;
         const float cs  = std::cos(rad), sn = std::sin(rad);
-        ring[2 * i].position     = {BADGE_CX + cs * r0, BADGE_CY + sn * r0};
-        ring[2 * i].color        = ringCol;
-        ring[2 * i + 1].position = {BADGE_CX + cs * r1, BADGE_CY + sn * r1};
-        ring[2 * i + 1].color    = ringCol;
+        const std::size_t vi = static_cast<std::size_t>(2 * i);
+        ring[vi].position     = {BADGE_CX + cs * r0, BADGE_CY + sn * r0};
+        ring[vi].color        = ringCol;
+        ring[vi + 1].position = {BADGE_CX + cs * r1, BADGE_CY + sn * r1};
+        ring[vi + 1].color    = ringCol;
     }
     window_.draw(ring);
 
