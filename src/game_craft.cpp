@@ -259,7 +259,10 @@ void Game::debugAction(int row) {
     // (the switch is the only execution path; the panel never branches).
     audio_.play(Sfx::Confirm, 1.f);
     const bool zh = (lang_ == Lang::ZH);
-    const char* msg = zh ? "已应用" : "Applied";
+    // `msg` starts EMPTY on purpose: every case (and only a case) writes
+    // it, so the tail below cannot flash a stale/default toast for a row
+    // that did nothing.
+    const char* msg = nullptr;
     switch (row) {
     case 0: // Time −1 h (wraps; days_ deliberately UNTOUCHED — a debug step
             // is not a day skip, same contract as APOC_TOD, so the counter
@@ -317,6 +320,6 @@ void Game::debugAction(int row) {
     default:
         return; // out of range: no toast, no state change (harness pins it)
     }
-    toast_      = msg;
+    toast_      = msg; // every case above wrote it; no default can reach here
     toastTimer_ = 1.6f;
 }
