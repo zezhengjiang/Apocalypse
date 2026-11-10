@@ -442,11 +442,62 @@ int Game::nightSelfTest() {
               "the same corpse at night pays a craft material");
     }
 
+    // ── 7. The survival loop's own couplings (pure functions, no world) ──
+    // Sprint has a real cost in the meters that GATE it, regeneration
+    // never stacks its two paths, and starving alone cannot kill — the
+    // three economy invariants everything else above leans on.
+    {
+        // Sprint cost: 1 m at MC speed = MC_EXHAUST_SPRINT exhaustion on
+        // BOTH meters; hunger below the gate is what canSprint() reads.
+        {
+            Survival s{};
+            s.hunger.level = MC_FOOD_MAX;
+            s.thirst.level = MC_FOOD_MAX;
+            const float hBefore = s.hunger.saturation, tBefore = s.thirst.saturation;
+            updateSurvival(s, MC_EXHAUST_SPRINT > 0.f
+                                  ? MC_EXHAUST_SPRINT : 1.f /*1 m*/, kDt);
+            check(s.hunger.exhaustion > 0.f && s.thirst.exhaustion > 0.f,
+                  "sprint pays exhaustion into BOTH meters (two-way economy)");
+            check(s.hunger.level == MC_FOOD_MAX,
+                  "…the LEVEL only drops when a 4.0 tick completes, not per metre");
+            (void)hBefore; (void)tBefore;
+        }
+        // Regen paths never stack: at full hunger+saturation the FAST path
+        // heals every MC_BOOST_INTERVAL, not faster, and drains saturation.
+        {
+            Survival s{};
+            s.health = MC_HP_MAX - 1.f;
+            s.hunger.level  = MC_FOOD_MAX;
+            s.hunger.saturation = 6.f;
+            s.thirst.level  = MC_FOOD_MAX;
+            const float hp0 = s.health, sat0 = s.hunger.saturation,
+                        tSat0 = s.thirst.saturation;
+            updateSurvival(s, 0.f, MC_BOOST_INTERVAL);
+            check(s.health > hp0, "fast regen: one boost interval heals >0 HP");
+            check(s.hunger.saturation < sat0,
+                  "…and the heal is PAID from saturation (never free)");
+            check(s.thirst.saturation == tSat0,
+                  "the fast path costs hunger only (else-if chain, no stacking)");
+        }
+        // Starvation floor: hunger 0 grinds HP down but STOPS at the floor —
+        // starving alone never kills; the world has to do that.
+        {
+            Survival s{};
+            s.hunger.level = 0.f;
+            s.health = 10.f;
+            for (int i = 0; i < 40; ++i) // 40 × 4 s ≫ time to reach the floor
+                updateSurvival(s, 0.f, MC_STARVE_INTERVAL);
+            check(s.health == MC_STARVE_FLOOR_HP,
+                  "starving grinds to MC_STARVE_FLOOR_HP and STOPS (no death)");
+            check(!s.dead(), "…s.dead() stays false while starving");
+        }
+    }
+
 
     if (fails == 0)
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
-                    "safe-heal/dusk-hint-window/night-drops asserted at noon, "
-                    "dusk and midnight)\n");
+                    "safe-heal/dusk-hint-window/night-drops/survival-economy "
+                    "asserted at noon, dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);
     window_.close();
