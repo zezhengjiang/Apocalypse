@@ -65,6 +65,9 @@ int Game::saveSelfTest() {
     survival_.hunger.saturation = 4.25f;
     inv_.add(ItemType::Water, -1);
     inv_.selected = 3;
+    held_ = {ItemType::Plank, 5, 0}; // session UI: NOT in any slot (the
+                                     // omission list), so a load must
+                                     // land empty-handed — pinned below
     toast_ = "测试 save round-trip";
     toastTimer_ = 1.25f;
     enemies_[0].hp = 11.5f;
@@ -125,6 +128,11 @@ int Game::saveSelfTest() {
         // inv_.add(Water) is a mutation too — it must survive as well.
         if (inv_.slots[0].type != ItemType::Water || inv_.slots[0].count != 1)
             fail("hotbar slot (Water) did not round-trip");
+        // held_ is NOT in the save: the hand starts empty after a load, no
+        // matter what the previous session was dragging (applySaveState's
+        // contract — the omission list only holds if the boundary resets).
+        if (held_.count != 0)
+            fail("held_ (cursor stack) survived a load — session UI leaked");
         if (toast_ != "测试 save round-trip")
             fail("toast did not round-trip");
         if (enemies_.empty() || enemies_[0].hp != 11.5f)
