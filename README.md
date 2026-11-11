@@ -139,12 +139,17 @@ src/            全部 C++ 源码(38 个 TU,按职责拆)
   game_update.cpp     每帧更新
   game_render.cpp     世界绘制
   game_world_night.cpp 昼夜、场景 RT、灯笼、renderGameAndPause
-  game_ui.cpp         菜单 / 存档浏览器 / 确认框
+  game_ui.cpp         菜单 / 存档浏览器 / 确认框 / 拖拽点击判定
+  game_craft.cpp      合成面板 / 箱子背包生命周期 / 双击收集 / 调试面板
+  game_buildings.cpp  建筑:进入/离开 / 内墙 / 室内战利品
   game_fx.cpp         攻击特效
   game_save.cpp       SaveState ⇄ 运行时状态
   game_selftest*.cpp  8 个文件,9 个 APOC_* 自测(save/slots/audio/collision 共用 game_selftest.cpp)
   save.cpp            存档编解码      save_store.cpp  槽位文件管理
   items.cpp           物品表与规则     ui_hud.cpp      HUD 层
+  world.cpp           房间与墙        district.cpp    街区效果
+  enemy.cpp           僵尸 AI         survival.cpp    MC 饥饿/口渴/回血
+  player.cpp          移动与碰撞      postfx.cpp      后处理 pass
   text_cache.hpp      字形缓存 + 栅格密度(清晰度的关键)
 models/         贴图(玩家精灵、物品图标、特效)
 fonts/          Noto Sans CJK SC(UI 字体,~16MB,完整字形)
