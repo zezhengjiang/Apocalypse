@@ -154,6 +154,7 @@ int Game::saveSelfTest() {
         std::printf("[savetest] PASS (x/y, health, hunger, inv, toast, "
                     "enemy hp, ground items, days/timeOfDay round-tripped "
                     "through a slot; nightWarned v3 latch round-tripped; "
+                    "held_ omitted (load lands empty-handed); "
                     "header current version)\n");
     else
         std::printf("[savetest] FAIL (%d check(s) failed)\n", fails);
