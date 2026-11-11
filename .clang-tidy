@@ -35,12 +35,22 @@
 #                                          value is non-negative and truncation
 #                                          is correct; the analyzer cannot see
 #                                          through std::clamp.
-#   clang-analyzer-deadcode.DeadStores (1) — a defensive initialiser that every
-#                                          switch arm overwrites; keeping it is
-#                                          safer, not wasteful.
-#   bugprone-unchecked-string-to-number-conversion / float-loop-counter (3) —
-#                                          atoi/strtof in test harnesses and
-#                                          float loops over fixed small counts.
+#   clang-analyzer-deadcode.DeadStores (1) — debugAction's toast initialiser
+#                                          was exactly this and has since been
+#                                          fixed (nullptr + case-only writes);
+#                                          the suppression stays for defensive
+#                                          initialisers, which this codebase
+#                                          prefers over may-be-unread paths.
+#   bugprone-unchecked-string-to-number-conversion (4) — strtof in the env
+#                                          hooks (validated before use) and
+#                                          atoi in a harness log parser.
+#   bugprone-float-loop-counter (1) — the collision harness's scene-probe walk
+#                                          used one and has since been fixed
+#                                          (integer steps); the suppression
+#                                          stays because the check fires on
+#                                          ordinary float accumulation loops
+#                                          that this codebase may legitimately
+#                                          want for small fixed counts.
 
 Checks: >
   -*,

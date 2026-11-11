@@ -29,7 +29,7 @@ tools/check.sh
 | CMake | ≥ 3.20 | |
 | C++ 编译器 | C++20 | GCC / Clang,项目按 `-Wall -Wextra -Wpedantic` 零警告维护 |
 | **SFML** | **3.x** | 必须 3,不是 2.x;需要 Graphics + Audio 两个组件 |
-| Python 3 | 可选 | 只有 `font` / `lint` / `icons` 三个门需要,缺了就 SKIP |
+| Python 3 | 可选 | 只有 `font` / `lint` / `art` 三个门需要,缺了就 SKIP |
 | `uv` | 可选 | 有它时上面前会自动拉取 fontTools / ruff / Pillow |
 
 SFML 3 的获取方式(任选):
@@ -91,7 +91,9 @@ APOC_TEXT_DENSITY=2 ./Apocalypse       # 手动钉死字形栅格密度(默认�
 
 **背包**: 9 格快捷栏 + **27 格背包**(共 36 格)。按 **0** 打开,和箱子是**同一套拖拽操作**:左键取放整堆、右键取半/放一个,手上的那摞跟着鼠标;**快速双击**同一格还会把散落的同种物品聚拢到手上(与箱子同理)。**只有快捷栏(最后一行)里的物品能使用/挥砍**——背包里的武器要先跟快捷栏换位才能用,这是刻意的。
 
-**鼠标**: 几乎全部 UI 都是"悬停高亮、点一下执行",**没有键盘光标**——主菜单、暂停菜单、容器界面、背包、合成面板、存档浏览器、确认框都是。键盘只保留:移动、`E` 交互、`C` 合成、`0` 背包、`1..9` 快捷栏、`Esc` 返回、`M` 静音。
+**鼠标**: 几乎全部 UI 都是"悬停高亮、点一下执行",**没有键盘光标**——主菜单、暂停菜单、容器界面、背包、合成面板、存档浏览器、确认框都是。
+
+**键盘**(与 HUD 底部提示一致):**WASD / 方向键** 移动,**Ctrl** 疾跑(饥饿 ≤6 时不可用),**空格** 挥砍,`E` 拾取/使用/交互,`C` 合成,`0` 背包,`1..9` 快捷栏,`Esc` 返回,`M` 静音;调试局里额外有 `F1` 调试面板。
 
 **按任意键继续**: 开场叙事、幸存者对话、死亡与胜利界面都是**任意键**推进(不只是 Enter);`Esc` 在叙事里是跳过、在其他界面是返回。
 
@@ -117,7 +119,7 @@ APOC_TEXT_DENSITY=2 ./Apocalypse       # 手动钉死字形栅格密度(默认�
 | `save` `slots` `audio` `collision` `night` `items` `torch` `debug` `render` | 9 个 `APOC_*` 自测(游戏内逻辑级) | **显示器** |
 | `font` | UI 字面量在字体里都有字形 | fontTools |
 | `lint` | `tools/*.py` 按 `tools/ruff.toml` | ruff |
-| `icons` | 物品占位图分辨率/抗锯齿/不裁切/不重样 | Pillow |
+| `art` | 物品图标与世界精灵:分辨率/抗锯齿/不裁切/不重样 | Pillow |
 
 ```bash
 cd build && ctest --output-on-failure
@@ -131,7 +133,7 @@ tools/check.sh                        # 全部 + 构建 + cmake-lint,并明确�
 ## 目录结构
 
 ```
-src/            全部 C++ 源码(36 个 TU,按职责拆)
+src/            全部 C++ 源码(38 个 TU,按职责拆)
   game.cpp            ctor / run() 主循环 / startRun
   game_input.cpp      事件与按键
   game_update.cpp     每帧更新
@@ -140,7 +142,7 @@ src/            全部 C++ 源码(36 个 TU,按职责拆)
   game_ui.cpp         菜单 / 存档浏览器 / 确认框
   game_fx.cpp         攻击特效
   game_save.cpp       SaveState ⇄ 运行时状态
-  game_selftest*.cpp  9 个 APOC_* 自测(一个 harness 一个文件)
+  game_selftest*.cpp  8 个文件,9 个 APOC_* 自测(save/slots/audio/collision 共用 game_selftest.cpp)
   save.cpp            存档编解码      save_store.cpp  槽位文件管理
   items.cpp           物品表与规则     ui_hud.cpp      HUD 层
   text_cache.hpp      字形缓存 + 栅格密度(清晰度的关键)
@@ -172,7 +174,7 @@ tools/          素材生成 + 校验脚本 → 见 tools/README.md
 |---|---|
 | `APOC_SHOTS=<dir>` | 把第 N 帧写成 PNG(配合 `tools/shoot.sh`) |
 | `APOC_SHOTS_N=<n>` | 截第几帧(默认有校验,拒绝非法值) |
-| `APOC_UI=browser\|load\|craft\|debug\|confirm` | 先打开该弹窗再截图 |
+| `APOC_UI=browser\|load\|craft\|debug\|bag\|confirm` | 先打开该弹窗再截图 |
 | `APOC_HURT` `APOC_SWING[=kill]` | 截图时强制受伤闪红 / 挥砍特效(后者可指定击杀) |
 | `APOC_AUTOSTART=1` | 跳过主菜单直接开局(性能与截图用) |
 | `APOC_TOD=<0..1>` | 固定时间点(0.5 = 正午) |
@@ -222,7 +224,7 @@ run-clang-tidy -p build -quiet src      # 读仓库根的 .clang-tidy
 
 `.github/workflows/ci.yml`,两个 job:
 
-- `gates`(秒级):font + lint + icons,不需要 SFML / CMake / 显示器;
+- `gates`(秒级):font + lint + art,不需要 SFML / CMake / 显示器;
 - `test`:源码构建 SFML 3 → 构建游戏 → `xvfb-run` 下跑全部 12 个门禁。
 
 **CI 里"跳过"判为失败**:没有任何东西是故意缺的,所以绿得毫无内容的 run
