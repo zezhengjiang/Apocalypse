@@ -567,7 +567,7 @@ int Game::debugSelfTest() {
 
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
-                    "session-only flag, materials x4)\n");
+                    "session-only flag, materials x4, dbl-click gather)\n");
     else
         std::printf("[debug] FAIL (%d check(s) failed)\n", fails);
     window_.close();
