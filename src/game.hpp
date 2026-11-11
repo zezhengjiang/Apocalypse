@@ -386,7 +386,6 @@ private:
     std::vector<sf::FloatRect> interiorWalls_; // the active interior's walls
     std::vector<Chest> chests_;
     int chestIdx_ = -1;      // chest under the player (-1 = none)
-    int chestSel_ = 0;       // highlighted stack inside the open chest panel
     ItemStack held_;         // stack on the cursor (MC drag model)
 
     // ── Enemies: world spawns + melee state ──

@@ -157,7 +157,6 @@ void Game::dropHeld() {
 void Game::closeChestPanel() {
     dropHeld(); // a stack on the cursor goes back / onto the floor, never void
     refreshBuildingCleared(); // emptied interior chests mark the building done
-    chestSel_ = 0;
     uiMode_   = UiModal::None;
     dblClickCell_ = -1; // forget the pending pair: next open starts fresh
     state_    = GameState::Game;

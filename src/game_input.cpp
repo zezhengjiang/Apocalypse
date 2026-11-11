@@ -204,7 +204,6 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 uiMode_   = UiModal::Chest;
                 state_    = GameState::Pause;
                 dblClickCell_ = -1; // fresh key: pairs never cross screens
-                chestSel_ = 0; // cursor starts on the first stack
                 audio_.play(Sfx::Confirm, 1.f);
             } else if (buildingIdx_ >= 0) {
                 // A door under the player: step inside. Below the fast verbs

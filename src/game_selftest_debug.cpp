@@ -297,7 +297,6 @@ int Game::debugSelfTest() {
 
         uiMode_   = UiModal::None;
         state_    = GameState::Game;
-        chestSel_ = 0;
         onKeyPressed(K::E);
         check(uiMode_ == UiModal::Chest && state_ == GameState::Pause,
               "E opens the container screen over the FROZEN run");

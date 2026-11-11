@@ -310,7 +310,7 @@ int Game::run() {
 
     // APOC_TORCH: hand the run a torch and SELECT it before frame 0 — MUST
     // sit AFTER the AUTOSTART startRun() above, or the fresh-run reset wipes
-    // the torch before the first frame., so the
+    // the torch before the first frame. Armed AFTER startRun so the light
     // pool target is the torch radius from the FIRST render (lightROut_ is
     // still -1 there → it snaps to the settled value, no boot sweep). The
     // smoothing itself is asserted in APOC_TORCH_TEST; this only arms the
