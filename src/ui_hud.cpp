@@ -7,6 +7,7 @@
 // screenshots + the spawn-frame hash), so a byte difference here is a bug in
 // THIS split, not an intended change.
 
+#include "config.hpp"      // WIN_DAYS (the day counter's goal chip)
 #include "ui.hpp"          // HudParams, modal geometry, MainMenu/Pause indices
 #include "ui_draw_text.hpp" // textRow / textMid (shared with ui.cpp)
 #include "text_cache.hpp"   // drawToast's cachedText + placeText
@@ -230,11 +231,18 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
         // Two literal format strings instead of a `fmt` variable: -Wformat=2
         // (-Wformat-nonliteral) can't verify a runtime format, and splicing
         // the words around %s would silently re-space the line — each branch
-        // keeps its original literal, output is byte-identical.
+        // keeps its original literal, output is byte-identical. The goal
+        // "/ 50" is appended only while the run is still going: the win
+        // condition lived in code and the win screen alone, so a player on
+        // day 12 had no way to know there WAS a number to reach.
         if (zh)
-            std::snprintf(day, sizeof day, "第 %d 天", p.days);
+            std::snprintf(day, sizeof day,
+                          p.days < WIN_DAYS ? "第 %d / %d 天" : "第 %d 天",
+                          p.days, WIN_DAYS);
         else
-            std::snprintf(day, sizeof day, "Day %d", p.days);
+            std::snprintf(day, sizeof day,
+                          p.days < WIN_DAYS ? "Day %d / %d" : "Day %d",
+                          p.days, WIN_DAYS);
         CachedText ct = cachedText(font, std::string_view(day), DAY_SIZE);
         ct.text.setFillColor(A(sf::Color(240, 200, 80)));
         // Anchor the INK top (bounds.position.y is the layout offset), so
