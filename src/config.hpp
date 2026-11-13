@@ -50,6 +50,17 @@ constexpr float MC_STARVE_FLOOR_HP = 1.f;   // Normal difficulty: stops at 1 HP
 constexpr float MC_DEHYDRATE_INTERVAL = 4.f;
 constexpr float MC_DEHYDRATE_FLOOR_HP = 1.f;
 constexpr float MC_SPRINT_FOOD_MIN = 7.f;   // sprint needs food > 6
+// ── Sleep (R in a Safe district at night) ────────────────────────────────
+// Skips the rest of the night to 06:00: the dangerous hours pass without
+// you, at a price. You must be fed to fall asleep (the same 7-point floor
+// sprint uses — a starving body cannot rest), the skipped hours drain BOTH
+// meters, and every night drop you did not fight for is gone. The heal is
+// slow (1 HP per skipped game-hour) and capped at MC_HP_MAX: a shelter is
+// recovery, not a medkit. The trade is the point — skipping nights is how a
+// long run stays playable, but crafting materials only come from corpses.
+constexpr float MC_SLEEP_FOOD_MIN = 7.f;    // need hunger AND thirst ≥ this
+constexpr float MC_SLEEP_EXHAUST_PER_HOUR = 2.f; // exhaustion per game-hour
+constexpr float MC_SLEEP_HEAL_PER_HOUR    = 1.f; // HP per game-hour
 constexpr float MC_BOOST_INTERVAL = 0.5f;   // Java saturation boost (full food)
 // Fast-path cost is 6.0 exhaustion/HP (= MC_REGEN_EXHAUST) routed through
 // addExhaustion → 1.5 saturation/HP in steady state, like vanilla.

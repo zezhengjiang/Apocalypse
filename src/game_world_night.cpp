@@ -361,6 +361,16 @@ void Game::renderGameAndPause(float dt) {
     const auto sHud1 = tick();
     drawHotbar(window_, uiFont_, uiFontOk_, lang_, inv_, hudAlpha_,
                itemTex_, itemTexOk_);
+    // Contextual sleep hint: printed ONLY where R works (Safe district at
+    // night, no modal), so the surface never advertises a dead key. Sits in
+    // the free band between the pause list and the toast/name rows.
+    if (canRest() && uiFontOk_) {
+        ui_draw::textMid(window_, uiFont_,
+                         lang_ == Lang::ZH ? "按 R 睡到天亮"
+                                           : "R: sleep till dawn",
+                         15, sf::Color(240, 220, 140, 220),
+                         static_cast<float>(WIN_W) * 0.5f, 640.f);
+    }
     const auto s3 = tick();
     // Suppressed while a modal is up — the toast is re-drawn AFTER it below
     // so a load-failure message is never hidden behind the dialog that

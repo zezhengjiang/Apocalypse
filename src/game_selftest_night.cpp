@@ -516,11 +516,67 @@ int Game::nightSelfTest() {
         }
     }
 
+    // ── 8. Rest until dawn (R): the pacing valve ──────────────────────────
+    // Sleep exists so a 50-day run does not require watching every night,
+    // but it must be a TRADE, not a free skip: only a Safe district at
+    // night, only while fed, and the skipped hours drain BOTH meters. It
+    // heals slowly and, crossing the goal midnight, must win exactly like
+    // staying awake.
+    {
+        state_      = GameState::Game;
+        uiMode_     = UiModal::None;
+        inBuilding_ = -1;
+        lastBlockR_ = 2; // Shelter Center — the centre district is Safe
+        lastBlockC_ = 2;
+        days_ = 10;
+
+        // Daytime: nothing to skip, so R is inert and the clock is untouched.
+        timeOfDay_ = 0.5f; // noon
+        check(!canRest(), "noon in a Safe district: no night to skip (R inert)");
+        restUntilDawn();
+        check(timeOfDay_ == 0.5f,
+              "…and restUntilDawn() leaves the clock alone by day");
+
+        // Night in a Normal district: unsafe, so no sleep.
+        lastBlockR_ = 1; // Deadmall — Normal
+        timeOfDay_  = 0.92f; // ~22:00
+        check(!canRest(), "night in a Normal district: no bed");
+        lastBlockR_ = 2;
+
+        // Safe + night + fed: skip to 06:00, pay both meters, heal slowly.
+        timeOfDay_ = 0.92f;
+        survival_.hunger.level = 15.f;
+        survival_.thirst.level = 15.f;
+        survival_.hunger.exhaustion = survival_.thirst.exhaustion = 0.f;
+        survival_.hunger.saturation = survival_.thirst.saturation = 0.f;
+        survival_.health = 10.f;
+        toastTimer_ = 0.f;
+        check(canRest(), "Safe + night + fed: R is live");
+        restUntilDawn();
+        check(std::fabs(timeOfDay_ - MC_DAY_START_T) < 1e-5f,
+              "sleep lands exactly on the 06:00 day-start fraction");
+        check(days_ == 11, "sleeping through midnight ticks the day counter");
+        check(survival_.hunger.level < 15.f && survival_.thirst.level < 15.f,
+              "the skipped hours are paid by BOTH meters (no free skip)");
+        check(survival_.health > 10.f, "a night's sleep heals (slowly)");
+        check(toastTimer_ > 0.f, "waking up confirms with a toast");
+
+        // The fed gate: a starving body cannot sleep, and nothing moves.
+        timeOfDay_ = 0.92f;
+        days_ = 11;
+        survival_.hunger.level = MC_SLEEP_FOOD_MIN - 1.f;
+        survival_.thirst.level = 15.f;
+        const float hp0 = survival_.health;
+        restUntilDawn();
+        check(timeOfDay_ == 0.92f && days_ == 11 && survival_.health == hp0,
+              "too hungry to sleep: refused, clock/health untouched");
+    }
+
 
     if (fails == 0)
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
                     "safe-heal/dusk-hint-window/night-drops/"
-                    "survival-economy+dehydration "
+                    "survival-economy+dehydration/rest-until-dawn "
                     "asserted at noon, dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);

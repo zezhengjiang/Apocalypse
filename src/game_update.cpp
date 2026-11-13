@@ -107,6 +107,60 @@ void Game::updateClock(float dt) {
     }
 }
 
+bool Game::canRest() const {
+    if (state_ != GameState::Game || uiMode_ != UiModal::None)
+        return false; // a menu/modal owns the frame; R must not act behind it
+    if (inBuilding_ >= 0)
+        return false; // interiors are their own (already safe) screen, not beds
+    if (district(lastBlockR_, lastBlockC_).tag != DistrictTag::Safe)
+        return false;
+    // Daytime has no night to skip. This is also the hint's gate: the key is
+    // advertised only where it works.
+    return timeOfDay_ >= MC_NIGHT_START_T || timeOfDay_ < MC_DAY_START_T;
+}
+
+void Game::restUntilDawn() {
+    if (!canRest())
+        return; // daytime / unsafe / indoors / modal: R is inert, no toast
+    if (survival_.hunger.level < MC_SLEEP_FOOD_MIN ||
+        survival_.thirst.level < MC_SLEEP_FOOD_MIN) {
+        toast_ = lang_ == Lang::ZH
+                     ? "太饿或太渴，睡不着（饥饿与口渴都要 ≥ 7）"
+                     : "Too hungry or thirsty to sleep (need both >= 7)";
+        toastTimer_ = 2.0f;
+        audio_.play(Audio::Sfx::Fail, 1.f);
+        return;
+    }
+
+    // How much of the cycle the night has left: 21:00..24:00 wraps through
+    // midnight, 00:00..06:00 is a plain remainder to the dawn fraction.
+    const float skipped = (timeOfDay_ >= MC_NIGHT_START_T)
+                              ? (1.f - timeOfDay_) + MC_DAY_START_T
+                              : MC_DAY_START_T - timeOfDay_;
+    const float hours = skipped * 24.f;
+
+    // ONE time writer: updateClock() advances days_ across midnight, re-arms
+    // the dusk latch and evaluates the WIN_DAYS victory on this same call —
+    // sleeping through the final midnight must win exactly like staying up.
+    updateClock(skipped * MC_DAY_CYCLE_SEC);
+
+    // The price: both meters pay for the hours that passed, and the shelter
+    // heals slowly. addExhaustion keeps the MC saturation-first rule, so a
+    // full buffer absorbs part of it.
+    addExhaustion(survival_.hunger, hours * MC_SLEEP_EXHAUST_PER_HOUR);
+    addExhaustion(survival_.thirst, hours * MC_SLEEP_EXHAUST_PER_HOUR);
+    survival_.health = std::min(
+        MC_HP_MAX, survival_.health + hours * MC_SLEEP_HEAL_PER_HOUR);
+
+    if (state_ == GameState::Game) { // a sleep that won shows the win card
+        toast_ = lang_ == Lang::ZH
+                     ? "睡到天亮 · 第 " + std::to_string(days_) + " 天"
+                     : "Slept until dawn · Day " + std::to_string(days_);
+        toastTimer_ = 2.5f;
+        audio_.play(Audio::Sfx::Confirm, 1.f);
+    }
+}
+
 std::tuple<int, int> Game::updateInput() {
     // ── Input (no diagonal: only one axis at a time) ──
     int dirR = 0, dirC = 0;

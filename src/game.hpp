@@ -89,6 +89,12 @@ private:
     // never cached in members, so the simulation cannot diverge.
     void updateAutosave(float dt);      // FIRST: the ONLY autoSaveTimer_ advance
     void updateClock(float dt);         // the ONLY timeOfDay_/days_ advance
+    // Sleep (R): true while the run is in a Safe district at night with no
+    // modal up — i.e. exactly when restUntilDawn() can do something. Draw
+    // uses it for the contextual hint, so the key is advertised only where
+    // it works (the HUD's no-dead-keys rule).
+    bool canRest() const;
+    void restUntilDawn();               // skips to 06:00 through updateClock
     // Task 4: torch fuel — burns while darkness() > TORCH_BURN_DARK_MIN and
     // the SELECTED slot holds a torch; one TORCH_BURN_TICK_SEC of fixed-dt
     // (same determinism policy as the timers around it) spends one dur.

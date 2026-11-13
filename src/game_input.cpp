@@ -186,6 +186,10 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             // the pause list, just one keystroke closer to the action.
             openCraftModal();
             audio_.play(Sfx::MenuMove, 1.f);
+        } else if (key == K::R) {
+            // Sleep through the night in a Safe district (canRest gates it;
+            // the HUD hint appears only where it works).
+            restUntilDawn();
         } else if (key == K::E) {
             // Indoors: E on the exit mat walks you back out. It sits ABOVE
             // the containers so the way home is never ambiguous.
