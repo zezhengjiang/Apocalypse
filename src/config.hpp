@@ -166,24 +166,9 @@ constexpr float DANGER_MAX          = 1.4f;   // 150×1.3×1.4 = 273 < 312
 // transient run state, never serialized) so the goal cannot drift with the
 // save format.
 //
-// The lines close the arc the intro opens: the narration promises a rumour
-// ("head for the Last Sanctuary"), page 3 warns the nights get worse — and
-// this is what surviving all fifty of them buys. `const char*` (not
-// `char*`): a string literal is const, and C++11 forbids dropping that.
+// The overlay's copy lives in ui_hud.cpp's drawWinOverlay (the three lines
+// the player actually reads); this file only owns the countdown.
 constexpr int WIN_DAYS = 50;
-constexpr char  WIN_TITLE_ZH[] = "末日圣所";
-constexpr char  WIN_TITLE_EN[] = "Last Sanctuary";
-constexpr const char* WIN_TEXT_ZH[] = {
-    "第五十天。你活到了没人活到的日子。",
-    "末日圣所的门，真的存在。",
-    "你走了进去。",
-};
-constexpr const char* WIN_TEXT_EN[] = {
-    "Day fifty. You lived to a day nobody else reached.",
-    "The Last Sanctuary's door was real.",
-    "You walked in.",
-};
-constexpr int WIN_TEXT_COUNT = 3;
 
 // ── Lantern (the player's always-on basic light pool) ────────────────────
 // NOT an item (per the batch spec): a pool around the player that the
