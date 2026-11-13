@@ -44,6 +44,11 @@ constexpr float MC_REGEN_FOOD_MIN = 18.f;
 constexpr float MC_REGEN_EXHAUST  = 6.f;    // exhaustion per 1 HP healed
 constexpr float MC_STARVE_INTERVAL = 4.f;   // food = 0: 1 HP per 4 s
 constexpr float MC_STARVE_FLOOR_HP = 1.f;   // Normal difficulty: stops at 1 HP
+// Thirst is our own second meter (MC has none), so its EMPTY end mirrors the
+// starvation rule instead of being a decorative bar: 1 HP per interval down to
+// the same floor. Both empty → both rules tick. Neither alone can kill.
+constexpr float MC_DEHYDRATE_INTERVAL = 4.f;
+constexpr float MC_DEHYDRATE_FLOOR_HP = 1.f;
 constexpr float MC_SPRINT_FOOD_MIN = 7.f;   // sprint needs food > 6
 constexpr float MC_BOOST_INTERVAL = 0.5f;   // Java saturation boost (full food)
 // Fast-path cost is 6.0 exhaustion/HP (= MC_REGEN_EXHAUST) routed through

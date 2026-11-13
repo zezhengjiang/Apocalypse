@@ -491,12 +491,36 @@ int Game::nightSelfTest() {
                   "starving grinds to MC_STARVE_FLOOR_HP and STOPS (no death)");
             check(!s.dead(), "…s.dead() stays false while starving");
         }
+        // Dehydration is the thirst meter's mirror of that rule: an empty
+        // bar must COST HP, or the meter is decoration and Water is a pure
+        // gain. Hunger is held mid-range so regen/starvation cannot mask it.
+        {
+            Survival s{};
+            s.thirst.level = 0.f;
+            s.hunger.level = 10.f; // no regen, no starvation: isolate thirst
+            s.health = 10.f;
+            for (int i = 0; i < 40; ++i) // 40 × 4 s ≫ time to reach the floor
+                updateSurvival(s, 0.f, MC_DEHYDRATE_INTERVAL);
+            check(s.health == MC_DEHYDRATE_FLOOR_HP,
+                  "thirst 0 grinds to MC_DEHYDRATE_FLOOR_HP and STOPS");
+            check(!s.dead(), "…dehydration alone never kills either");
+
+            Survival ok{};
+            ok.hunger.level = 10.f; // same isolation on the control
+            ok.thirst.level = MC_SPRINT_FOOD_MIN; // low, but not empty
+            ok.health = 10.f;
+            for (int i = 0; i < 40; ++i)
+                updateSurvival(ok, 0.f, MC_DEHYDRATE_INTERVAL);
+            check(ok.health == 10.f,
+                  "thirst > 0 never triggers dehydration damage");
+        }
     }
 
 
     if (fails == 0)
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
-                    "safe-heal/dusk-hint-window/night-drops/survival-economy "
+                    "safe-heal/dusk-hint-window/night-drops/"
+                    "survival-economy+dehydration "
                     "asserted at noon, dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);

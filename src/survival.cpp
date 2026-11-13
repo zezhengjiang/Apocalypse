@@ -93,4 +93,20 @@ void updateSurvival(Survival& s, float sprintMeters, float dt) {
     } else {
         s.starveTimer = 0.f;
     }
+
+    // ── Dehydration: the thirst meter's empty end must COST something, or
+    //    the blue bar is decoration and every Water item is a pure gain.
+    //    Same Normal-difficulty rule as starvation, on the thirst meter:
+    //    1 HP per interval down to the floor — dehydration alone never
+    //    kills either. Both meters empty → both timers tick independently. ──
+    if (s.thirst.level <= 0.f) {
+        s.dehydrateTimer += dt;
+        while (s.dehydrateTimer >= MC_DEHYDRATE_INTERVAL) {
+            s.dehydrateTimer -= MC_DEHYDRATE_INTERVAL;
+            if (s.health > MC_DEHYDRATE_FLOOR_HP)
+                s.health = std::max(MC_DEHYDRATE_FLOOR_HP, s.health - 1.f);
+        }
+    } else {
+        s.dehydrateTimer = 0.f;
+    }
 }

@@ -10,9 +10,11 @@
 // standing and walking are free, exactly like vanilla.
 //
 // `thirst` mirrors the hunger mechanics as a second meter (design choice:
-// MC has no thirst, but the user picked "same rules as hunger"). The
-// MC-specific effects keyed off hunger stay tied to hunger only:
-// sprint gate, natural regeneration and Normal-difficulty starvation.
+// MC has no thirst, but the user picked "same rules as hunger"). It is
+// drained by the same sprint exhaustion and its EMPTY end has the same
+// consequence as hunger's: dehydration grinds HP toward the 1-HP floor.
+// The effects that are MC-specific stay tied to hunger only — the sprint
+// gate, natural regeneration and Normal-difficulty starvation.
 struct McMeter {
     float level      = MC_FOOD_MAX;
     float saturation = MC_SATURATION0; // hidden; ≤ level, spent first
@@ -31,6 +33,7 @@ struct Survival {
                              // counter carries across the switch, like
                              // Minecraft's FoodData.tick
     float starveTimer = 0.f; // starvation damage (4 s, food = 0)
+    float dehydrateTimer = 0.f; // dehydration damage (4 s, thirst = 0)
     float safeTimer   = 0.f; // safe-zone rest heal (2 s, ×NIGHT_SAFE_HEAL_MULT when dark)
 
     bool dead() const { return health <= 0.f; }
@@ -54,7 +57,8 @@ void addExhaustion(McMeter& m, float amount);
 
 // Safe-zone rest: +1 internal HP (= 5 display units) per SAFE_HEAL_INTERVAL
 // seconds, max MC_HP_MAX, fully independent of the MC hunger rules (you can
-// rest back up even while starving — that is what makes a shelter a shelter).
+// rest back up even while starving or dehydrated — that is what makes a
+// shelter a shelter).
 // Caller gates it on actually standing in a Safe district and must zero
 // safeTimer on exit so no half-charged heal banks across the border.
 // `night` = Game::darkness() ∈ [0,1] shortens the interval by

@@ -116,7 +116,7 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
         << s.survival.thirst.level << ' ' << s.survival.thirst.saturation << ' '
         << s.survival.thirst.exhaustion << ' '
         << s.survival.regenTimer << ' ' << s.survival.starveTimer << ' '
-        << s.survival.safeTimer << '\n';
+        << s.survival.safeTimer << ' ' << s.survival.dehydrateTimer << '\n';
 
     out << "inv " << s.inv.selected << '\n';
     // v5: slot gains durability (weapons' whole state; 0 for everything
@@ -263,18 +263,35 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
     s.frame = pFrame;
     s.stepToggle = pStep != 0;
 
-    // survival <health> <hLv> <hSat> <hExh> <tLv> <tSat> <tExh> <regen> <starve> <safe>
-    if (!next() || !parseLine(line, "survival",
-                              s.survival.health,
-                              s.survival.hunger.level,
-                              s.survival.hunger.saturation,
-                              s.survival.hunger.exhaustion,
-                              s.survival.thirst.level,
-                              s.survival.thirst.saturation,
-                              s.survival.thirst.exhaustion,
-                              s.survival.regenTimer,
-                              s.survival.starveTimer,
-                              s.survival.safeTimer))
+    // survival <health> <hLv> <hSat> <hExh> <tLv> <tSat> <tExh> <regen> <starve> <safe> [dehydrate]
+    // v15 appends the dehydration accumulator; v≤14 files end at <safe>
+    // and load with dehydrateTimer = 0 (Survival's default).
+    const bool survivalParsed =
+        version >= 15
+            ? (next() && parseLine(line, "survival",
+                                   s.survival.health,
+                                   s.survival.hunger.level,
+                                   s.survival.hunger.saturation,
+                                   s.survival.hunger.exhaustion,
+                                   s.survival.thirst.level,
+                                   s.survival.thirst.saturation,
+                                   s.survival.thirst.exhaustion,
+                                   s.survival.regenTimer,
+                                   s.survival.starveTimer,
+                                   s.survival.safeTimer,
+                                   s.survival.dehydrateTimer))
+            : (next() && parseLine(line, "survival",
+                                   s.survival.health,
+                                   s.survival.hunger.level,
+                                   s.survival.hunger.saturation,
+                                   s.survival.hunger.exhaustion,
+                                   s.survival.thirst.level,
+                                   s.survival.thirst.saturation,
+                                   s.survival.thirst.exhaustion,
+                                   s.survival.regenTimer,
+                                   s.survival.starveTimer,
+                                   s.survival.safeTimer));
+    if (!survivalParsed)
         return false;
     if (!allFinite(s.survival.health,
                    s.survival.hunger.level, s.survival.hunger.saturation,
@@ -282,7 +299,7 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
                    s.survival.thirst.level, s.survival.thirst.saturation,
                    s.survival.thirst.exhaustion,
                    s.survival.regenTimer, s.survival.starveTimer,
-                   s.survival.safeTimer))
+                   s.survival.safeTimer, s.survival.dehydrateTimer))
         return false;
 
     // inv <selected>

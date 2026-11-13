@@ -71,6 +71,10 @@
 //        <dur>`). Older files had no ground-item durability; lifetime items
 //        load at full durability, matching the behavior of those builds (a
 //        pre-v14 torch on the floor was an endless torch).
+//   v15 — the survival line carries `dehydrateTimer` as its last field (the
+//        thirst meter's starvation-mirror accumulator). v≤14 files load with
+//        0 — a fresh 4 s cycle, the only honest default for a rule those
+//        builds did not have.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -117,7 +121,7 @@
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 14;
+inline constexpr int SAVE_VERSION = 15;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──

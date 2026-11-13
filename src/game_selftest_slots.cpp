@@ -143,6 +143,7 @@ int Game::slotsSelfTest() {
     survival_.health = 7.5f;
     survival_.hunger.level = 13.f;
     survival_.hunger.saturation = 4.25f;
+    survival_.dehydrateTimer = 2.75f; // v15 field: must ride the file
     inv_.add(ItemType::Water, -1);
     inv_.selected = 3;
     toast_ = "测试 slot round-trip";
@@ -159,6 +160,7 @@ int Game::slotsSelfTest() {
 
     player_.x = -1.f; // scramble: only the file can restore these
     survival_.health = 1.f;
+    survival_.dehydrateTimer = 0.f; // would pass a lazy test if not scrambled
     inv_ = Inventory{};
     toast_ = "scrambled";
     days_ = 7;
@@ -174,6 +176,8 @@ int Game::slotsSelfTest() {
         check(survival_.hunger.level == 13.f &&
                   survival_.hunger.saturation == 4.25f,
               "hunger round-trip");
+        check(survival_.dehydrateTimer == 2.75f,
+              "dehydration accumulator round-trip (v15 field)");
         check(inv_.selected == 3 &&
                   inv_.slots[0].type == ItemType::Water &&
                   inv_.slots[0].count == 1,
@@ -291,6 +295,13 @@ int Game::slotsSelfTest() {
                                   type, static_cast<double>(x),
                                   static_cast<double>(y));
                     l = buf;
+                }
+                // v15 appends the dehydration accumulator to the survival
+                // line; a v≤14 body ended at <safe>, so peel the last field.
+                // Same structural-trim rule as the other format growths.
+                if (toVersion < 15 && l.rfind("survival ", 0) == 0) {
+                    const auto sp = l.rfind(' ');
+                    l = l.substr(0, sp);
                 }
                 const bool dropWarn = toVersion < 3 && l.rfind("warn ", 0) == 0;
                 const bool dropClock = toVersion < 2 &&
@@ -640,6 +651,25 @@ int Game::slotsSelfTest() {
                   "v8 stamps through: the same Herb row parses (≤ Poultice)");
         }
 
+        // v14 → v15: the survival line predates the dehydration accumulator.
+        // The same body stamped v14 must load with the field at 0 and every
+        // other survival value intact — the free-upgrade path for real v14
+        // saves. (The v15 half is the round-trip check in step 3 above.)
+        {
+            const std::filesystem::path v14Path = upgDir / "old_v14.apoc";
+            {
+                std::ofstream o(v14Path, std::ios::binary | std::ios::trunc);
+                o << strip(14);
+            }
+            SaveState v14s;
+            check(saveRead(v14Path, v14s),
+                  "v14 file parses under the current SAVE_VERSION");
+            check(v14s.survival.dehydrateTimer == 0.f &&
+                      v14s.survival.health == 7.5f &&
+                      v14s.survival.hunger.level == 13.f,
+                  "v14→v15: dehydration timer defaults to 0, payload intact");
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -661,7 +691,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v8..v1 upgrades + item-type value gate, "
+                    "v1..v15 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

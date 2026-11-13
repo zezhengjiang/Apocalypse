@@ -617,6 +617,12 @@ int Game::itemsSelfTest() {
                             if (si >= HOTBAR_SLOTS)
                                 continue; // v11 backpack rows
                         }
+                        // v15 appends the dehydration accumulator to the
+                        // survival line; a real v6 body ended at <safe>.
+                        if (ln.rfind("survival ", 0) == 0) {
+                            const auto sp = ln.rfind(' ');
+                            ln = ln.substr(0, sp);
+                        }
                         out2 += ln + "\n";
                     }
                     text = std::move(out2);
