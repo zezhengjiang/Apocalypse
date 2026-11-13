@@ -250,11 +250,90 @@ def gen_confirm():
                       for x, e in zip(t, env)])
 
 
+# ── ambience loops (Audio::Amb; day / night, seamless by crossfade) ──────
+
+def seamless(samples, fade):
+    """Make a clip loop without a click: crossfade the tail into the head.
+
+    The head's first `fade` samples fade IN over the body's final `fade`
+    samples while the original tail fades OUT — so the body ENDS on the
+    head's value, and the wrap end→start lands on ~the same sample: no
+    click at the loop point."""
+    head = samples[:fade]
+    body = samples[: len(samples) - fade]
+    n = len(body)
+    for i in range(fade):
+        t = i / fade
+        body[n - fade + i] = body[n - fade + i] * (1.0 - t) + head[i] * t
+    return body
+
+
+def gen_amb_day():
+    """~6 s seamless loop: soft wind bed + sparse birdsong.
+
+    Day ambience must sit UNDER everything (it plays forever), so the bed
+    is low-passed noise at very low level and the birds are short FM
+    chirps, each fully inside the clip, times drawn from the shared seeded
+    rnd — byte-identical output every run like every other clip."""
+    n = int(6.0 * SR)
+    t = t_values(n)
+    # Wind bed: filtered noise under two slow "gust" swells across the loop.
+    bed_src = lowpass(white(n), 0.12)
+    bed = [b * (0.55 + 0.45 * math.sin(2.0 * math.pi * 2.0 * x / n + 0.7))
+           for b, x in zip(bed_src, t)]
+    # Birds: 5 chirps, each 2-3 quick up-sweeps around 2.5-4 kHz.
+    out = list(bed)
+    for k in range(5):
+        start = int((0.3 + 1.05 * k + rnd.uniform(0.0, 0.35)) * SR)
+        for rep in range(rnd.randint(2, 3)):
+            dur = rnd.uniform(0.045, 0.075)
+            cn = int(dur * SR)
+            if start + cn >= n:
+                break
+            f0 = rnd.uniform(2300.0, 3100.0)
+            ph = sweep_phase(f0, f0 * rnd.uniform(1.25, 1.45), cn)
+            env = exp_decay(cn, dur * 0.45)
+            for i, (p, e) in enumerate(zip(ph, env)):
+                out[start + i] += 0.16 * math.sin(p) * e
+            start += cn + int(rnd.uniform(0.02, 0.05) * SR)
+    return normalize(softclip(seamless(out, int(0.05 * SR))))
+
+
+def gen_amb_night():
+    """~6 s seamless loop: low drone + rhythmic crickets.
+
+    The night side of the same economy: a 55 Hz drone keeps the darkness
+    audible without ever competing with hurt/kill, and the crickets are
+    short 4.2 kHz pulse triplets on a steady grid — the clock of the
+    night. Same seamless() crossfade so the loop point is inaudible."""
+    n = int(6.0 * SR)
+    t = t_values(n)
+    drone = [0.22 * math.sin(2.0 * math.pi * 55.0 * x) +
+             0.10 * math.sin(2.0 * math.pi * 110.0 * x + 1.3)
+             for x in t]
+    air = [0.10 * b for b in lowpass(white(n), 0.08)]
+    out = [d + a for d, a in zip(drone, air)]
+    # Crickets: 8 triplets of 30 ms pulses, ~4.2 kHz, steady 0.70 s grid.
+    # The grid starts at 0.4 s ON PURPOSE: a transient on the very first
+    # samples would sit inside the loop crossfade region and put a cricket
+    # chirp on the seam. Last triplet ends at ~5.5 s, clear of the tail.
+    for k in range(8):
+        base = int((0.40 + k * 0.70) * SR)
+        for rep in range(3):
+            start = base + rep * int(0.09 * SR)
+            pn = int(0.030 * SR)
+            for i in range(pn):
+                e = math.exp(-(i / SR) / 0.010)
+                out[start + i] += 0.12 * math.sin(
+                    2.0 * math.pi * 4200.0 * (i / SR)) * e
+    return normalize(softclip(seamless(out, int(0.05 * SR))))
+
+
 # Order mirrors Audio::Sfx (audio.hpp) so the two files stay readable side
 # by side: step, swing, hit, hurt, pickup, use, fail, death, menumove,
 # confirm, kill. 'kill' is LAST on purpose: the shared seeded rnd is only
-# consumed by step/swing/hit/kill, so appending it can never change a byte
-# of the ten clips that shipped before it (verified by md5 after a regen).
+# consumed by step/swing/hit/kill/amb-day, so appending it can never change
+# a byte of the clips that shipped before it (verified by md5 after a regen).
 SOUNDS = {
     'step': gen_step,
     'swing': gen_swing,
@@ -267,6 +346,8 @@ SOUNDS = {
     'menumove': gen_menumove,
     'confirm': gen_confirm,
     'kill': gen_kill,
+    'amb_day': gen_amb_day,
+    'amb_night': gen_amb_night,
 }
 
 out_dir = os.path.join(ROOT, 'sounds')

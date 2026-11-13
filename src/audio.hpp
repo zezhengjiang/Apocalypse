@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <optional>
 
-// ── Sound effects ───────────────────────────────────────────────────
+// ── Sound effects + ambience ────────────────────────────────────────
 // Ten one-shot SFX, ONE FIXED Voice each. Never put these in a
 // reallocating container: sf::Sound keeps a raw pointer into its
 // sf::SoundBuffer, and moving a Voice would silently stop a playing
@@ -26,9 +26,16 @@ public:
         Count,
     };
 
-    // Load <soundsRoot>/<name>.wav for every SFX, then probe the playback
-    // device. False = silent game; logs one line per failure and returns —
-    // partial state is fine, the game continues either way. Never throws.
+    // The two ambient beds. These are NOT Sfx: they LOOP for as long as
+    // their phase lasts (the one-shot restart semantics would make a loop
+    // stutter every few seconds), so they get their own voices, their own
+    // volumes and a setLoop() the SFX voices never touch.
+    enum class Amb { Day, Night, Count };
+
+    // Load <soundsRoot>/<name>.wav for every SFX + ambience bed, then probe
+    // the playback device. False = silent game; logs one line per failure and
+    // returns — partial state is fine, the game continues either way. Never
+    // throws.
     bool init(const std::filesystem::path& soundsRoot);
 
     bool available() const { return ok_; }
@@ -47,6 +54,25 @@ public:
     // no Sound::isPlaying() — it is getStatus() == Playing).
     bool isPlaying(Sfx s) const;
 
+    // Ambience: starts `a` looping (and stops the opposite bed). Safe to
+    // call every frame with the SAME phase — a no-op then, not a restart,
+    // which is what lets the caller drive it from darkness() directly.
+    // Mute and !ok_ silence it like play(); Amb::Count stops both beds.
+    void ambience(Amb a);
+
+    // True when the bed is currently the one playing (harness probe).
+    // Reads the SOUND's status, not just the intent flag, so a bed that
+    // failed to start (or was restarted from 0 by a stray same-bed call
+    // that raced a stop) is caught by the audio selftest.
+    bool isAmbience(Amb a) const;
+
+    // Harness-only: how many FRAME-COUNTED restarts the beds took since
+    // init — ambience() with the SAME bed must be a free no-op (the caller
+    // drives it every frame), so this counter may only move on a real
+    // phase change. Exposed because "no restart" is the contract, and only
+    // the class can observe one.
+    int ambienceStarts() const { return ambStarts_; }
+
     // Mute is a plain stored flag (no sf::Listener calls needed).
     void setMuted(bool m) { muted_ = m; }
     bool muted() const { return muted_; }
@@ -57,6 +83,9 @@ private:
         std::optional<sf::Sound> snd;          // sf::Sound has no default ctor
     };
     std::array<Voice, static_cast<int>(Sfx::Count)> voices_{};
+    std::array<Voice, static_cast<int>(Amb::Count)> amb_{}; // loop beds
     bool ok_ = false, muted_ = false;
     int  loaded_ = 0;
+    std::optional<Amb> ambNow_;   // which bed is playing (nullopt = none)
+    int  ambStarts_ = 0;          // real bed starts (same-bed no-ops excluded)
 };

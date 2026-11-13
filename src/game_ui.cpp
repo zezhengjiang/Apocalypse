@@ -37,6 +37,12 @@ void Game::renderMenu(float dt) {
     if (uiMode_ != UiModal::None && toastTimer_ > 0.f)
         toastTimer_ = std::max(0.f, toastTimer_ - dt);
 
+    // No world on the menu → no world sounds. The ambient bed belongs to
+    // the run (it is driven by updateHudTimers in Game); a death → menu
+    // would otherwise leave the night crickets chirping over the title
+    // forever. ambience(Count) is a no-op when nothing plays.
+    audio_.ambience(Audio::Amb::Count);
+
     // The 读取存档 row exists only while a slot does (never a greyed row —
     // it is hidden), so a cursor left on it by death/new-game (which clears
     // the store) clamps to 开始游戏 before anything is drawn or navigated.

@@ -100,8 +100,7 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             state_ = GameState::Pause;
             attackNow_ = false; // a Space in this batch must not survive the pause
         } else if (state_ == GameState::Pause) {
-            state_ = GameState::Game;
-        } else if (state_ == GameState::Dead) {
+            state_ = GameState::Game;        } else if (state_ == GameState::Dead) {
             state_ = GameState::Menu;
         } else if (state_ == GameState::Won) {
             state_ = GameState::Menu;
@@ -112,6 +111,13 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
     // ── Mute toggle (M) — works in every state; Escape stays silent ──
     if (key == K::M) {
         audio_.setMuted(!audio_.muted());
+        // Mute silences the ambient bed TOO — and unmuting must bring it
+        // back. ambience() restarts from 0 after a stop, which is the
+        // honest behaviour for "I turned the world back on"; the same-bed
+        // no-op rule only applies to the every-frame driver in
+        // updateHudTimers, which never runs while the flag was down.
+        if (audio_.muted())
+            audio_.ambience(Audio::Amb::Count);
         return;
     }
 

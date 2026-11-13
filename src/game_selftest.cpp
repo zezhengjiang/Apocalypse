@@ -178,8 +178,11 @@ int Game::audioSelfTest() {
     // Mute must start (and end) false — a stray flag would fake (b).
     audio_.setMuted(false);
 
-    // (a) Buffers: independent of any playback device.
-    const int want = static_cast<int>(Audio::Sfx::Count);
+    // (a) Buffers: independent of any playback device. Sfx + the two
+    //     ambience beds (Sfx::Count + Amb::Count) — a missing bed is as
+    //     much an asset-tree defect as a missing one-shot.
+    const int want = static_cast<int>(Audio::Sfx::Count) +
+                     static_cast<int>(Audio::Amb::Count);
     if (audio_.loadedCount() != want) {
         std::printf("[audiotest] FAIL: only %d/%d buffers loaded (missing or "
                     "corrupt wav in sounds/)\n",
@@ -221,12 +224,45 @@ int Game::audioSelfTest() {
     if (audio_.muted())
         fail("muted() still true after setMuted(false)");
 
-    // Smoke: touch every voice (any throw or crash would abort the harness).
-    for (int i = 0; i < want; ++i)
+    // Smoke: touch every SFX voice (any throw or crash would abort the
+    // harness). The beds get their own smoke below — the Sfx enum is the
+    // only thing these voices are indexed by.
+    const int sfxCount = static_cast<int>(Audio::Sfx::Count);
+    for (int i = 0; i < sfxCount; ++i)
         audio_.play(static_cast<Audio::Sfx>(i), 1.f);
 
-    std::printf("[audiotest] PASS %d/%d buffers, device present, playback and "
-                "mute gating OK\n",
+    // Ambience contract: start Day, it is the bed; switch to Night, Day
+    // stops and Night loops; Amb::Count stops everything. The same-bed
+    // call is a no-op (a restart every frame would click forever).
+    audio_.ambience(Audio::Amb::Day);
+    if (!audio_.isAmbience(Audio::Amb::Day))
+        fail("ambience(Day) did not start the day bed");
+    audio_.ambience(Audio::Amb::Day);
+    if (!audio_.isAmbience(Audio::Amb::Day))
+        fail("a repeated ambience(Day) call restarted/stopped the bed");
+    audio_.ambience(Audio::Amb::Night);
+    if (audio_.isAmbience(Audio::Amb::Day))
+        fail("switching beds left the day bed playing");
+    if (!audio_.isAmbience(Audio::Amb::Night))
+        fail("ambience(Night) did not start the night bed");
+    audio_.setMuted(true);
+    audio_.ambience(Audio::Amb::Day);
+    if (audio_.isAmbience(Audio::Amb::Day))
+        fail("muted ambience() started a bed");
+    audio_.setMuted(false);
+    audio_.ambience(Audio::Amb::Count);
+    if (audio_.isAmbience(Audio::Amb::Night) ||
+        audio_.isAmbience(Audio::Amb::Day))
+        fail("ambience(Count) did not stop the beds");
+    // Start-count contract: Day(start) → Day again (no-op) → Night(start)
+    // → muted Day (refused) → Count(stop) = exactly TWO real starts. The
+    // same-bed call MUST NOT restart the loop (the run drives ambience()
+    // every frame; a restart per call would click the bed into stutters).
+    if (audio_.ambienceStarts() != 2)
+        fail("bed starts counted wrong (a same-bed call restarted a loop)");
+
+    std::printf("[audiotest] PASS %d/%d buffers, device present, playback, "
+                "mute gating and ambience bed switching OK\n",
                 audio_.loadedCount(), want);
     audio_.setMuted(false); // leave the flag clean, whatever happened above
     return fails == 0 ? 0 : 1;

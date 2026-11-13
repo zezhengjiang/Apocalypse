@@ -29,8 +29,7 @@ tools/check.sh
 | CMake | ≥ 3.20 | |
 | C++ 编译器 | C++20 | GCC / Clang,项目按 `-Wall -Wextra -Wpedantic` 零警告维护 |
 | **SFML** | **3.x** | 必须 3,不是 2.x;需要 Graphics + Audio 两个组件 |
-| Python 3 | 可选 | 只有 `font` / `lint` / `art` 三个门需要,缺了就 SKIP |
-| `uv` | 可选 | 有它时上面前会自动拉取 fontTools / ruff / Pillow |
+| Python 3 | 可选 | 只有 `font` / `lint` / `art` 三个门需要,缺了就 SKIP || `uv` | 可选 | 有它时上面前会自动拉取 fontTools / ruff / Pillow |
 
 SFML 3 的获取方式(任选):
 
@@ -69,6 +68,8 @@ APOC_TEXT_DENSITY=2 ./Apocalypse       # 手动钉死字形栅格密度(默认�
 **箱子**: 世界里的战利品装在**木箱**里(只有敌人掉落还会留在地上)。走近按 **E** 打开**容器界面**——Minecraft 式布局:**上半是箱子的 36 格,下半是你自己的 36 格**。
 
 **夜晚掉落**: 白天打死僵尸的掉落和以前完全一样(3/4 概率,面包/水/罐头)。**天黑之后每具尸体都掉,掉的是一样合成材料**(布 / 木板 / 金属零件 / 酒精 / 草药——正好是全部配方消耗的那五样)。所以循环是:**白天搜刮是为了吃饱,夜里打架是为了攒绷带、火把、长矛的原料**。夜里出击才值得冒险;同一只僵尸的掉落由 id 决定,白天夜里各取一列,不会因为反复击杀而变。
+
+**环境音**: 游戏里一直有**环境底噪**,而且跟着昼夜走——白天是风声和鸟叫,入夜(画面变暗的同一道 ramp 过半时)换成低鸣和虫鸣。它是"世界的声音",不是音乐:音量压得很低,永远盖不住脚步/挥砍/受击。`M` 静音会连环境音一起关掉,回主菜单也会停掉(标题画面没有世界)。两段都是 6 秒无缝循环,由 `tools/generate_sfx.py` 确定性生成。
 
 **睡到天亮 (R)**: 夜里站在**安全区**(避难中心 / 荒废农田 / 霓虹夜市 / 末日圣所)按 **R**,把剩下的夜晚直接跳到 06:00。这是长局的节奏阀——50 天不必每一夜都熬。但它**不是免费跳过**:
 
@@ -165,7 +166,7 @@ src/            全部 C++ 源码(38 个 TU,按职责拆)
   text_cache.hpp      字形缓存 + 栅格密度(清晰度的关键)
 models/         贴图(玩家精灵、物品图标、特效)
 fonts/          Noto Sans CJK SC(UI 字体,~16MB,完整字形)
-sounds/         11 个音效
+sounds/         11 个音效 + 2 段昼夜环境音
 shaders/        postfx.frag(调色/夜晚/灯笼/颗粒,单 pass)
 tools/          素材生成 + 校验脚本 → 见 tools/README.md
 .github/        CI(12 个门禁)
@@ -191,7 +192,7 @@ tools/          素材生成 + 校验脚本 → 见 tools/README.md
 |---|---|
 | `APOC_SHOTS=<dir>` | 把第 N 帧写成 PNG(配合 `tools/shoot.sh`) |
 | `APOC_SHOTS_N=<n>` | 截第几帧(默认有校验,拒绝非法值) |
-| `APOC_UI=browser\|load\|craft\|debug\|bag\|confirm` | 先打开该弹窗再截图 |
+| `APOC_UI=browser\|load\|craft\|debug\|bag\|confirm\|help` | 先打开该弹窗再截图 |
 | `APOC_HURT` `APOC_SWING[=kill]` | 截图时强制受伤闪红 / 挥砍特效(后者可指定击杀) |
 | `APOC_AUTOSTART=1` | 跳过主菜单直接开局(性能与截图用) |
 | `APOC_TOD=<0..1>` | 固定时间点(0.5 = 正午) |

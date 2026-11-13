@@ -9,7 +9,7 @@
 |---|---|---|---|
 | `generate_effects.py` | 生成攻击特效贴图:4 方向刀光、命中爆裂、火花(固定种子,纯数学,重复运行字节一致) | `models/effects/*.png` | Pillow |
 | `generate_placeholders.py` | 生成 12 张玩家移动占位动画帧;**默认跳过已存在的帧**,`--force` 才覆盖 | `models/player_movement/player/*.png` | 无 |
-| `generate_sfx.py` | 生成 11 个音效 wav(固定种子,字节一致) | `sounds/*.wav` | 无(标准库 `wave`) |
+| `generate_sfx.py` | 生成 11 个音效 + 2 段昼夜环境音 wav(固定种子,字节一致) | `sounds/*.wav` | 无(标准库 `wave`) |
 | `generate_item_placeholders.py` | 生成尚无正式美术的物品图标占位图(材料/武器/成品/草药/绳索线共 14 个),**128×128(画的时候按 4× 授权)**,SDF + 覆盖率抗锯齿,带描边/渐变/高光;**默认跳过已存在的文件**,`--force` 才覆盖 | `models/things/<TypeName>.png` | 无(纯标准库) |
 | `verify_art.py` | 审计**全部美术资产**:物品图标(分辨率/抗锯齿/不裁切/不重样)+ 世界精灵(NPC 必须 190×307 且**脚贴底边**、箱子 128×128 且贴底、透明背景)(已注册为 CTest `art`) | 无(只读;打印报告) | Pillow |
 | `prepare_npc_sprites.py` | 把 AI 出的原始角色图(白底、1536×2304、人物不贴底)**标准化**成游戏精灵:剥白底(四角 flood fill)→ 裁到内容 → 等比缩放 → 190×307、脚贴底、水平居中 | `models/npc/*.png` | Pillow |

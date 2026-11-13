@@ -16,6 +16,11 @@ constexpr const char* kNames[] = {
     "kill",
 };
 
+// Ambience beds (same convention, mirrored to Audio::Amb).
+constexpr const char* kAmbNames[] = {
+    "amb_day", "amb_night",
+};
+
 // Per-SFX default playback volume (0..100, SFML's scale). Tweak HERE, not
 // at the call sites — call sites only pass pitch (footstep variation).
 constexpr float kVolumes[] = {
@@ -34,18 +39,33 @@ constexpr float kVolumes[] = {
           //           weight class as Hurt (it is the reward moment)
 };
 
+// Ambience plays FOREVER, so its level must clear the whole mix: loud
+// enough to hear the night arrive, quiet enough that Step at 45 still
+// reads as the loudest repeating rhythm.
+constexpr float kAmbVolumes[] = {
+    26.f, // Day   — wind + birds
+    30.f, // Night — drone + crickets (slightly hotter: darkness should land)
+};
+
 static_assert(sizeof(kNames) / sizeof(kNames[0]) ==
                   static_cast<int>(Audio::Sfx::Count),
               "kNames must list exactly one filename per Audio::Sfx");
 static_assert(sizeof(kVolumes) / sizeof(kVolumes[0]) ==
                   static_cast<int>(Audio::Sfx::Count),
               "kVolumes must list exactly one volume per Audio::Sfx");
+static_assert(sizeof(kAmbNames) / sizeof(kAmbNames[0]) ==
+                  static_cast<int>(Audio::Amb::Count),
+              "kAmbNames must list exactly one filename per Audio::Amb");
+static_assert(sizeof(kAmbVolumes) / sizeof(kAmbVolumes[0]) ==
+                  static_cast<int>(Audio::Amb::Count),
+              "kAmbVolumes must list exactly one volume per Audio::Amb");
 
 } // namespace
 
 bool Audio::init(const std::filesystem::path& soundsRoot) {
     ok_ = false;
     loaded_ = 0;
+    ambNow_.reset();
 
     // 1) Load every buffer. Any failure → one log line, silent game, done
     //    (loadFromFile returns false + writes sf::err(); it never throws).
@@ -60,12 +80,31 @@ bool Audio::init(const std::filesystem::path& soundsRoot) {
         }
         ++loaded_;
     }
+    // The beds load with the same all-or-nothing rule: a missing ambience
+    // wav is an asset-tree defect, not something to degrade around.
+    for (int i = 0; i < static_cast<int>(Amb::Count); ++i) {
+        const auto& name = kAmbNames[i];
+        if (!amb_[static_cast<std::size_t>(i)].buf.loadFromFile(
+                soundsRoot / (std::string(name) + ".wav"))) {
+            std::cerr << "[Apocalypse] audio: failed to load " << name
+                      << ".wav from " << soundsRoot
+                      << " — audio disabled\n";
+            return false;
+        }
+        ++loaded_;
+    }
 
     // 2) All buffers are in → bind the sounds (Sound is not default
     //    -constructible, so it is emplaced only once its buffer is ready).
     for (int i = 0; i < static_cast<int>(Sfx::Count); ++i) {
         Voice& v = voices_[static_cast<std::size_t>(i)];
         v.snd.emplace(v.buf);
+    }
+    for (int i = 0; i < static_cast<int>(Amb::Count); ++i) {
+        Voice& v = amb_[static_cast<std::size_t>(i)];
+        v.snd.emplace(v.buf);
+        v.snd->setLooping(true); // the one loop flag in the game — beds only
+        v.snd->setVolume(kAmbVolumes[i]);
     }
 
     // 3) Device probe. has_value() is the ONLY reliable probe: getStatus()
@@ -90,6 +129,37 @@ void Audio::play(Sfx s, float pitch) {
     v.snd->setVolume(kVolumes[i]);
     v.snd->setPitch(pitch);
     v.snd->play(); // restarts from 0 if already playing = one-shot semantics
+}
+
+void Audio::ambience(Amb a) {
+    // Stop both beds: Amb::Count, mute, or a dead device all land here.
+    const auto stopAll = [this] {
+        if (!ambNow_)
+            return;
+        Voice& cur = amb_[static_cast<std::size_t>(*ambNow_)];
+        if (cur.snd)
+            cur.snd->stop();
+        ambNow_.reset();
+    };
+    if (!ok_ || muted_ || a == Amb::Count) {
+        stopAll();
+        return;
+    }
+    // Same bed as now → nothing to do (the caller may call every frame).
+    if (ambNow_ == a)
+        return;
+    Voice& v = amb_[static_cast<std::size_t>(a)];
+    if (!v.snd)
+        return;
+    stopAll();
+    ambNow_ = a;
+    ++ambStarts_; // a REAL phase change: restart counted (see ambStarts_)
+    v.snd->setVolume(kAmbVolumes[static_cast<int>(a)]);
+    v.snd->play();
+}
+
+bool Audio::isAmbience(Amb a) const {
+    return ambNow_ == a && ok_;
 }
 
 bool Audio::isPlaying(Sfx s) const {
