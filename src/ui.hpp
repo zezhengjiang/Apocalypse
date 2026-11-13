@@ -27,8 +27,12 @@ enum MainMenuEntry {
     MENU_NEW_RUN  = 1, // 开始游戏 / New Game
     MENU_LANGUAGE = 2,
     MENU_DEBUG    = 3, // 调试模式 / Debug Mode → new run + debug panel (task 6)
-    MENU_EXIT     = 4,
-    MENU_COUNT    = 5,
+    MENU_HELP     = 4, // 操作说明 / Controls → the Help modal (appended
+                       // before Exit on purpose: MENU_DEBUG keeps index 3,
+                       // so its hit-test pins and the debug entry itself do
+                       // not move when a row is added)
+    MENU_EXIT     = 5,
+    MENU_COUNT    = 6,
 };
 
 // The debug row is UNCONDITIONAL — always drawn, always navigable (the
@@ -41,8 +45,10 @@ enum PauseMenuEntry {
     PAUSE_CONTINUE  = 1,
     PAUSE_SAVE      = 2, // saveRun() + toast, STAY in Pause (no exit)
     PAUSE_LOAD      = 3, // → slot browser (greyed like MENU_LOAD if none)
-    PAUSE_MAIN_MENU = 4, // deliberately does NOT save — ask first (confirm)
-    PAUSE_COUNT     = 5,
+    PAUSE_HELP      = 4, // 操作说明 / Controls → the SAME Help modal the
+                         // main menu opens (one screen, one source)
+    PAUSE_MAIN_MENU = 5, // deliberately does NOT save — ask first (confirm)
+    PAUSE_COUNT     = 6,
 };
 
 // ── Modal layers (main menu / pause stay mounted underneath) ────────
@@ -59,8 +65,11 @@ enum PauseMenuEntry {
 // Chest: the container panel. A modal over the frozen run (state_ = Pause),
 // listing what is still inside; Enter takes everything that fits.
 // Inventory: the 36-slot bag view (hotbar + backpack), toggled with 0.
+// Help: the full controls reference, opened from the main menu and the pause
+// list. NOT a selection surface — any key or click closes it (the same
+// any-key contract as the narration), so it can never trap the player.
 enum class UiModal { None, Browser, Confirm, Craft, Debug, Story, Dialogue,
-                     Chest, Inventory };
+                     Chest, Inventory, Help };
 
 // One browser row: a SaveMeta localized ONCE when the browser opens, so
 // drawing a frame costs no parsing, no formatting and no string building
@@ -201,6 +210,13 @@ inline int bagSlotForCell(int cell) {
 // every other row plain. Nothing hovered = nothing highlighted.
 void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                   Lang lang, bool hasSave, bool debugMode, int hover);
+
+// ── Help / controls reference (modal over the menu or the pause overlay) ──
+// One page for the WHOLE control surface, opened from either list. `debugMode`
+// gates only the F1 line: the panel must not teach a key this session does not
+// have (the same promise rule as the menu footer). Closes on any key or click.
+void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
+                   Lang lang, bool debugMode);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger

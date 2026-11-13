@@ -123,12 +123,12 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     // LOAD row exists ONLY while there is a slot to read (spec: never a
     // greyed-out entry — hide it). The DEBUG row is the OPPOSITE: always
     // drawn (an entry gated by the flag only it can set can never appear —
-    // reported "没看到啊"): 读取存档 / 开始游戏 / 语言 / 调试模式 / 退出.
-    // Layout (task 6): SIX rows now exist at max (load/new/lang/debug/exit
-    // ×…), and the OLD grid (y0 320, step 62) put row 6 at 568 — straight
-    // through the 560-footer hint. New grid packs the same column ABOVE the
-    // footers untouched (256 + 5×52 = 516, +28px glyph = 544 < 560), so the
-    // two footer lines keep their pixel-exact legacy positions.
+    // reported "没看到啊"): 读取存档 / 开始游戏 / 语言 / 调试模式 / 操作说明 / 退出.
+    // Layout (task 6): SIX rows exist at max (load/new/lang/debug/help/exit),
+    // and the OLD grid (y0 320, step 62) put row 6 at 568 — straight through
+    // the 560-footer hint. New grid packs the same column ABOVE the footers
+    // untouched (256 + 5×52 = 516, +28px glyph = 544 < 560), so the two
+    // footer lines keep their pixel-exact legacy positions.
     float y = 256.f;
     // The pointer IS the selection: the row under the mouse is yellow with
     // the "> " marker, everything else is plain white. There is no default
@@ -145,23 +145,105 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     row(MENU_NEW_RUN, "开始游戏", "New Game");
     row(MENU_LANGUAGE, "语言：中文", "Language: English");
     row(MENU_DEBUG, "调试模式", "Debug Mode"); // UNCONDITIONAL entry
+    row(MENU_HELP, "操作说明", "Controls");
     row(MENU_EXIT, "退出游戏", "Exit Game");
 
     textRow(window, font,
             zh ? "鼠标点击选择" : "Click to choose",
             18, sf::Color(150, 150, 150), 560.f);
 
-    // Controls row: C had NO in-game mention anywhere (task 5: the craft
-    // panel is unreachable knowledge without this line — the only surface
-    // that lists every action); F1 joins it for exactly the same reason,
-    // printed ONLY while this session is a debug one (a key that does
-    // nothing must not be advertised — debugMode_ gates it, never the row).
+    // Controls row: the quick list (C had no in-game mention at all when the
+    // craft panel shipped — task 5); F1 joins it ONLY while this session is a
+    // debug one. This is the SHORT reminder: the complete reference, mouse
+    // semantics included, is the Controls page (MENU_HELP / PAUSE_HELP).
     std::string ctrl = zh
         ? "WASD 移动  Ctrl 疾跑  E 拾取/使用  1-9 选物  空格 攻击  C 制作"
         : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit  C craft";
     if (debugMode)
         ctrl += zh ? "  F1 调试" : "  F1 debug";
     textRow(window, font, ctrl, 18, sf::Color(150, 150, 150), 596.f);
+}
+
+// ── Help / controls reference ───────────────────────────────────────────
+// One page for the WHOLE control surface. It exists because the game taught
+// its keys in three scattered places (the menu footer, the HUD hint, the
+// craft panel) and none of them was complete: 0/背包, R/睡到天亮 and the
+// mouse's right-click/double-click semantics lived only in the README.
+// A player who never opens the README had no in-game way to learn them.
+//
+// The list is a single source: this is what the keys DO today (each line
+// mirrors a branch in game_input.cpp), and F1 is printed only when
+// `debugMode` makes it real — the same no-dead-keys rule as the menu footer.
+void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
+                   Lang lang, bool debugMode) {
+    ui_draw::modalDim(window, 236);
+    if (!fontOk) return;
+    const bool zh = (lang == Lang::ZH);
+
+    // Backing panel: the reference table must be readable over a live game
+    // frame, and the pause overlay's own rows must not ghost through it.
+    sf::RectangleShape panel({710.f, 690.f});
+    panel.setPosition({45.f, 55.f});
+    panel.setFillColor(sf::Color(16, 16, 24, 250));
+    panel.setOutlineColor(sf::Color(240, 200, 80, 130));
+    panel.setOutlineThickness(2.f);
+    window.draw(panel);
+
+    ui_draw::textMid(window, font, zh ? "操作说明" : "CONTROLS", 34,
+                     sf::Color(240, 200, 80), WIN_W * 0.5f, 84.f);
+
+    struct Row {
+        bool        header;
+        const char* zhS;
+        const char* enS;
+    };
+    // Order: what you do constantly first (move/fight), then the inventory,
+    // then the world interactions. Gap lines are headers, not blank rows.
+    static const Row kRows[] = {
+        {true,  "移动 · 战斗",            "MOVE · FIGHT"},
+        {false, "WASD / 方向键   移动",   "WASD / arrows   move"},
+        {false, "Ctrl   疾跑（饥饿 > 6；污染区消耗翻倍）",
+                "Ctrl   sprint (needs food > 6; ×2 cost in hazard zones)"},
+        {false, "空格   挥砍（手上的武器）", "Space   swing the held weapon"},
+        {true,  "物品 · 背包",            "ITEMS · BAG"},
+        {false, "1..9   选择快捷栏（只有快捷栏的武器能用）",
+                "1..9   select hotbar slot (only these can be used)"},
+        {false, "0   背包（36 格，可把武器拖到快捷栏）",
+                "0   bag (36 slots; drag a weapon onto the hotbar)"},
+        {false, "C   合成（只有材料够的配方会列出）",
+                "C   craft (only affordable recipes are listed)"},
+        {false, "鼠标   左键整堆 · 右键半堆/放一个 · 双击聚拢",
+                "Mouse   left: stack · right: half/one · double: gather"},
+        {true,  "世界 · 交互",            "WORLD · INTERACT"},
+        {false, "E   拾取 / 使用 / 交谈 / 进门 / 开箱",
+                "E   pick up / use / talk / enter / open"},
+        {false, "按住 E   拾取地上的掉落物",
+                "Hold E   grab loot off the ground"},
+        {false, "R   夜里在安全区睡到天亮（要吃饱、会消耗两条计量）",
+                "R   sleep till dawn in a safe zone (fed; both meters pay)"},
+        {false, "Esc   暂停 / 返回",       "Esc   pause / back"},
+        {false, "M   静音",                "M   mute"},
+    };
+    float y = 150.f;
+    for (const Row& r : kRows) {
+        ui_draw::textLeft(window, font, zh ? r.zhS : r.enS,
+                          r.header ? 20u : 17u,
+                          r.header ? sf::Color(240, 200, 80)
+                                   : sf::Color(232, 232, 238),
+                          72.f, y);
+        y += r.header ? 34.f : 30.f;
+    }
+    if (debugMode) {
+        ui_draw::textLeft(window, font,
+                          zh ? "F1   调试面板（仅调试局）"
+                             : "F1   debug panel (debug sessions only)",
+                          17u, sf::Color(232, 232, 238), 72.f, y);
+        y += 30.f;
+    }
+
+    ui_draw::textMid(window, font,
+                     zh ? "任意键 / 点击 返回" : "Any key or click: back",
+                     16, sf::Color(150, 150, 150), WIN_W * 0.5f, y + 22.f);
 }
 
 // ── Save-slot browser ───────────────────────────────────────────────────

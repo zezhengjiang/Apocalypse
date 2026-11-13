@@ -38,10 +38,12 @@ void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontO
 
     // FIX: the entries must say what they DO ("Exit Game" promised an exit
     // it never performed). Order MUST match the PAUSE_* indices in ui.hpp:
-    // Language / Continue / Save / Load / Main Menu (保存并退出 was split:
-    // Save stays in Pause, Main Menu exits without saving).
-    const char* itemsZh[] = {"语言调整", "继续游戏", "保存", "读取", "返回主菜单"};
-    const char* itemsEn[] = {"Language", "Continue", "Save", "Load", "Main Menu"};
+    // Language / Continue / Save / Load / Controls / Main Menu (保存并退出
+    // was split: Save stays in Pause, Main Menu exits without saving).
+    const char* itemsZh[] = {"语言调整", "继续游戏", "保存", "读取",
+                            "操作说明", "返回主菜单"};
+    const char* itemsEn[] = {"Language", "Continue", "Save", "Load",
+                            "Controls", "Main Menu"};
     for (int i = 0; i < PAUSE_COUNT; ++i) {
         // Pointer = selection (no default highlight).
         const bool on = (i == hover);
@@ -52,15 +54,15 @@ void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontO
             c.a = 110; // nothing to read → dim, but stay selectable
                        // (identical to the main-menu 继续/Continue affordance)
         textRow(window, font, s, 28, c,
-                330.f + i * 62.f); // same row pattern; entry 5 now ends at 606
+                330.f + i * 62.f); // same row pattern; entry 6 ends at 668
     }
 
-    // Hint row moved 570 → 620: the 5th entry (i=4) occupies y 578..606,
-    // which used to sit exactly on the old hint line.
+    // Hint row moved 570 → 620 → 690 as the list grew: the 6th entry (i=5)
+    // occupies y 640..668, so the old 620 line would sit ON the last row.
     textRow(window, font,
             zh ? "Esc 返回   鼠标点击选择"
                : "Esc: back   click to choose",
-            18, sf::Color(150, 150, 150), 620.f);
+            18, sf::Color(150, 150, 150), 690.f);
 }
 
 float updateHudAlpha(float alpha, bool running,

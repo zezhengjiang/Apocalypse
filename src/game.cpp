@@ -525,6 +525,12 @@ int Game::run() {
                 uiMode_     = UiModal::Confirm;
                 uiFromPause_ = true;
                 std::cout << "[ui] confirm dialog armed" << std::endl;
+            } else if (std::strcmp(uiEnv, "help") == 0) {
+                // Controls page over the pause list (the same modal either
+                // menu row opens). state_ stays whatever it was: with
+                // APOC_AUTOSTART the shot shows the page over the run.
+                uiMode_ = UiModal::Help;
+                std::cout << "[ui] help page armed" << std::endl;
             }
         }
         if (uiEnv && std::strcmp(uiEnv, "load") == 0 &&

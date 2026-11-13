@@ -476,6 +476,8 @@ void Game::renderGameAndPause(float dt) {
                        modalHover());
         if (toastTimer_ > 0.f) // action confirmations read ON the panel
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
+    } else if (uiMode_ == UiModal::Help) {
+        drawHelpPanel(window_, uiFont_, uiFontOk_, lang_, debugMode_);
     }
 
     // Death overlay drawn last (after the banner, so both could coexist —

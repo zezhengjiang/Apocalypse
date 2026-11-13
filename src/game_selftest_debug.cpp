@@ -79,6 +79,21 @@ int Game::debugSelfTest() {
               mainMenuRowAt(256.f, false) == MENU_NEW_RUN,
           "row 0 is Load with a save, New Game without (the hidden-row shift)");
     check(mainMenuRowAt(10.f, true) == -1, "above the list hits nothing");
+    // The Controls row was appended BEFORE Exit, so Debug (index 3) and every
+    // pin above stay put: with a save Help is row 4, without it row 3.
+    check(mainMenuRowAt(256.f + 4.f * MENU_ROW_PITCH, true) == MENU_HELP &&
+              mainMenuRowAt(256.f + 3.f * MENU_ROW_PITCH, false) == MENU_HELP,
+          "the Controls row hit-tests at its DRAWN row in both save states");
+    check(mainMenuRowAt(256.f + 5.f * MENU_ROW_PITCH, true) == MENU_EXIT &&
+              mainMenuRowAt(256.f + 4.f * MENU_ROW_PITCH, false) == MENU_EXIT,
+          "Exit stays the LAST row (the appended entry did not push it off)");
+    // Pause list: Controls is the 5th of six, Main Menu the last.
+    check(pauseRowAt(PAUSE_ROW_Y0 + 4.f * PAUSE_ROW_PITCH) == PAUSE_HELP &&
+              pauseRowAt(PAUSE_ROW_Y0 + 5.f * PAUSE_ROW_PITCH) ==
+                  PAUSE_MAIN_MENU,
+          "pause rows 5/6 are Controls and Main Menu (order matches the draw)");
+    check(pauseRowAt(PAUSE_ROW_Y0 + 6.f * PAUSE_ROW_PITCH) == -1,
+          "one row below the six-entry pause list hits nothing");
 
     // ── 3. ACTIONS (the panel's whole point) — each on a known state: ──
     openDebugModal();
@@ -565,9 +580,42 @@ int Game::debugSelfTest() {
     }
 
 
+    // ── 9. Controls page: one reference reachable from BOTH lists ────────
+    // The page replaces the scattered footer hints as the complete key list
+    // (0/背包, R/睡到天亮 and the mouse's right-click/double-click rules were
+    // only in the README), so the contract is: it opens from the menu AND the
+    // pause list, any key or a click closes it, M still mutes from inside it,
+    // and it never changes the state it was opened over.
+    {
+        uiMode_ = UiModal::None;
+        state_  = GameState::Menu;
+        activateMainMenuEntry(MENU_HELP);
+        check(uiMode_ == UiModal::Help && state_ == GameState::Menu,
+              "menu Controls row opens the page over the menu it came from");
+        handleModalKey(K::M); // the ONE key that must survive the any-key exit
+        check(uiMode_ == UiModal::Help && audio_.muted(),
+              "M mutes FROM the page instead of closing it");
+        handleModalKey(K::M);
+        handleModalKey(K::Num5);
+        check(uiMode_ == UiModal::None && state_ == GameState::Menu,
+              "any key closes it, back to the menu (no state change)");
+
+        state_ = GameState::Pause;
+        activatePauseEntry(PAUSE_HELP);
+        check(uiMode_ == UiModal::Help && state_ == GameState::Pause,
+              "pause Controls row opens the same page over the frozen run");
+        onModalClick(sf::Mouse::Button::Left, {400, 300});
+        check(uiMode_ == UiModal::None && state_ == GameState::Pause,
+              "a click anywhere closes it to the pause list it came from");
+        uiMode_ = UiModal::None;
+        state_  = GameState::Game;
+    }
+
+
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
-                    "session-only flag, materials x4, dbl-click gather)\n");
+                    "session-only flag, materials x4, dbl-click gather, "
+                    "controls page)\n");
     else
         std::printf("[debug] FAIL (%d check(s) failed)\n", fails);
     window_.close();

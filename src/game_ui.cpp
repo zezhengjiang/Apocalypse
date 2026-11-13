@@ -53,6 +53,8 @@ void Game::renderMenu(float dt) {
     // drawing, nothing has to be initialized before the run exists).
     if (uiMode_ == UiModal::Story)
         drawStoryPage(window_, uiFont_, uiFontOk_, lang_, storyPage_);
+    if (uiMode_ == UiModal::Help)
+        drawHelpPanel(window_, uiFont_, uiFontOk_, lang_, debugMode_);
     if (uiMode_ == UiModal::Browser)
         drawLoadBrowser(window_, uiFont_, uiFontOk_, lang_, browser_,
                         browserSel_, modalHover());
@@ -238,6 +240,8 @@ int Game::modalHover() const {
         const int abs = panelRowFirst(debugSel_, DEBUG_UI_COUNT) + r;
         return abs < DEBUG_UI_COUNT ? abs : -1;
     }
+    if (uiMode_ == UiModal::Help)
+        return -1; // no rows: the page has nothing to highlight or click
     return confirmButtonAt(p.x, p.y);
 }
 
@@ -306,6 +310,10 @@ void Game::activateMainMenuEntry(int id) {
         debugMode_ = true;
         startRun();
         openDebugModal();
+    } else if (id == MENU_HELP) {
+        // Reference page OVER the menu: nothing to initialize and nothing to
+        // tear down, so the menu behind it keeps its hover state untouched.
+        uiMode_ = UiModal::Help;
     } else {
         window_.close();
     }
@@ -327,6 +335,9 @@ void Game::activatePauseEntry(int id) {
     } else if (id == PAUSE_LOAD) {
         if (anySaves())
             openBrowser();
+    } else if (id == PAUSE_HELP) {
+        // The same page the main menu opens; state_ stays Pause underneath.
+        uiMode_ = UiModal::Help;
     } else { // Main Menu → return-to-title confirm (no save here)
         inputLock_ = true; // see Game::handleEvents' double-click guard
         uiMode_      = UiModal::Confirm;
@@ -348,8 +359,17 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return;
     }
 
+    // ── Help: ANY key closes it (the same any-key contract as the narration
+    //    — that is why it can never trap the player). M was already consumed
+    //    above, so muting still works from this page. ──
+    if (uiMode_ == UiModal::Help) {
+        uiMode_ = UiModal::None;
+        audio_.play(Sfx::MenuMove, 1.f);
+        return;
+    }
+
     // ── Opening narration: ANY key turns the page; on the last page the same
-    //    any-key starts the run. Esc still skips the whole thing.
+    //    any-key starts the run. Esc still skips the whole thing. ──
     if (uiMode_ == UiModal::Story) {
         if (key == K::Escape) {
             closeStory(true); // skip → run begins now
@@ -525,6 +545,13 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
             }
             bagSlotClick(slot, right);
         }
+        return;
+    }
+
+    // ── Help: a click anywhere is "back" (mirrors the any-key contract). ──
+    if (uiMode_ == UiModal::Help) {
+        uiMode_ = UiModal::None;
+        audio_.play(Sfx::MenuMove, 1.f);
         return;
     }
 
