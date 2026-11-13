@@ -58,12 +58,16 @@ constexpr float MC_BOOST_INTERVAL = 0.5f;   // Java saturation boost (full food)
 constexpr float METERS_PER_PX = MC_WALK_MPS / MOVE_SPEED;
 
 // ── Day / night cycle ────────────────────────────────────────────────────
-// Real→game time: 1 real second = 1 game minute, so one full 24-game-hour
-// cycle takes MC_DAY_CYCLE_SEC = 1440 real seconds (24 real minutes).
+// Real→game time: 1 real second = 3 game minutes, so one full 24-game-hour
+// cycle takes MC_DAY_CYCLE_SEC = 480 real seconds (8 real minutes: a 5-minute
+// day, a 3-minute night). The pace is a PLAYTIME decision: the run is 50
+// in-game days, and the original 24-minute cycle made that a 20-hour vigil.
+// 8 minutes keeps night a frequent, meaningful threat while the whole arc
+// fits one evening.
 // timeOfDay t = 0.0 is MIDNIGHT (00:00) and wraps at 1.0 (= the next
 // midnight, which is where the day counter ticks). Day runs 06:00 → 21:00,
 // night 21:00 → 06:00. Each boundary eases over MC_TRANSITION_HOURS of
-// GAME time (0.5 h = 30 game minutes = 30 real seconds) — smoothstepped
+// GAME time (0.5 h = 30 game minutes = 10 real seconds) — smoothstepped
 // inside Game::darkness(), so light arrives/leaves on an S-curve instead of
 // a hard corner where the ramp meets full day / full night.
 // The night itself is not flat either: it sits on the NIGHT FLOOR
@@ -76,7 +80,7 @@ constexpr float METERS_PER_PX = MC_WALK_MPS / MOVE_SPEED;
 // all lerp on the SAME darkness() value the overlay uses, so there is no
 // 21:00 discontinuity anywhere. (Spawns remain time-independent: world
 // generation never reads the clock — determinism rule 1.)
-constexpr float MC_DAY_CYCLE_SEC    = 1440.f; // real seconds per full cycle
+constexpr float MC_DAY_CYCLE_SEC    = 480.f; // real seconds per full cycle
 constexpr float MC_DAY_START_HOUR   = 6.f;    // daylight starts   (06:00)
 constexpr float MC_NIGHT_START_HOUR = 21.f;   // night starts      (21:00)
 constexpr float MC_TRANSITION_HOURS = 0.5f;   // ramp width, game-hours (both edges)
@@ -105,7 +109,7 @@ constexpr float MC_RAMP_T        = MC_TRANSITION_HOURS / 24.f; // 0.02083 → 30
 // 22:00 (or a v1/v2 upgrade whose clock sits deep in the night) stays
 // silent and the hint can never appear outside its window. Both bounds are
 // derived from the same two numbers as the ramp, so moving the ramp moves
-// the hint window with it; the window (30 game minutes = 30 real seconds)
+// the hint window with it; the window (30 game minutes = 10 real seconds)
 // always fits the 2.5 s toast even when it fires on the last frame.
 constexpr float MC_DUSK_WARN_T     = MC_NIGHT_START_T - MC_RAMP_T; // 0.85417 → 20:30
 constexpr float MC_DUSK_WARN_END_T = MC_NIGHT_START_T;             // 0.87500 → 21:00

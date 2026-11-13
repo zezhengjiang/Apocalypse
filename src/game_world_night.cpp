@@ -123,7 +123,7 @@ Sky nightSky(float t, float dark) {
 // ── Day / night: 0 = full daylight, 1 = full night (VISUAL ONLY) ───────
 // Still ONE pure, side-effect-free function — find it here, next to the
 // palette, the swell and the overlay below. t = 0 is midnight (00:00) and
-// the boundaries are real clock hours now (1 real second = 1 game minute):
+// the boundaries are real clock hours now (1 real second = 3 game minutes):
 //   t ∈ [05:30, 06:00)              dawn ramp  base → 0 (eased)
 //   t ∈ [06:00, 20:30)              full day, EXACTLY 0 → overlay skipped
 //   t ∈ [20:30, 21:00)              dusk ramp  0 → base (eased)

@@ -78,7 +78,7 @@ void Game::updateClock(float dt) {
     //        "夜幕将至" would be false (it IS night), so a load at 22:00 — or
     //        a v1/v2 upgrade whose clock already sits deep in the night —
     //        stays silent, and the hint can never render outside its window.
-    //        The window is 30 game minutes = 30 real seconds, so the 2.5 s
+    //        The window is 30 game minutes = 10 real seconds, so the 2.5 s
     //        toast always fits inside it even if triggered on the last frame;
     //    the midnight wrap above re-arms the latch, so each night warns
     //    exactly once, inside the window. ──
