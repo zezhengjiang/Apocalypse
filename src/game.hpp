@@ -124,6 +124,11 @@ private:
     void refreshBuildingCleared();        // interior emptied -> cleared flag           // recompute chest under the player
     void updateHudTimers(float dt);     // toast + autosave badge
     void updateCamera(float dt);        // camera lerp + animation + footstep
+    // Presentation-only juice: request a shake (magnitude in px, seconds) or
+    // a simulation freeze. Both decay in time and never touch the sim camera
+    // target; see updateCamera()/run().
+    void addShake(float magnitude, float seconds);
+    void addHitStop(float seconds);
 
     // Construction-time asset loading, split out of the constructor for
     // file layout ONLY (behaviour and comments unchanged; the definitions
@@ -404,6 +409,14 @@ private:
     float attackFlash_  = 0.f; // slash-tint seconds left
     float hurtFlash_    = 0.f; // red damage tint seconds left
     bool  attackNow_    = false; // Space pressed; consumed by updateGame
+    // ── Combat feel (render/sim freeze only) ──
+    float hitStop_      = 0.f; // simulation freeze seconds left (run() gate)
+    float shakeTime_    = 0.f; // seconds left of the current shake
+    float shakeDur_     = 0.f; // total duration, for the linear falloff
+    float shakeMag_     = 0.f; // px at full strength
+    float shakeOffX_    = 0.f; // last frame's offset, removed before lerp
+    float shakeOffY_    = 0.f;
+    float shakePhase_   = 0.f; // deterministic oscillation clock
     // Pickup: first matched index or -1; each tick consumes ALL items
     // under the player (merging handles space).
     int          pickupIdx_   = -1;

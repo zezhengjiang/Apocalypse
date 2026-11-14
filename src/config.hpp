@@ -332,6 +332,24 @@ constexpr float ENEMY_HIT_FLASH      = 0.15f;
 constexpr float PLAYER_ATTACK_FLASH  = 0.15f;
 constexpr float PLAYER_HURT_FLASH    = 0.25f;
 
+// ── Combat feel (hit-stop / shake / knockback) ──────────────────────────
+// These are presentation-only: they never change damage, reach or the RNG.
+// Hit-stop freezes the SIMULATION for a few milliseconds so a connect reads
+// as a connect; shake is a render offset that is removed before the camera's
+// next lerp; knockback nudges the zombie's anchor away from the player, with
+// the same wall/room gates movement already uses.
+constexpr float HIT_STOP_HIT          = 0.035f; // one connect
+constexpr float HIT_STOP_KILL         = 0.075f; // killing blow (a thump)
+constexpr float SHAKE_HURT_MAG        = 5.0f;   // px
+constexpr float SHAKE_HURT_TIME       = 0.20f;
+constexpr float SHAKE_HIT_MAG         = 2.0f;
+constexpr float SHAKE_HIT_TIME        = 0.08f;
+constexpr float SHAKE_KILL_MAG        = 3.0f;
+constexpr float SHAKE_KILL_TIME       = 0.12f;
+constexpr float SHAKE_HORDE_MAG       = 8.0f;
+constexpr float SHAKE_HORDE_TIME      = 0.45f;
+constexpr float ENEMY_KNOCKBACK       = 14.f;   // px pushed away per connect
+
 // ── Attack VFX (tools/generate_effects.py → models/effects/*.png) ──────────────
 // Spawned ONLY by a swing (slash) and a connect (impact + sparks), so a
 // frame with no input costs one integer compare — see fxLive_ in game_fx.cpp.

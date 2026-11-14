@@ -409,6 +409,41 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
         e.hp -= dmg;
         e.hitFlash = ENEMY_HIT_FLASH;
         ++hits;
+        // ── Knockback: a connect shoves the victim away from the player,
+        //    not through a wall or out of its anchor room. Pure position
+        //    nudge — no extra damage, no RNG — so the simulation stays
+        //    deterministic and the room-lock invariant holds. ──
+        {
+            const float ecy = e.y + drawH * 0.5f;
+            const float kdx = e.x - pcx;
+            const float kdy = ecy - pcy;
+            const float klen = std::sqrt(kdx * kdx + kdy * kdy);
+            const float kx = (klen > 0.001f)
+                                 ? kdx / klen * ENEMY_KNOCKBACK : 0.f;
+            const float ky = (klen > 0.001f)
+                                 ? kdy / klen * ENEMY_KNOCKBACK
+                                 : -ENEMY_KNOCKBACK; // degenerate: shove up
+            const int er = std::clamp(
+                static_cast<int>(e.y / ROOM_PX), 0, ROOMS_N - 1);
+            const int ec = std::clamp(
+                static_cast<int>(e.x / ROOM_PX), 0, ROOMS_N - 1);
+            const float rl = static_cast<float>(ec) * ROOM_PX + WALL_THICK;
+            const float rr =
+                static_cast<float>(ec + 1) * ROOM_PX - WALL_THICK;
+            const float rt = static_cast<float>(er) * ROOM_PX + WALL_THICK;
+            const float rb =
+                static_cast<float>(er + 1) * ROOM_PX - WALL_THICK;
+            const float nx = e.x + kx;
+            const float ny = e.y + ky;
+            // No clamping INWARD: a clamp near a wall could teleport the
+            // victim toward the player. Out-of-band or walled nudges are
+            // simply dropped; staying put is the safe failure.
+            if (nx >= rl && nx <= rr && ny >= rt && ny <= rb &&
+                !isWallAt(nx, ny) && !isWallAt(nx, ny + drawH)) {
+                e.x = nx;
+                e.y = ny;
+            }
+        }
         if (e.hp <= 0.f) {
             e.alive = false;
             // ── Corpse loot ──

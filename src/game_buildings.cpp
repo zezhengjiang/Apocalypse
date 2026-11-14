@@ -139,6 +139,8 @@ void Game::enterBuilding(int idx) {
     player_.moving = false;
     camera_.cx = camera_.tx = INTERIOR_PX * 0.5f;
     camera_.cy = camera_.ty = INTERIOR_PX * 0.5f;
+    shakeTime_ = shakeDur_ = shakeMag_ = 0.f; // a new room, a clean camera
+    shakeOffX_ = shakeOffY_ = 0.f;
 
     chestIdx_ = -1;
     talkNpcIdx_ = -1;
@@ -165,6 +167,8 @@ void Game::exitBuilding() {
     updateCameraTarget(camera_, player_);
     camera_.cx = camera_.tx;
     camera_.cy = camera_.ty;
+    shakeTime_ = shakeDur_ = shakeMag_ = 0.f; // snap cleanly, no shake carry-over
+    shakeOffX_ = shakeOffY_ = 0.f;
     chestIdx_ = -1;
     talkNpcIdx_ = -1;
     pickupIdx_ = -1;

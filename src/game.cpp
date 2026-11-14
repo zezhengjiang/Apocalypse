@@ -230,6 +230,9 @@ void Game::startRun() {
     for (Enemy& e : enemies_)
         e.alerted = false;
     attackCd_ = attackFlash_ = hurtFlash_ = 0.f;
+    hitStop_ = 0.f;
+    shakeTime_ = shakeDur_ = shakeMag_ = 0.f;
+    shakeOffX_ = shakeOffY_ = shakePhase_ = 0.f;
     attackNow_ = false;
     pickupIdx_ = -1;
     talkNpcIdx_ = -1; // no survivor under the fresh spawn
@@ -545,8 +548,15 @@ int Game::run() {
         if (todPin >= 0.f)
             timeOfDay_ = todPin;
 
-        if (state_ == GameState::Game)
-            updateGame(dt);
+        if (state_ == GameState::Game) {
+            // Hit-stop: a connect freezes the simulation for a blink. Nothing
+            // else in the frame is skipped — render still runs — so the
+            // freeze reads as impact, not as a dropped frame.
+            if (hitStop_ > 0.f)
+                hitStop_ = std::max(0.f, hitStop_ - dt);
+            else
+                updateGame(dt);
+        }
         const auto t2 = tick();
 
         if (shotDir && frameIdx + 1 == shotN && std::getenv("APOC_HURT"))

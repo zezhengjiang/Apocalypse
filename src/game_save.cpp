@@ -213,6 +213,9 @@ void Game::applySaveState(SaveState&& s) {
     attackCd_ = s.attackCd;
     attackFlash_ = s.attackFlash;
     hurtFlash_ = s.hurtFlash;
+    hitStop_ = 0.f; // presentation state is never carried across a load
+    shakeTime_ = shakeDur_ = shakeMag_ = 0.f;
+    shakeOffX_ = shakeOffY_ = shakePhase_ = 0.f;
     pickupTimer_ = s.pickupTimer;
     toastTimer_ = s.toastTimer;
     bannerTimer_ = s.bannerTimer;

@@ -452,9 +452,49 @@ int Game::collisionSelfTest() {
                               PLAYER_ATTACK_DMG, ATTACK_RANGE);
     check(hits == 0, "wall gate intact");
 
+    // 4d. Knockback: a connect shoves the victim AWAY from the player. The
+    //     zombie sits 60 px above (in front when facing Up) and survives the
+    //     hit, so its y must fall by roughly ENEMY_KNOCKBACK and its x must
+    //     stay put (the shove is radial, not a teleport).
+    foes[0].x = kPX;
+    foes[0].y = kPY - 60.f;
+    foes[0].hp = ENEMY_HP * 4.f; // survive, so only the nudge moves it
+    foes[0].alive = true;
+    const float beforeY = foes[0].y;
+    const float beforeX = foes[0].x;
+    hits = playerAttack(foes, drops, kPX, kPY, Dir::Up, drawH, 0.f,
+                        PLAYER_ATTACK_DMG, ATTACK_RANGE);
+    check(hits == 1 && foes[0].y < beforeY - ENEMY_KNOCKBACK * 0.5f &&
+              std::fabs(foes[0].x - beforeX) < 1.f,
+          "a connect knocks the zombie away from the player");
+
+    // 5. Combat-feel requests: hit-stop only ever extends, and a stronger
+    //    shake wins while a weaker one cannot cancel it. Pure state, no
+    //    rendering — the decay path lives in updateCamera().
+    hitStop_ = 0.f;
+    addHitStop(HIT_STOP_HIT);
+    const bool stopSeeded = hitStop_ == HIT_STOP_HIT;
+    addHitStop(HIT_STOP_KILL); // longer request wins
+    check(stopSeeded && hitStop_ == HIT_STOP_KILL,
+          "hit-stop takes the longer freeze, never the shorter");
+    hitStop_ = 0.f;
+
+    shakeMag_ = shakeDur_ = shakeTime_ = 0.f;
+    addShake(SHAKE_HIT_MAG, SHAKE_HIT_TIME);
+    const bool shakeSeeded =
+        shakeMag_ == SHAKE_HIT_MAG && shakeTime_ == SHAKE_HIT_TIME;
+    addShake(SHAKE_HIT_MAG * 0.5f, SHAKE_HIT_TIME); // weaker: must not win
+    const bool weakIgnored = shakeMag_ == SHAKE_HIT_MAG;
+    addShake(SHAKE_HURT_MAG, SHAKE_HURT_TIME);      // stronger: must win
+    check(shakeSeeded && weakIgnored && shakeMag_ == SHAKE_HURT_MAG &&
+              shakeTime_ == SHAKE_HURT_TIME,
+          "shake: stronger request wins, weaker cannot cancel it");
+    shakeMag_ = shakeDur_ = shakeTime_ = 0.f;
+
     if (fails == 0)
-        std::printf("[collision] PASS (8 checks: lane, district, cap, bites, "
-                    "point-blank, facing, range, wall)\n");
+        std::printf("[collision] PASS (logic checks: lane, district, cap, "
+                    "bites, point-blank, facing, range, wall, knockback, "
+                    "combat feel)\n");
     else
         std::printf("[collision] FAIL (%d check(s) failed)\n", fails);
     window_.close();

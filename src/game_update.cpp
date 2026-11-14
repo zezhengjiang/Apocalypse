@@ -209,6 +209,7 @@ void Game::updateHorde() {
     }
 
     spawnHorde(enemies_, player_.x, player_.y, days_);
+    addShake(SHAKE_HORDE_MAG, SHAKE_HORDE_TIME); // the ground shudders
     toast_ = lang_ == Lang::ZH
                  ? "兽潮！第 " + std::to_string(days_) + " 天午夜"
                  : "HORDE! Midnight of day " + std::to_string(days_);
@@ -393,6 +394,11 @@ void Game::updateCombat(float dt) {
                 // Killing blows get their own crunch; a plain connect keeps
                 // the existing hit. Either way SOMETHING plays on a hit.
                 audio_.play(killed ? Sfx::Kill : Sfx::Hit, 1.f);
+                // Feel: freeze the sim for a blink and kick the camera. A
+                // kill thumps harder than a graze; neither touches the sim.
+                addHitStop(killed ? HIT_STOP_KILL : HIT_STOP_HIT);
+                addShake(killed ? SHAKE_KILL_MAG : SHAKE_HIT_MAG,
+                         killed ? SHAKE_KILL_TIME : SHAKE_HIT_TIME);
                 // ── Step C durability: only CONNECTED swings pay (a whiff
                 //    costs nothing), one point per enemy struck — and a
                 //    break frees the slot this frame and says so. Materials/
@@ -455,6 +461,7 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
         survival_.health = std::max(0.f, survival_.health - enemyDmg);
         hurtFlash_ = PLAYER_HURT_FLASH;
         audio_.play(Sfx::Hurt, 1.f); // the player must always notice a bite
+        addShake(SHAKE_HURT_MAG, SHAKE_HURT_TIME); // the world jolts
     }
 
     if (district(lastBlockR_, lastBlockC_).tag == DistrictTag::Safe)
@@ -662,8 +669,32 @@ void Game::updateHudTimers(float dt) {
         badgeTimer_ = std::max(0.f, badgeTimer_ - dt);
 }
 
+void Game::addShake(float magnitude, float seconds) {
+    // Stronger requests win; a weaker one never cancels a big hit. The phase
+    // keeps running only while a shake is live, so no shake means no offset.
+    if (magnitude <= 0.f || seconds <= 0.f)
+        return;
+    if (magnitude * seconds >= shakeMag_ * shakeTime_) {
+        shakeMag_ = magnitude;
+        shakeDur_ = seconds;
+        shakeTime_ = seconds;
+    }
+}
+
+void Game::addHitStop(float seconds) {
+    hitStop_ = std::max(hitStop_, seconds);
+}
+
 void Game::updateCamera(float dt) {
     // ── Camera ──
+    // Shake is a RENDER offset, not camera state: remove last frame's offset
+    // first, then lerp the clean camera, then add the new offset. Without the
+    // subtraction the shake would feed its own lerp and drift the view.
+    camera_.cx -= shakeOffX_;
+    camera_.cy -= shakeOffY_;
+    shakeOffX_ = 0.f;
+    shakeOffY_ = 0.f;
+
     // Indoors the "room" IS the interior: point straight at its centre instead
     // of snapping to the world's room grid.
     if (inBuilding_ >= 0) {
@@ -675,6 +706,19 @@ void Game::updateCamera(float dt) {
     const float lerp = std::min(1.f, dt * 8.f);
     camera_.cx += (camera_.tx - camera_.cx) * lerp;
     camera_.cy += (camera_.ty - camera_.cy) * lerp;
+
+    if (shakeTime_ > 0.f) {
+        shakeTime_ = std::max(0.f, shakeTime_ - dt);
+        const float falloff = shakeDur_ > 0.f ? shakeTime_ / shakeDur_ : 0.f;
+        const float amp = shakeMag_ * falloff;
+        shakePhase_ += dt * 47.f; // deterministic (no RNG in the render path)
+        shakeOffX_ = std::sin(shakePhase_) * amp;
+        shakeOffY_ = std::cos(shakePhase_ * 1.37f) * amp * 0.65f;
+        camera_.cx += shakeOffX_;
+        camera_.cy += shakeOffY_;
+        if (shakeTime_ <= 0.f)
+            shakeMag_ = shakeDur_ = 0.f;
+    }
 
     updateAnimation(player_, dt);
     // ── Footstep: fire once per walk-cycle toggle flip, pitch-varied so
