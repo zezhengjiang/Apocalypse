@@ -437,8 +437,10 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
                 // supply run in the game and still asks for it: elites only
                 // exist on days 10/20/30/40, and only in the room you were
                 // standing in at midnight. Materials come from the same five
-                // the recipes consume; the medkit is the one consumable no
-                // loot table drops.
+                // the recipes consume; the medkit is the bundle's anchor
+                // (world chests roll it only on the General table's 10% tail,
+                // and Safe districts swap it for Water), so one guaranteed
+                // kit is a real reason to fight rather than shelter.
                 static const ItemType kNightMat[] = {
                     ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
                     ItemType::Alcohol, ItemType::Herb};
