@@ -1071,6 +1071,42 @@ const char* buildingNameEn(int kind) {
     }
 }
 
+const char* buildingConditionNameZh(int condition) {
+    switch (condition) {
+        case BCOND_RANSACKED: return "被搜空";
+        case BCOND_BURNT:     return "烧毁";
+        case BCOND_INTACT:
+        default:              return "完好";
+    }
+}
+
+const char* buildingConditionNameEn(int condition) {
+    switch (condition) {
+        case BCOND_RANSACKED: return "Ransacked";
+        case BCOND_BURNT:     return "Burnt";
+        case BCOND_INTACT:
+        default:              return "Intact";
+    }
+}
+
+// How much of the building survived. The district shifts the odds (hazard
+// blocks burn, safe blocks are kept), so the map's danger level and its ruins
+// tell the same story. Every condition still gets its signature cache — the
+// place's identity never changes, only how much was left behind.
+static BuildingCondition conditionFor(DistrictTag tag, std::uint32_t pick) {
+    int roll = static_cast<int>(pick % 100u);
+    if (tag == DistrictTag::Hazard)
+        roll += 18; // fire and scavengers hit the dangerous blocks hardest
+    else if (tag == DistrictTag::Safe)
+        roll -= 14; // somebody still boards these windows
+    roll = std::clamp(roll, 0, 99);
+    if (roll < 58)
+        return BCOND_INTACT;
+    if (roll < 85)
+        return BCOND_RANSACKED;
+    return BCOND_BURNT;
+}
+
 // One guaranteed cache per archetype, so the first thing you find inside says
 // what the building was FOR. Every entry is durability-free (food, cloth,
 // medicine, parts): chestAdd cannot create a weapon/torch with valid fuel, so
@@ -1158,8 +1194,9 @@ void generateBuildings(std::vector<Building>& out,
                 continue; // ~1 in 4 rooms
 
             Building b;
-            b.kind = static_cast<int>(kindForFlavor(
-                districtAtRoom(r, c).flavor, h >> 12));
+            const District& dist = districtAtRoom(r, c);
+            b.kind = static_cast<int>(kindForFlavor(dist.flavor, h >> 12));
+            b.condition = static_cast<int>(conditionFor(dist.tag, h >> 20));
 
             // Interior margin: walls are 16 px and the door needs room too.
             const float roomX = static_cast<float>(c) * ROOM_PX;
@@ -1189,11 +1226,12 @@ void generateBuildings(std::vector<Building>& out,
 }
 
 // Interior contents: four hand-placed spots per archetype. Spot 0 is the
-// signature cache (always present); the seed decides whether 2, 3 or 4 spots
-// exist and which of the other three are used, so two warehouses are not
-// identical but every one still contains something worth crossing the room
-// for. Positions were chosen against buildInteriorWalls(): no chest box
-// overlaps a wall, and the bottom-centre exit corridor stays walkable.
+// signature cache (always present); the seed and the building's condition
+// decide how many of the other three exist (see generateBuildingInterior),
+// so two warehouses are not identical but every one still contains something
+// worth crossing the room for. Positions were chosen against
+// buildInteriorWalls(): no chest box overlaps a wall, and the bottom-centre
+// exit corridor stays walkable.
 struct BuildingSpot { float x; float y; };
 constexpr BuildingSpot kBuildingSpots[BK_COUNT][4] = {
     // HOME: bedroom / living room / hall / upper nook
@@ -1217,12 +1255,21 @@ static_assert(static_cast<int>(BK_COUNT) ==
 void generateBuildingInterior(Building& b, int districtSeed) {
     b.chests.clear();
     const int kind = (b.kind >= 0 && b.kind < BK_COUNT) ? b.kind : BK_HOME;
+    const int cond =
+        (b.condition >= 0 && b.condition < BCOND_COUNT) ? b.condition
+                                                        : BCOND_INTACT;
     const std::uint32_t h = hash32(static_cast<std::uint32_t>(
         static_cast<int>(b.x) * 31 + static_cast<int>(b.y) * 17 + districtSeed));
 
-    // 2..4 containers, signature spot always included. The other three are
-    // taken in a hash-rotated order, so the subset varies by building.
-    const int used = 2 + static_cast<int>(h % 3u);
+    // Containers left behind, by condition: an intact place was never picked
+    // over (3..4), a ransacked one lost a spot (2..3), and a burnt shell keeps
+    // only the signature cache and one more (2). Spot 0 is ALWAYS used, so the
+    // archetype's promise survives any condition.
+    int used = 3 + static_cast<int>(h % 2u); // intact: 3..4
+    if (cond == BCOND_RANSACKED)
+        used = 2 + static_cast<int>(h % 2u); // 2..3
+    else if (cond == BCOND_BURNT)
+        used = 2;                            // signature + one
     bool keep[4] = {true, false, false, false}; // spot 0 = signature
     int others[3] = {1, 2, 3};
     const int shift = static_cast<int>((h >> 8) % 3u);

@@ -478,6 +478,9 @@ void Game::drawBuildings(sf::RenderTarget& target) {
             continue; // culled
 
         const int kind = (bd.kind >= 0 && bd.kind < BK_COUNT) ? bd.kind : BK_HOME;
+        const int cond = (bd.condition >= 0 && bd.condition < BCOND_COUNT)
+                             ? bd.condition
+                             : BCOND_INTACT;
 
         sf::Color roof(122, 86, 62), wall(92, 74, 60), trim(52, 40, 32);
         switch (kind) {
@@ -499,6 +502,18 @@ void Game::drawBuildings(sf::RenderTarget& target) {
             case BK_HOME:
             default:
                 break;
+        }
+        // Condition reads BEFORE the player commits to the door: a ransacked
+        // shell is grimed and boarded, a burnt one is nearly black. The
+        // silhouette stays the archetype's — the place is still recognisable.
+        if (cond == BCOND_RANSACKED) {
+            roof = sf::Color(roof.r * 3 / 4, roof.g * 3 / 4, roof.b * 3 / 4);
+            wall = sf::Color(wall.r * 3 / 4, wall.g * 3 / 4, wall.b * 3 / 4);
+            trim = sf::Color(trim.r * 3 / 4, trim.g * 3 / 4, trim.b * 3 / 4);
+        } else if (cond == BCOND_BURNT) {
+            roof = sf::Color(56, 48, 43);
+            wall = sf::Color(72, 62, 56);
+            trim = sf::Color(32, 28, 26);
         }
 
         // Shared primitives. Outlines keep every shape readable against the
@@ -645,6 +660,34 @@ void Game::drawBuildings(sf::RenderTarget& target) {
             }
         }
 
+        // ── Condition overlay: drawn last so it sits on the facade ──
+        if (cond == BCOND_RANSACKED) {
+            // Boards nailed across the glazing: stripped and shut up.
+            for (int b = 0; b < 3; ++b)
+                rect(sx + 10.f, sy + 40.f + b * 12.f, BUILDING_W - 20.f, 7.f,
+                     sf::Color(92, 70, 50), sf::Color(44, 34, 24), 1.f);
+        } else if (cond == BCOND_BURNT) {
+            // A collapsed corner and soot streaks: the fire took the roof.
+            roofShape({{BUILDING_W, roofBand}, {BUILDING_W - 52.f, roofBand},
+                       {BUILDING_W, roofBand + 46.f}},
+                      sf::Color(20, 18, 17));
+            roofShape({{0.f, roofBand}, {34.f, roofBand},
+                       {0.f, roofBand + 26.f}},
+                      sf::Color(20, 18, 17));
+            for (int s = 0; s < 4; ++s)
+                rect(sx + 16.f + s * 33.f, sy + roofBand + 2.f, 9.f,
+                     BUILDING_H - roofBand - 4.f, sf::Color(12, 10, 9, 150),
+                     sf::Color::Transparent, 0.f);
+            // Blown-out glazing: two black panes, whatever the archetype had.
+            rect(sx + 18.f, sy + 42.f, 46.f, 34.f,
+                 sf::Color(16, 15, 14), sf::Color(34, 30, 27), 1.f);
+            rect(sx + BUILDING_W - 66.f, sy + 42.f, 46.f, 34.f,
+                 sf::Color(16, 15, 14), sf::Color(34, 30, 27), 1.f);
+            // The doorway is a black hole in a burnt shell.
+            rect(sx + BUILDING_W * 0.5f - 22.f, sy + BUILDING_H - 32.f,
+                 44.f, 32.f, sf::Color(10, 9, 8), sf::Color(26, 22, 20), 1.f);
+        }
+
         if (i == buildingIdx_ && state_ == GameState::Game) {
             sf::RectangleShape hl({BUILDING_W + 6.f, BUILDING_H + 6.f});
             hl.setPosition({sx - 3.f, sy - 3.f});
@@ -681,10 +724,13 @@ void Game::drawBuildings(sf::RenderTarget& target) {
 void Game::drawInterior(sf::RenderTarget& target) {
     const float W = INTERIOR_PX;
     int kind = BK_HOME;
+    int cond = BCOND_INTACT;
     if (inBuilding_ >= 0 && inBuilding_ < static_cast<int>(buildings_.size())) {
-        const int k = buildings_[static_cast<std::size_t>(inBuilding_)].kind;
-        if (k >= 0 && k < BK_COUNT)
-            kind = k;
+        const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
+        if (bd.kind >= 0 && bd.kind < BK_COUNT)
+            kind = bd.kind;
+        if (bd.condition >= 0 && bd.condition < BCOND_COUNT)
+            cond = bd.condition;
     }
 
     sf::Color floor(64, 58, 50), wall(108, 102, 92);
@@ -696,6 +742,15 @@ void Game::drawInterior(sf::RenderTarget& target) {
         case BK_CHAPEL:    floor = {58, 54, 64}; wall = {112, 104, 124}; break;
         case BK_HOME:
         default:           break;
+    }
+    // Same palette shifts as the exterior, so the inside agrees with the
+    // promise the outside made: grimy-but-standing, or a burnt-out shell.
+    if (cond == BCOND_RANSACKED) {
+        floor = sf::Color(floor.r * 4 / 5, floor.g * 4 / 5, floor.b * 4 / 5);
+        wall = sf::Color(wall.r * 4 / 5, wall.g * 4 / 5, wall.b * 4 / 5);
+    } else if (cond == BCOND_BURNT) {
+        floor = sf::Color(38, 34, 31);
+        wall = sf::Color(60, 52, 48);
     }
     floorRect_.setSize({W, W});
     floorRect_.setPosition({0.f, 0.f}); // camera sits on the interior centre
@@ -718,35 +773,53 @@ void Game::drawInterior(sf::RenderTarget& target) {
         r.setFillColor(c);
         target.draw(r);
     };
-    switch (kind) {
-        case BK_HOME:
-            decal(280.f, 470.f, 240.f, 92.f, sf::Color(116, 66, 54, 70)); // rug
-            break;
-        case BK_SHOP:
-            decal(120.f, 292.f, 380.f, 4.f, sf::Color(20, 20, 16, 40));    // aisle
-            decal(120.f, 432.f, 380.f, 4.f, sf::Color(20, 20, 16, 40));
-            break;
-        case BK_CLINIC:
-            decal(380.f, 244.f, 40.f, 12.f, sf::Color(74, 156, 116, 60));  // floor cross
-            decal(394.f, 230.f, 12.f, 40.f, sf::Color(74, 156, 116, 60));
-            break;
-        case BK_WAREHOUSE:
-            for (int s = 0; s < 6; ++s)                                  // hazard stripes
-                decal(110.f + s * 34.f, 606.f, 18.f, 8.f,
-                      sf::Color(196, 164, 66, 70));
-            break;
-        case BK_WORKSHOP: {
-            sf::CircleShape stain(30.f, 18);                             // oil stain
-            stain.setPosition({330.f, 440.f});
-            stain.setFillColor(sf::Color(18, 18, 16, 60));
-            target.draw(stain);
-            break;
+    if (cond == BCOND_INTACT) {
+        switch (kind) {
+            case BK_HOME:
+                decal(280.f, 470.f, 240.f, 92.f,
+                      sf::Color(116, 66, 54, 70)); // rug
+                break;
+            case BK_SHOP:
+                decal(120.f, 292.f, 380.f, 4.f,
+                      sf::Color(20, 20, 16, 40)); // aisle
+                decal(120.f, 432.f, 380.f, 4.f, sf::Color(20, 20, 16, 40));
+                break;
+            case BK_CLINIC:
+                decal(380.f, 244.f, 40.f, 12.f,
+                      sf::Color(74, 156, 116, 60)); // floor cross
+                decal(394.f, 230.f, 12.f, 40.f, sf::Color(74, 156, 116, 60));
+                break;
+            case BK_WAREHOUSE:
+                for (int s = 0; s < 6; ++s) // hazard stripes
+                    decal(110.f + s * 34.f, 606.f, 18.f, 8.f,
+                          sf::Color(196, 164, 66, 70));
+                break;
+            case BK_WORKSHOP: {
+                sf::CircleShape stain(30.f, 18); // oil stain
+                stain.setPosition({330.f, 440.f});
+                stain.setFillColor(sf::Color(18, 18, 16, 60));
+                target.draw(stain);
+                break;
+            }
+            case BK_CHAPEL:
+                decal(372.f, 238.f, 56.f, 500.f,
+                      sf::Color(112, 42, 48, 70)); // aisle runner
+                break;
+            default:
+                break;
         }
-        case BK_CHAPEL:
-            decal(372.f, 238.f, 56.f, 500.f, sf::Color(112, 42, 48, 70)); // aisle runner
-            break;
-        default:
-            break;
+    } else if (cond == BCOND_RANSACKED) {
+        // Anything worth taking is gone; what is left is dragged around.
+        decal(140.f, 300.f, 90.f, 12.f, sf::Color(58, 48, 38, 130));
+        decal(520.f, 420.f, 70.f, 10.f, sf::Color(58, 48, 38, 130));
+        decal(160.f, 600.f, 40.f, 36.f, sf::Color(30, 26, 22, 100));
+        decal(600.f, 500.f, 26.f, 22.f, sf::Color(30, 26, 22, 100));
+    } else {
+        // Burnt: ash beds and fallen beams, all flat (never collision).
+        decal(110.f, 230.f, 190.f, 64.f, sf::Color(20, 18, 16, 120));
+        decal(430.f, 380.f, 220.f, 80.f, sf::Color(20, 18, 16, 95));
+        decal(200.f, 560.f, 60.f, 10.f, sf::Color(28, 24, 20, 150)); // beam
+        decal(520.f, 150.f, 10.f, 70.f, sf::Color(28, 24, 20, 150)); // beam
     }
 
     // Exit mat: the gap in the bottom wall, drawn as a threshold.

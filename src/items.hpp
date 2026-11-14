@@ -274,6 +274,24 @@ enum BuildingKind {
 const char* buildingNameZh(int kind);
 const char* buildingNameEn(int kind);
 
+// ── Building condition ─────────────────────────────────────────────────
+// The second axis of variety, and the one the player reads from OUTSIDE:
+// the same archetype can be intact, ransacked (already picked over, boarded
+// windows) or burnt out (charred shell, collapsed roof). Condition decides
+// how much loot is left (3..4 / 2..3 / 2 containers) and how the room looks —
+// the partition layout, the exit and the signature cache never change, so a
+// burnt clinic is still a clinic and still pays its medkit. Derived from the
+// same room hash as the kind and never serialized: no save change.
+enum BuildingCondition {
+    BCOND_INTACT = 0, // kept, stocked
+    BCOND_RANSACKED,  // stripped by earlier scavengers
+    BCOND_BURNT,      // fire took it
+    BCOND_COUNT
+};
+
+const char* buildingConditionNameZh(int condition);
+const char* buildingConditionNameEn(int condition);
+
 // The archetype's guaranteed cache: 0..2 item types written to `out` and the
 // count returned. The FIRST chest of every interior always contains these, so
 // a clinic always pays a medkit and a workshop always pays parts.
@@ -283,6 +301,7 @@ struct Building {
     float x = 0.f;   // footprint top-left, world px
     float y = 0.f;
     int   kind = 0;  // BuildingKind (BK_HOME..BK_CHAPEL) — see above
+    int   condition = BCOND_INTACT; // BuildingCondition — see above
 
     // Interior loot. Stored ON the building (not regenerated per entry) so
     // walking out and back in cannot respawn it.

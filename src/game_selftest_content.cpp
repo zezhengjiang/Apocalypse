@@ -466,11 +466,14 @@ int Game::contentSelfTest() {
         check(!a.empty(), "the world generates buildings");
         bool same = a.size() == b.size();
         for (std::size_t i = 0; same && i < a.size(); ++i)
-            same = a[i].x == b[i].x && a[i].y == b[i].y && a[i].kind == b[i].kind;
-        check(same, "building placement is deterministic");
+            same = a[i].x == b[i].x && a[i].y == b[i].y &&
+                   a[i].kind == b[i].kind &&
+                   a[i].condition == b[i].condition;
+        check(same, "building placement, archetype and condition are deterministic");
 
         bool inside = true, clear = true, notSpawn = true;
         bool kindsSeen[BK_COUNT] = {};
+        bool condsSeen[BCOND_COUNT] = {};
         for (const Building& bd : a) {
             const int rc = static_cast<int>(bd.x / ROOM_PX);
             const int rr = static_cast<int>(bd.y / ROOM_PX);
@@ -478,6 +481,8 @@ int Game::contentSelfTest() {
             const float r = bd.x + BUILDING_W, bo = bd.y + BUILDING_H;
             if (bd.kind >= 0 && bd.kind < BK_COUNT)
                 kindsSeen[bd.kind] = true;
+            if (bd.condition >= 0 && bd.condition < BCOND_COUNT)
+                condsSeen[bd.condition] = true;
             if (rc < 0 || rc >= ROOMS_N || rr < 0 || rr >= ROOMS_N ||
                 l < rc * ROOM_PX + WALL_THICK ||
                 r > (rc + 1) * ROOM_PX - WALL_THICK ||
@@ -503,6 +508,11 @@ int Game::contentSelfTest() {
             if (!kindsSeen[k])
                 everyKind = false;
         check(everyKind, "all six building archetypes occur in the world");
+        bool everyCond = true;
+        for (int c = 0; c < BCOND_COUNT; ++c)
+            if (!condsSeen[c])
+                everyCond = false;
+        check(everyCond, "all three building conditions occur in the world");
 
         std::vector<Building> one(1);
         one[0].x = 100.f;
@@ -514,10 +524,11 @@ int Game::contentSelfTest() {
                                   104.f, 120.f, 150.f, 200.f),
               "a player already inside can walk out (never wedged)");
 
-        // ── Interior law, per archetype ──
-        // Every generated room must be walkable and self-consistent: 2..4
-        // containers, no chest inside a wall, the bottom-centre exit corridor
-        // clear, every chest non-empty, and the signature cache present.
+        // ── Interior law, per archetype AND condition ──
+        // Every generated room must be walkable and self-consistent: the
+        // condition-appropriate container count, no chest inside a wall, the
+        // bottom-centre exit corridor clear, every chest non-empty, and the
+        // signature cache present no matter how ruined the place is.
         const auto hits = [](float ax, float ay, float aw, float ah,
                              const sf::FloatRect& r) {
             return ax < r.position.x + r.size.x && ax + aw > r.position.x &&
@@ -538,8 +549,16 @@ int Game::contentSelfTest() {
             buildInteriorWalls(bd.kind, walls);
             Building room = bd;
             generateBuildingInterior(room, bd.kind * 7 + 1);
-            if (room.chests.size() < 2 || room.chests.size() > 4)
+            const std::size_t n = room.chests.size();
+            if (bd.condition == BCOND_BURNT) {
+                if (n != 2)
+                    chestCountOk = false;
+            } else if (bd.condition == BCOND_RANSACKED) {
+                if (n < 2 || n > 3)
+                    chestCountOk = false;
+            } else if (n < 3 || n > 4) {
                 chestCountOk = false;
+            }
             for (const Chest& c : room.chests) {
                 if (c.empty())
                     nonEmpty = false;
@@ -561,13 +580,25 @@ int Game::contentSelfTest() {
                     if (!holds(room.chests[0], sig[s]))
                         signatureOk = false;
         }
-        check(chestCountOk, "each archetype interior holds 2..4 containers");
+        check(chestCountOk,
+              "each interior's container count matches its condition");
         check(noWallChest, "no interior chest is embedded in a wall");
         check(laneClear, "the interior exit corridor stays walkable");
         check(nonEmpty, "every generated interior chest has loot");
         check(signatureOk, "every interior's signature cache is present");
         check(durabilityFree,
               "building loot never holds a durability item (craft-only)");
+
+        // An unknown condition degrades to intact rather than to an empty
+        // room: corrupt data must never make a building unlootable.
+        Building odd;
+        odd.x = 640.f;
+        odd.y = 320.f;
+        odd.kind = BK_SHOP;
+        odd.condition = 99;
+        generateBuildingInterior(odd, 5);
+        check(odd.chests.size() >= 3 && odd.chests.size() <= 4,
+              "an unknown condition falls back to intact loot");
 
         // Same seed, same room: regenerating replaces, never stacks.
         Building bd;

@@ -149,7 +149,12 @@ void Game::enterBuilding(int idx) {
     const std::string name = lang_ == Lang::ZH
                                  ? buildingNameZh(bd.kind)
                                  : buildingNameEn(bd.kind);
-    toast_ = (lang_ == Lang::ZH ? "进入：" : "Inside: ") + name;
+    const std::string cond = lang_ == Lang::ZH
+                                 ? buildingConditionNameZh(bd.condition)
+                                 : buildingConditionNameEn(bd.condition);
+    toast_ = (lang_ == Lang::ZH ? "进入：" : "Inside: ") + name +
+             (lang_ == Lang::ZH ? "（" : " (") + cond +
+             (lang_ == Lang::ZH ? "）" : ")");
     toastTimer_ = 1.2f;
 }
 
