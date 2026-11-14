@@ -118,8 +118,10 @@ inline float enemyMaxHp(unsigned id) {
 // Spawn the horde for `day` around the player: rank-and-file on a ring in
 // the player's room (clamped into its walkable interior) plus one elite,
 // ALL alerted from birth so the pack converges instead of waiting for a
-// room change. Deterministic in (day, room) — the same horde night is the
-// same fight on every run. Appends; caller passes the live enemy list.
+// room change. Deterministic in (day, room, player position in that room)
+// — the ring depends only on the former, the elite's bearing on the
+// latter — so the same horde night at the same spot is the same fight on
+// every run. Appends; caller passes the live enemy list.
 // Not called in Safe districts or indoors: those two states DENY the
 // event (the caller says so).
 void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
