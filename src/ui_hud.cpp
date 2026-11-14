@@ -251,7 +251,7 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
         else
             std::snprintf(day, sizeof day,
                           p.days < WIN_DAYS
-                              ? (hordeTonight ? "Day %d / %d · Horde tonight"
+                              ? (hordeTonight ? "Day %d / %d · HORDE"
                                               : "Day %d / %d")
                               : "Day %d",
                           p.days, WIN_DAYS);
