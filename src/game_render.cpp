@@ -460,9 +460,11 @@ void Game::drawChests(sf::RenderTarget& target) {
 }
 
 // ── Buildings ────────────────────────────────────────────────────────────
-// A footprint with a pitched roof, a door on the south side and a small
-// window: enough to read as "a place" at this scale. The highlight and the
-// hint appear when the player is close enough for E.
+// Six silhouettes, not one recoloured box: a pitched house with a chimney, a
+// shop with an awning and storefront, a clinic with a roof cross, a low
+// corrugated warehouse with a roll-up door, a sawtooth workshop, and a chapel
+// with a steeple. All are primitives — no textures — so they stay crisp at
+// the room-snapped camera scale.
 void Game::drawBuildings(sf::RenderTarget& target) {
     const float ox = WIN_W * 0.5f - camera_.cx;
     const float oy = WIN_H * 0.5f - camera_.cy;
@@ -475,45 +477,173 @@ void Game::drawBuildings(sf::RenderTarget& target) {
             sy + BUILDING_H < 0.f || sy > static_cast<float>(WIN_H))
             continue; // culled
 
-        // Roof colour per kind: residential brown, shop olive, shelter slate.
-        sf::Color roof(120, 84, 60);
-        if (bd.kind == 1) roof = sf::Color(96, 100, 76);
-        else if (bd.kind == 2) roof = sf::Color(84, 92, 104);
+        const int kind = (bd.kind >= 0 && bd.kind < BK_COUNT) ? bd.kind : BK_HOME;
 
-        sf::RectangleShape body({BUILDING_W, BUILDING_H - 26.f});
-        body.setPosition({sx, sy + 26.f});
-        body.setFillColor(sf::Color(roof.r - 34, roof.g - 30, roof.b - 28));
-        body.setOutlineColor(sf::Color(30, 28, 26));
-        body.setOutlineThickness(2.f);
-        target.draw(body);
+        sf::Color roof(122, 86, 62), wall(92, 74, 60), trim(52, 40, 32);
+        switch (kind) {
+            case BK_SHOP:
+                roof = {88, 96, 72};  wall = {100, 92, 70};  trim = {48, 46, 34};
+                break;
+            case BK_CLINIC:
+                roof = {100, 116, 120}; wall = {156, 164, 160}; trim = {70, 84, 86};
+                break;
+            case BK_WAREHOUSE:
+                roof = {86, 90, 96};  wall = {108, 104, 96}; trim = {52, 50, 46};
+                break;
+            case BK_WORKSHOP:
+                roof = {96, 84, 70};  wall = {116, 106, 90}; trim = {58, 48, 38};
+                break;
+            case BK_CHAPEL:
+                roof = {100, 88, 112}; wall = {124, 114, 132}; trim = {60, 52, 72};
+                break;
+            case BK_HOME:
+            default:
+                break;
+        }
 
-        // Roof: a trapezoid, drawn as a stretched triangle-topped slab.
-        sf::ConvexShape roofShape(4);
-        roofShape.setPoint(0, {0.f, 26.f});
-        roofShape.setPoint(1, {BUILDING_W * 0.5f, 0.f});
-        roofShape.setPoint(2, {BUILDING_W, 26.f});
-        roofShape.setPoint(3, {0.f, 26.f});
-        roofShape.setPosition({sx, sy});
-        roofShape.setFillColor(roof);
-        roofShape.setOutlineColor(sf::Color(28, 24, 22));
-        roofShape.setOutlineThickness(2.f);
-        target.draw(roofShape);
+        // Shared primitives. Outlines keep every shape readable against the
+        // room floor without loading a single texture.
+        const auto rect = [&](float x, float y, float w, float h,
+                              sf::Color fill, sf::Color outline,
+                              float thick) {
+            sf::RectangleShape r({w, h});
+            r.setPosition({x, y});
+            r.setFillColor(fill);
+            r.setOutlineColor(outline);
+            r.setOutlineThickness(thick);
+            target.draw(r);
+        };
+        const auto roofShape = [&](std::initializer_list<sf::Vector2f> pts,
+                                   sf::Color fill) {
+            sf::ConvexShape s(pts.size());
+            int k = 0;
+            for (const sf::Vector2f& p : pts)
+                s.setPoint(static_cast<std::size_t>(k++), p);
+            s.setPosition({sx, sy});
+            s.setFillColor(fill);
+            s.setOutlineColor(sf::Color(28, 24, 22));
+            s.setOutlineThickness(2.f);
+            target.draw(s);
+        };
 
-        // Door (south face, centred) — also the visual promise of "press E".
-        sf::RectangleShape door({44.f, 34.f});
-        door.setPosition({sx + BUILDING_W * 0.5f - 22.f, sy + BUILDING_H - 34.f});
-        door.setFillColor(sf::Color(48, 36, 28));
-        door.setOutlineColor(sf::Color(24, 20, 18));
-        door.setOutlineThickness(1.f);
-        target.draw(door);
+        // Body height differs by kind: flat-roofed commercial buildings start
+        // higher than pitched houses.
+        const float roofBand = (kind == BK_HOME)     ? 26.f
+                             : (kind == BK_CHAPEL)   ? 30.f
+                             : (kind == BK_WORKSHOP) ? 18.f
+                                                     : 16.f;
+        rect(sx, sy + roofBand, BUILDING_W, BUILDING_H - roofBand,
+             sf::Color(wall.r - 34, wall.g - 30, wall.b - 28), sf::Color(30, 28, 26), 2.f);
 
-        // Window, so the building is not a featureless block.
-        sf::RectangleShape win({26.f, 20.f});
-        win.setPosition({sx + 22.f, sy + 44.f});
-        win.setFillColor(sf::Color(150, 170, 160, 200));
-        target.draw(win);
-        win.setPosition({sx + BUILDING_W - 48.f, sy + 44.f});
-        target.draw(win);
+        // ── Roof + facade per archetype ──
+        if (kind == BK_HOME) {
+            roofShape({{0.f, 26.f}, {BUILDING_W * 0.5f, 0.f},
+                       {BUILDING_W, 26.f}, {0.f, 26.f}}, roof);
+            rect(sx + 104.f, sy - 4.f, 16.f, 34.f, sf::Color(96, 62, 48),
+                 sf::Color(34, 26, 24), 1.f); // chimney
+        } else if (kind == BK_SHOP) {
+            rect(sx - 3.f, sy + 8.f, BUILDING_W + 6.f, 12.f, roof,
+                 sf::Color(28, 24, 22), 1.f); // flat parapet
+            // Awning over the door: alternating stripes.
+            for (int s = 0; s < 5; ++s) {
+                rect(sx + 33.f + s * 17.f, sy + BUILDING_H - 60.f, 17.f, 14.f,
+                     (s % 2 == 0) ? sf::Color(152, 58, 50)
+                                  : sf::Color(214, 200, 168),
+                     sf::Color(40, 30, 26), 1.f);
+            }
+            rect(sx + BUILDING_W * 0.5f - 30.f, sy + 24.f, 60.f, 16.f,
+                 sf::Color(210, 196, 160), sf::Color(44, 38, 30), 1.f); // sign
+        } else if (kind == BK_CLINIC) {
+            rect(sx - 3.f, sy + 4.f, BUILDING_W + 6.f, 10.f, roof,
+                 sf::Color(28, 30, 30), 1.f);
+            // Roof cross in a white sign box.
+            rect(sx + BUILDING_W - 52.f, sy - 10.f, 30.f, 30.f,
+                 sf::Color(238, 238, 232), sf::Color(70, 80, 82), 1.f);
+            rect(sx + BUILDING_W - 43.f, sy - 5.f, 12.f, 20.f, sf::Color(198, 54, 48), sf::Color::Transparent, 0.f);
+            rect(sx + BUILDING_W - 48.f, sy, 22.f, 10.f, sf::Color(198, 54, 48), sf::Color::Transparent, 0.f);
+        } else if (kind == BK_WAREHOUSE) {
+            rect(sx - 3.f, sy + 6.f, BUILDING_W + 6.f, 12.f, roof,
+                 sf::Color(28, 28, 30), 1.f);
+            for (int cLine = 0; cLine < 3; ++cLine) // corrugated roof ridges
+                rect(sx + 14.f + cLine * 44.f, sy + 7.f, 30.f, 10.f,
+                     sf::Color(roof.r + 18, roof.g + 18, roof.b + 18),
+                     sf::Color::Transparent, 0.f);
+            // Roll-up door with slats.
+            rect(sx + BUILDING_W * 0.5f - 32.f, sy + BUILDING_H - 46.f,
+                 64.f, 46.f, sf::Color(84, 88, 86), sf::Color(32, 34, 34), 1.f);
+            for (int slat = 0; slat < 4; ++slat)
+                rect(sx + BUILDING_W * 0.5f - 30.f,
+                     sy + BUILDING_H - 40.f + slat * 10.f, 60.f, 3.f,
+                     sf::Color(114, 118, 114), sf::Color::Transparent, 0.f);
+        } else if (kind == BK_WORKSHOP) {
+            // Sawtooth roof: three teeth across the top.
+            for (int tooth = 0; tooth < 3; ++tooth) {
+                const float x0 = static_cast<float>(tooth) * (BUILDING_W / 3.f);
+                roofShape({{x0, 18.f}, {x0 + BUILDING_W / 6.f, 0.f},
+                           {x0 + BUILDING_W / 3.f, 18.f}}, roof);
+            }
+            rect(sx + 26.f, sy - 8.f, 10.f, 26.f, sf::Color(72, 68, 62),
+                 sf::Color(30, 28, 26), 1.f); // vent pipe
+            rect(sx + BUILDING_W - 42.f, sy - 14.f, 10.f, 32.f,
+                 sf::Color(72, 68, 62), sf::Color(30, 28, 26), 1.f);
+        } else if (kind == BK_CHAPEL) {
+            roofShape({{0.f, 30.f}, {BUILDING_W * 0.5f, -12.f},
+                       {BUILDING_W, 30.f}, {0.f, 30.f}}, roof);
+            // Steeple + cross, rising above the ridge.
+            const float cx = BUILDING_W * 0.5f;
+            rect(sx + cx - 11.f, sy - 26.f, 22.f, 30.f, sf::Color(138, 126, 146),
+                 sf::Color(30, 26, 32), 1.f);
+            rect(sx + cx - 2.f, sy - 44.f, 4.f, 20.f, sf::Color(70, 62, 78),
+                 sf::Color::Transparent, 0.f);
+            rect(sx + cx - 9.f, sy - 38.f, 18.f, 4.f, sf::Color(70, 62, 78),
+                 sf::Color::Transparent, 0.f);
+        }
+
+        // ── Door + windows ──
+        if (kind == BK_CLINIC) {
+            rect(sx + 20.f, sy + 40.f, 58.f, 30.f, sf::Color(176, 202, 202),
+                 sf::Color(64, 78, 80), 1.f); // wide glazing
+            rect(sx + BUILDING_W * 0.5f - 22.f, sy + BUILDING_H - 34.f,
+                 44.f, 34.f, sf::Color(64, 84, 86), sf::Color(28, 34, 34), 1.f);
+        } else if (kind == BK_CHAPEL) {
+            const float doorL = sx + BUILDING_W * 0.5f - 20.f;
+            sf::CircleShape arch(20.f, 18);
+            arch.setPosition({doorL, sy + BUILDING_H - 56.f});
+            arch.setFillColor(sf::Color(74, 60, 50));
+            target.draw(arch);
+            rect(doorL, sy + BUILDING_H - 38.f, 40.f, 38.f,
+                 sf::Color(74, 60, 50), sf::Color(28, 22, 20), 1.f);
+            for (int winI = 0; winI < 2; ++winI) {
+                const float wx = sx + (winI == 0 ? 32.f : BUILDING_W - 46.f);
+                rect(wx, sy + 46.f, 14.f, 36.f, sf::Color(166, 176, 214),
+                     sf::Color(44, 38, 52), 1.f);
+                sf::CircleShape top(7.f, 14);
+                top.setPosition({wx, sy + 40.f});
+                top.setFillColor(sf::Color(166, 176, 214));
+                target.draw(top);
+            }
+        } else {
+            // Standard plank door (a wide one for the workshop/warehouse).
+            const float doorW = (kind == BK_WAREHOUSE)   ? 64.f
+                              : (kind == BK_WORKSHOP)    ? 52.f
+                                                          : 44.f;
+            if (kind != BK_WAREHOUSE) // warehouse already drew its roll-up
+                rect(sx + BUILDING_W * 0.5f - doorW * 0.5f,
+                     sy + BUILDING_H - 34.f, doorW, 34.f,
+                     sf::Color(48, 36, 28), sf::Color(24, 20, 18), 1.f);
+            // Windows: shop gets a wide storefront, the rest get two panes.
+            if (kind == BK_SHOP) {
+                rect(sx + 18.f, sy + 44.f, 46.f, 30.f, sf::Color(150, 170, 160, 210),
+                     sf::Color(40, 38, 30), 1.f);
+                rect(sx + BUILDING_W - 64.f, sy + 44.f, 46.f, 30.f,
+                     sf::Color(150, 170, 160, 210), sf::Color(40, 38, 30), 1.f);
+            } else {
+                rect(sx + 22.f, sy + 44.f, 26.f, 20.f, sf::Color(150, 170, 160, 200),
+                     sf::Color::Transparent, 0.f);
+                rect(sx + BUILDING_W - 48.f, sy + 44.f, 26.f, 20.f,
+                     sf::Color(150, 170, 160, 200), sf::Color::Transparent, 0.f);
+            }
+        }
 
         if (i == buildingIdx_ && state_ == GameState::Game) {
             sf::RectangleShape hl({BUILDING_W + 6.f, BUILDING_H + 6.f});
@@ -524,7 +654,11 @@ void Game::drawBuildings(sf::RenderTarget& target) {
             target.draw(hl);
 
             if (uiFontOk_) {
-                const char* hint = lang_ == Lang::ZH ? "按 E 进入" : "E: enter";
+                const std::string hint =
+                    std::string(lang_ == Lang::ZH ? "按 E 进入 · "
+                                                 : "E: enter · ") +
+                    (lang_ == Lang::ZH ? buildingNameZh(kind)
+                                       : buildingNameEn(kind));
                 CachedText ct = cachedText(uiFont_, std::string_view(hint), 14);
                 ct.text.setFillColor(sf::Color(120, 210, 230, 235));
                 placeText(ct,
@@ -541,14 +675,27 @@ void Game::drawBuildings(sf::RenderTarget& target) {
 // One screen: floor, wall rects, the exit mat, and the containers (drawn by
 // drawChests from activeChests). No ground items, no survivors, no zombies —
 // an interior is a quiet place, and the lighting stays neutral so the lantern
-// is not needed to see.
+// is not needed to see. The furniture comes from buildInteriorWalls(); the
+// palette and floor decals come from the archetype, so the room reads as the
+// kind of place it is before you open a single chest.
 void Game::drawInterior(sf::RenderTarget& target) {
     const float W = INTERIOR_PX;
-    sf::Color floor(64, 58, 50);
+    int kind = BK_HOME;
     if (inBuilding_ >= 0 && inBuilding_ < static_cast<int>(buildings_.size())) {
         const int k = buildings_[static_cast<std::size_t>(inBuilding_)].kind;
-        if (k == 1) floor = sf::Color(56, 60, 48);
-        else if (k == 2) floor = sf::Color(50, 56, 64);
+        if (k >= 0 && k < BK_COUNT)
+            kind = k;
+    }
+
+    sf::Color floor(64, 58, 50), wall(108, 102, 92);
+    switch (kind) {
+        case BK_SHOP:      floor = {60, 64, 52}; wall = {104, 108, 88}; break;
+        case BK_CLINIC:    floor = {58, 66, 68}; wall = {120, 136, 138}; break;
+        case BK_WAREHOUSE: floor = {58, 56, 54}; wall = {96, 92, 86}; break;
+        case BK_WORKSHOP:  floor = {54, 52, 50}; wall = {102, 94, 84}; break;
+        case BK_CHAPEL:    floor = {58, 54, 64}; wall = {112, 104, 124}; break;
+        case BK_HOME:
+        default:           break;
     }
     floorRect_.setSize({W, W});
     floorRect_.setPosition({0.f, 0.f}); // camera sits on the interior centre
@@ -561,6 +708,45 @@ void Game::drawInterior(sf::RenderTarget& target) {
     for (float y = 40.f; y < W; y += 64.f) {
         plank.setPosition({0.f, y});
         target.draw(plank);
+    }
+
+    // Floor decals: pure decoration, never collision (the walls/chests are
+    // what block). They are drawn BEFORE the walls so furniture sits on top.
+    const auto decal = [&](float x, float y, float w, float h, sf::Color c) {
+        sf::RectangleShape r({w, h});
+        r.setPosition({x, y});
+        r.setFillColor(c);
+        target.draw(r);
+    };
+    switch (kind) {
+        case BK_HOME:
+            decal(280.f, 470.f, 240.f, 92.f, sf::Color(116, 66, 54, 70)); // rug
+            break;
+        case BK_SHOP:
+            decal(120.f, 292.f, 380.f, 4.f, sf::Color(20, 20, 16, 40));    // aisle
+            decal(120.f, 432.f, 380.f, 4.f, sf::Color(20, 20, 16, 40));
+            break;
+        case BK_CLINIC:
+            decal(380.f, 244.f, 40.f, 12.f, sf::Color(74, 156, 116, 60));  // floor cross
+            decal(394.f, 230.f, 12.f, 40.f, sf::Color(74, 156, 116, 60));
+            break;
+        case BK_WAREHOUSE:
+            for (int s = 0; s < 6; ++s)                                  // hazard stripes
+                decal(110.f + s * 34.f, 606.f, 18.f, 8.f,
+                      sf::Color(196, 164, 66, 70));
+            break;
+        case BK_WORKSHOP: {
+            sf::CircleShape stain(30.f, 18);                             // oil stain
+            stain.setPosition({330.f, 440.f});
+            stain.setFillColor(sf::Color(18, 18, 16, 60));
+            target.draw(stain);
+            break;
+        }
+        case BK_CHAPEL:
+            decal(372.f, 238.f, 56.f, 500.f, sf::Color(112, 42, 48, 70)); // aisle runner
+            break;
+        default:
+            break;
     }
 
     // Exit mat: the gap in the bottom wall, drawn as a threshold.
@@ -584,7 +770,7 @@ void Game::drawInterior(sf::RenderTarget& target) {
     for (const sf::FloatRect& w : interiorWalls_) {
         wallRect_.setSize(w.size);
         wallRect_.setPosition(w.position);
-        wallRect_.setFillColor(sf::Color(108, 102, 92));
+        wallRect_.setFillColor(wall);
         target.draw(wallRect_);
     }
 }

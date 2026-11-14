@@ -470,11 +470,14 @@ int Game::contentSelfTest() {
         check(same, "building placement is deterministic");
 
         bool inside = true, clear = true, notSpawn = true;
+        bool kindsSeen[BK_COUNT] = {};
         for (const Building& bd : a) {
             const int rc = static_cast<int>(bd.x / ROOM_PX);
             const int rr = static_cast<int>(bd.y / ROOM_PX);
             const float l = bd.x, t = bd.y;
             const float r = bd.x + BUILDING_W, bo = bd.y + BUILDING_H;
+            if (bd.kind >= 0 && bd.kind < BK_COUNT)
+                kindsSeen[bd.kind] = true;
             if (rc < 0 || rc >= ROOMS_N || rr < 0 || rr >= ROOMS_N ||
                 l < rc * ROOM_PX + WALL_THICK ||
                 r > (rc + 1) * ROOM_PX - WALL_THICK ||
@@ -495,6 +498,11 @@ int Game::contentSelfTest() {
         check(inside, "every building sits inside its room, clear of the walls");
         check(notSpawn, "the spawn room has no building");
         check(clear, "no building overlaps a chest or a survivor");
+        bool everyKind = true;
+        for (int k = 0; k < BK_COUNT; ++k)
+            if (!kindsSeen[k])
+                everyKind = false;
+        check(everyKind, "all six building archetypes occur in the world");
 
         std::vector<Building> one(1);
         one[0].x = 100.f;
@@ -506,14 +514,72 @@ int Game::contentSelfTest() {
                                   104.f, 120.f, 150.f, 200.f),
               "a player already inside can walk out (never wedged)");
 
+        // ── Interior law, per archetype ──
+        // Every generated room must be walkable and self-consistent: 2..4
+        // containers, no chest inside a wall, the bottom-centre exit corridor
+        // clear, every chest non-empty, and the signature cache present.
+        const auto hits = [](float ax, float ay, float aw, float ah,
+                             const sf::FloatRect& r) {
+            return ax < r.position.x + r.size.x && ax + aw > r.position.x &&
+                   ay < r.position.y + r.size.y && ay + ah > r.position.y;
+        };
+        const auto holds = [](const Chest& ch, ItemType t) {
+            for (const ItemStack& st : ch.slots)
+                if (st.count > 0 && st.type == t)
+                    return true;
+            return false;
+        };
+        const sf::FloatRect exitLane({340.f, 560.f}, {120.f, 224.f});
+
+        bool chestCountOk = true, noWallChest = true, laneClear = true;
+        bool nonEmpty = true, signatureOk = true, durabilityFree = true;
+        for (const Building& bd : a) {
+            std::vector<sf::FloatRect> walls;
+            buildInteriorWalls(bd.kind, walls);
+            Building room = bd;
+            generateBuildingInterior(room, bd.kind * 7 + 1);
+            if (room.chests.size() < 2 || room.chests.size() > 4)
+                chestCountOk = false;
+            for (const Chest& c : room.chests) {
+                if (c.empty())
+                    nonEmpty = false;
+                if (hits(c.x, c.y, ITEM_BOX, ITEM_BOX, exitLane))
+                    laneClear = false;
+                for (const ItemStack& st : c.slots)
+                    if (st.count > 0 && itemDef(st.type).durability > 0)
+                        durabilityFree = false; // no weapons/torches in loot
+                for (const sf::FloatRect& w : walls)
+                    if (hits(c.x, c.y, ITEM_BOX, ITEM_BOX, w))
+                        noWallChest = false;
+            }
+            ItemType sig[2] = {ItemType::Bread, ItemType::Water};
+            const int sigN = buildingSignatureLoot(bd.kind, sig, 2);
+            if (room.chests.empty())
+                signatureOk = false;
+            else
+                for (int s = 0; s < sigN; ++s)
+                    if (!holds(room.chests[0], sig[s]))
+                        signatureOk = false;
+        }
+        check(chestCountOk, "each archetype interior holds 2..4 containers");
+        check(noWallChest, "no interior chest is embedded in a wall");
+        check(laneClear, "the interior exit corridor stays walkable");
+        check(nonEmpty, "every generated interior chest has loot");
+        check(signatureOk, "every interior's signature cache is present");
+        check(durabilityFree,
+              "building loot never holds a durability item (craft-only)");
+
+        // Same seed, same room: regenerating replaces, never stacks.
         Building bd;
         bd.x = 500.f;
         bd.y = 500.f;
+        bd.kind = BK_WAREHOUSE;
         generateBuildingInterior(bd, 3);
         const std::size_t n1 = bd.chests.size();
+        const bool firstEmpty = bd.chests.empty();
         generateBuildingInterior(bd, 3);
-        check(n1 >= 1 && n1 <= 3, "an interior holds 1..3 containers");
-        check(bd.chests.size() == n1,
+        check(n1 >= 2 && n1 <= 4, "an interior holds 2..4 containers");
+        check(!firstEmpty && bd.chests.size() == n1,
               "regenerating an interior REPLACES its loot (no stacking)");
     }
 

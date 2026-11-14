@@ -43,6 +43,76 @@ void Game::updateBuildingTarget() {
     }
 }
 
+// ── Interior walls: one layout per archetype ─────────────────────────────
+// Every room keeps the same perimeter and bottom-centre exit, so the controls
+// never change between buildings; what changes is the furniture inside. The
+// layouts deliberately leave the entry/exit corridor (x≈340..460 at the
+// bottom) clear — you can always walk straight back out.
+void buildInteriorWalls(int kind, std::vector<sf::FloatRect>& out) {
+    out.clear();
+    constexpr float T = WALL_THICK;   // 16
+    const float W = INTERIOR_PX;
+    const float gapL = (W - INTERIOR_DOOR_W) * 0.5f;
+    const float gapR = gapL + INTERIOR_DOOR_W;
+    const auto wall = [&](float x, float y, float w, float h) {
+        out.emplace_back(sf::Vector2f{x, y}, sf::Vector2f{w, h});
+    };
+
+    // Perimeter with the exit gap in the bottom wall.
+    wall(0.f, 0.f, W, T);                        // top
+    wall(0.f, 0.f, T, W);                        // left
+    wall(W - T, 0.f, T, W);                      // right
+    wall(0.f, W - T, gapL, T);                   // floor L
+    wall(gapR, W - T, W - gapR, T);              // floor R
+
+    switch (kind) {
+        case BK_HOME:
+            // The original L: a bedroom behind a spine, entered from the top.
+            wall(470.f, 140.f, T, 330.f);
+            wall(470.f, 454.f, W - 470.f - T, T);
+            break;
+        case BK_SHOP:
+            // Two shelf aisles, plus a back stockroom in the top-right with a
+            // doorway gap in its left wall (y 120..200).
+            wall(120.f, 260.f, 380.f, T);
+            wall(120.f, 400.f, 380.f, T);
+            wall(590.f, 16.f, T, 104.f);
+            wall(590.f, 200.f, T, 100.f);
+            wall(590.f, 300.f, 194.f, T);
+            break;
+        case BK_CLINIC:
+            // Three exam bays along the top, two supply counters below them.
+            wall(240.f, 16.f, T, 190.f);
+            wall(560.f, 16.f, T, 190.f);
+            wall(100.f, 360.f, 220.f, T);
+            wall(480.f, 360.f, 220.f, T);
+            break;
+        case BK_WAREHOUSE:
+            // Crate stacks form a loose maze; nothing touches the exit lane.
+            wall(140.f, 180.f, 90.f, 70.f);
+            wall(560.f, 170.f, 100.f, 60.f);
+            wall(160.f, 430.f, 70.f, 80.f);
+            wall(580.f, 450.f, 90.f, 90.f);
+            break;
+        case BK_WORKSHOP:
+            // Side shelves and a freestanding central bench.
+            wall(80.f, 180.f, 140.f, T);
+            wall(580.f, 180.f, 140.f, T);
+            wall(250.f, 300.f, 180.f, 60.f);
+            break;
+        case BK_CHAPEL:
+            // Altar block up top, three rows of split pews with a centre aisle.
+            wall(340.f, 80.f, 120.f, 40.f);
+            for (float y : {300.f, 390.f, 480.f}) {
+                wall(200.f, y, 120.f, T);
+                wall(480.f, y, 120.f, T);
+            }
+            break;
+        default:
+            break; // perimeter-only fallback
+    }
+}
+
 void Game::enterBuilding(int idx) {
     if (idx < 0 || idx >= static_cast<int>(buildings_.size()))
         return;
@@ -55,43 +125,29 @@ void Game::enterBuilding(int idx) {
     inBuilding_  = idx;
     buildingIdx_ = -1;
 
-    // ── Interior layout, one screen ─────────────────────────────────────
-    // Perimeter walls with the exit gap at the bottom centre, plus an L-shaped
-    // partition that makes two rooms. Fixed (not random): a house interior
-    // reads the same every visit, which is what makes it a place.
-    constexpr float T = WALL_THICK;               // 16
-    const float W = INTERIOR_PX;
-    const float gapL = (W - INTERIOR_DOOR_W) * 0.5f;
-    const float gapR = gapL + INTERIOR_DOOR_W;
-    interiorWalls_.clear();
-    interiorWalls_.emplace_back(sf::Vector2f{0.f, 0.f}, sf::Vector2f{W, T});            // top
-    interiorWalls_.emplace_back(sf::Vector2f{0.f, 0.f}, sf::Vector2f{T, W});            // left
-    interiorWalls_.emplace_back(sf::Vector2f{W - T, 0.f}, sf::Vector2f{T, W});          // right
-    interiorWalls_.emplace_back(sf::Vector2f{0.f, W - T}, sf::Vector2f{gapL, T});       // floor L
-    interiorWalls_.emplace_back(sf::Vector2f{gapR, W - T},
-                                sf::Vector2f{W - gapR, T});                            // floor R
-    // Partition: a vertical spine that stops short of the ceiling, then a
-    // cross wall — the corridor along the bottom stays open.
-    interiorWalls_.emplace_back(sf::Vector2f{470.f, 140.f}, sf::Vector2f{T, 330.f});
-    interiorWalls_.emplace_back(sf::Vector2f{470.f, 454.f},
-                                sf::Vector2f{W - 470.f - T, T});
+    // The archetype owns the partition layout (see buildInteriorWalls): the
+    // simulation and the renderer read the same rectangles.
+    buildInteriorWalls(bd.kind, interiorWalls_);
 
     // Stand just inside the door, facing up into the room.
     // Stand a step ABOVE the exit mat, so entering never immediately reads as
     // "standing on the door" (E would leave the moment you arrive).
-    player_.x = W * 0.5f;
-    player_.y = W - 220.f;
+    player_.x = INTERIOR_PX * 0.5f;
+    player_.y = INTERIOR_PX - 220.f;
     player_.lastDirC = 0;
     player_.lastDirR = -1;
     player_.moving = false;
-    camera_.cx = camera_.tx = W * 0.5f;
-    camera_.cy = camera_.ty = W * 0.5f;
+    camera_.cx = camera_.tx = INTERIOR_PX * 0.5f;
+    camera_.cy = camera_.ty = INTERIOR_PX * 0.5f;
 
     chestIdx_ = -1;
     talkNpcIdx_ = -1;
     pickupIdx_ = -1;
     audio_.play(Sfx::Confirm, 1.f);
-    toast_ = lang_ == Lang::ZH ? "进屋了" : "Inside";
+    const std::string name = lang_ == Lang::ZH
+                                 ? buildingNameZh(bd.kind)
+                                 : buildingNameEn(bd.kind);
+    toast_ = (lang_ == Lang::ZH ? "进入：" : "Inside: ") + name;
     toastTimer_ = 1.2f;
 }
 

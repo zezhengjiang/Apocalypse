@@ -1046,6 +1046,103 @@ bool gatherSameType(Chest& chest, int begin, int end, ItemType type,
 // empty), keep 1-in-4 rooms, keep off the room's walls, keep clear of loot and
 // survivors. Everything is hashed from the room coordinates, so the same world
 // produces the same buildings every run.
+
+const char* buildingNameZh(int kind) {
+    switch (kind) {
+        case BK_HOME:      return "民居";
+        case BK_SHOP:      return "杂货铺";
+        case BK_CLINIC:    return "诊所";
+        case BK_WAREHOUSE: return "仓库";
+        case BK_WORKSHOP:  return "工坊";
+        case BK_CHAPEL:    return "礼拜堂";
+        default:           return "建筑";
+    }
+}
+
+const char* buildingNameEn(int kind) {
+    switch (kind) {
+        case BK_HOME:      return "House";
+        case BK_SHOP:      return "General Store";
+        case BK_CLINIC:    return "Clinic";
+        case BK_WAREHOUSE: return "Warehouse";
+        case BK_WORKSHOP:  return "Workshop";
+        case BK_CHAPEL:    return "Chapel";
+        default:           return "Building";
+    }
+}
+
+// One guaranteed cache per archetype, so the first thing you find inside says
+// what the building was FOR. Every entry is durability-free (food, cloth,
+// medicine, parts): chestAdd cannot create a weapon/torch with valid fuel, so
+// weapons stay craft-only.
+int buildingSignatureLoot(int kind, ItemType* out, int cap) {
+    if (out == nullptr || cap <= 0)
+        return 0;
+    ItemType sig[2] = {ItemType::Bread, ItemType::Water};
+    switch (kind) {
+        case BK_HOME:
+            sig[0] = ItemType::Bread;     sig[1] = ItemType::Water;     break;
+        case BK_SHOP:
+            sig[0] = ItemType::Cloth;     sig[1] = ItemType::Bread;     break;
+        case BK_CLINIC:
+            sig[0] = ItemType::Medkit;    sig[1] = ItemType::Bandage;   break;
+        case BK_WAREHOUSE:
+            sig[0] = ItemType::Plank;     sig[1] = ItemType::Cloth;     break;
+        case BK_WORKSHOP:
+            sig[0] = ItemType::MetalParts; sig[1] = ItemType::Plank;    break;
+        case BK_CHAPEL:
+            sig[0] = ItemType::Bandage;   sig[1] = ItemType::Herb;      break;
+        default:
+            return 0;
+    }
+    const int n = cap < 2 ? cap : 2;
+    for (int i = 0; i < n; ++i)
+        out[i] = sig[i];
+    return n;
+}
+
+// Which weight table an archetype's ordinary chests use. District identity is
+// what you walk THROUGH; the building's own nature is what you loot, so a
+// warehouse in a Mall block still pays industrial stock.
+static LootFlavor buildingLootFlavor(int kind) {
+    switch (kind) {
+        case BK_SHOP:      return LootFlavor::Mall;
+        case BK_CLINIC:
+        case BK_CHAPEL:    return LootFlavor::Shelter;
+        case BK_WAREHOUSE:
+        case BK_WORKSHOP:  return LootFlavor::Industrial;
+        case BK_HOME:
+        default:           return LootFlavor::General;
+    }
+}
+
+// District-coherent archetypes: an industrial block should not be lined with
+// chapels, and a safe haven should not be all warehouses. The `pick` hash
+// still varies the exact building (and weights the duplicate rows), while the
+// district decides the palette of possibilities. All six kinds occur across
+// the 25 districts, which the content test pins.
+static BuildingKind kindForFlavor(LootFlavor f, std::uint32_t pick) {
+    static constexpr BuildingKind general[3] = {
+        BK_HOME, BK_SHOP, BK_CHAPEL};
+    static constexpr BuildingKind industrial[3] = {
+        BK_WAREHOUSE, BK_WORKSHOP, BK_WAREHOUSE};
+    static constexpr BuildingKind mall[3] = {
+        BK_SHOP, BK_HOME, BK_CLINIC};
+    static constexpr BuildingKind shelter[3] = {
+        BK_CLINIC, BK_CHAPEL, BK_HOME};
+    static constexpr BuildingKind wild[3] = {
+        BK_HOME, BK_WAREHOUSE, BK_CHAPEL};
+    const std::uint32_t i = pick % 3u;
+    switch (f) {
+        case LootFlavor::Industrial: return industrial[i];
+        case LootFlavor::Mall:       return mall[i];
+        case LootFlavor::Shelter:    return shelter[i];
+        case LootFlavor::Wild:       return wild[i];
+        case LootFlavor::General:    break;
+    }
+    return general[i];
+}
+
 void generateBuildings(std::vector<Building>& out,
                        const std::vector<Chest>& chests,
                        const std::vector<NPC>& npcs) {
@@ -1061,7 +1158,9 @@ void generateBuildings(std::vector<Building>& out,
                 continue; // ~1 in 4 rooms
 
             Building b;
-            b.kind = static_cast<int>((h >> 12) % 3u);
+            b.kind = static_cast<int>(kindForFlavor(
+                districtAtRoom(r, c).flavor, h >> 12));
+
             // Interior margin: walls are 16 px and the door needs room too.
             const float roomX = static_cast<float>(c) * ROOM_PX;
             const float roomY = static_cast<float>(r) * ROOM_PX;
@@ -1089,28 +1188,66 @@ void generateBuildings(std::vector<Building>& out,
     }
 }
 
-// Interior contents: three fixed spots (a shelf by the wall, a crate mid-room,
-// a footlocker near the door), each rolled from the district's flavour table.
+// Interior contents: four hand-placed spots per archetype. Spot 0 is the
+// signature cache (always present); the seed decides whether 2, 3 or 4 spots
+// exist and which of the other three are used, so two warehouses are not
+// identical but every one still contains something worth crossing the room
+// for. Positions were chosen against buildInteriorWalls(): no chest box
+// overlaps a wall, and the bottom-centre exit corridor stays walkable.
+struct BuildingSpot { float x; float y; };
+constexpr BuildingSpot kBuildingSpots[BK_COUNT][4] = {
+    // HOME: bedroom / living room / hall / upper nook
+    {{640.f, 220.f}, {170.f, 200.f}, {220.f, 560.f}, {400.f, 180.f}},
+    // SHOP: stockroom / front shelf / aisle / counter
+    {{690.f, 180.f}, {180.f, 190.f}, {250.f, 330.f}, {250.f, 520.f}},
+    // CLINIC: centre exam bay / side bays / supply corner
+    {{400.f, 110.f}, {120.f, 110.f}, {660.f, 110.f}, {180.f, 300.f}},
+    // WAREHOUSE: office corner / crate lane / stack / back aisle
+    {{700.f, 320.f}, {280.f, 200.f}, {470.f, 190.f}, {300.f, 430.f}},
+    // WORKSHOP: central bench / side benches / floor rack
+    {{330.f, 240.f}, {170.f, 260.f}, {620.f, 260.f}, {300.f, 480.f}},
+    // CHAPEL: altar / left pew / right pew / back pew
+    {{400.f, 200.f}, {150.f, 220.f}, {650.f, 220.f}, {200.f, 560.f}},
+};
+static_assert(static_cast<int>(BK_COUNT) ==
+                  static_cast<int>(sizeof(kBuildingSpots) /
+                                   sizeof(kBuildingSpots[0])),
+              "every BuildingKind needs its own spot row");
+
 void generateBuildingInterior(Building& b, int districtSeed) {
     b.chests.clear();
-    const float cx = INTERIOR_PX * 0.5f;
-    const float spots[3][2] = {
-        {cx - 240.f, 200.f},
-        {cx + 210.f, 300.f},
-        {cx - 40.f,  560.f},
-    };
-    for (int i = 0; i < 3; ++i) {
-        if ((districtSeed >> (i * 3)) % 100 >= 78)
-            continue; // not every spot is used
+    const int kind = (b.kind >= 0 && b.kind < BK_COUNT) ? b.kind : BK_HOME;
+    const std::uint32_t h = hash32(static_cast<std::uint32_t>(
+        static_cast<int>(b.x) * 31 + static_cast<int>(b.y) * 17 + districtSeed));
+
+    // 2..4 containers, signature spot always included. The other three are
+    // taken in a hash-rotated order, so the subset varies by building.
+    const int used = 2 + static_cast<int>(h % 3u);
+    bool keep[4] = {true, false, false, false}; // spot 0 = signature
+    int others[3] = {1, 2, 3};
+    const int shift = static_cast<int>((h >> 8) % 3u);
+    std::rotate(others, others + shift, others + 3);
+    for (int i = 0; i < used - 1; ++i)
+        keep[others[i]] = true;
+
+    ItemType sig[2] = {ItemType::Bread, ItemType::Water};
+    const int sigCount = buildingSignatureLoot(kind, sig, 2);
+
+    for (int i = 0; i < 4; ++i) {
+        if (!keep[i])
+            continue;
         Chest c;
-        c.x = spots[i][0];
-        c.y = spots[i][1];
-        const std::uint32_t h = hash32(static_cast<std::uint32_t>(
-            static_cast<int>(b.x) * 31 + static_cast<int>(b.y) * 17 + i));
-        const int roll = static_cast<int>((h >> 8) % 100u);
-        chestAdd(c, lootTypeFor(LootFlavor::General, roll), 1);
-        if ((h >> 20) % 3u == 0)
-            chestAdd(c, ItemType::Cloth, 1);
+        c.x = kBuildingSpots[kind][i].x;
+        c.y = kBuildingSpots[kind][i].y;
+        const std::uint32_t hc = hash32(h ^
+            (static_cast<std::uint32_t>(i) * 2654435761u));
+        const int roll = static_cast<int>((hc >> 8) % 100u);
+        chestAdd(c, lootTypeFor(buildingLootFlavor(kind), roll), 1);
+        if ((hc >> 20) % 3u == 0)
+            chestAdd(c, ItemType::Cloth, 1); // spare rag in any archetype
+        if (i == 0)
+            for (int s = 0; s < sigCount; ++s)
+                chestAdd(c, sig[s], 1);
         b.chests.push_back(std::move(c));
     }
     b.cleared = false;

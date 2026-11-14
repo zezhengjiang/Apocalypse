@@ -3,6 +3,7 @@
 #include "survival.hpp" // Survival (use effects)
 
 #include <SFML/Graphics/Color.hpp>
+#include <SFML/Graphics/Rect.hpp>
 
 #include <array>
 #include <cstdint>
@@ -253,10 +254,35 @@ constexpr float BUILDING_H  = 116.f;
 constexpr float INTERIOR_PX = 800.f;        // one screen, walls included
 constexpr float INTERIOR_DOOR_W = 120.f;    // exit gap in the interior's wall
 
+// ── Building archetypes ────────────────────────────────────────────────
+// Six readings, not three colour swaps. Each kind owns an exterior silhouette
+// (roof, door, signage), an interior partition layout, a floor palette and a
+// guaranteed "signature" cache — so walking into a chapel is a different act
+// from walking into a warehouse. Values are stored in Building::kind and,
+// like every generated field, rebuilt from the room hash each run: no save
+// format change.
+enum BuildingKind {
+    BK_HOME = 0,   // pitched roof, L-shaped flat, food cache
+    BK_SHOP,       // awning + storefront, shelf aisles + stockroom
+    BK_CLINIC,     // flat roof + cross, exam bays, medkit cache
+    BK_WAREHOUSE,  // corrugated flat roof, crate maze, plank cache
+    BK_WORKSHOP,   // vented roof, central bench, parts cache
+    BK_CHAPEL,     // steeple + tall windows, altar + pews, bandage cache
+    BK_COUNT
+};
+
+const char* buildingNameZh(int kind);
+const char* buildingNameEn(int kind);
+
+// The archetype's guaranteed cache: 0..2 item types written to `out` and the
+// count returned. The FIRST chest of every interior always contains these, so
+// a clinic always pays a medkit and a workshop always pays parts.
+int buildingSignatureLoot(int kind, ItemType* out, int cap);
+
 struct Building {
     float x = 0.f;   // footprint top-left, world px
     float y = 0.f;
-    int   kind = 0;  // 0 house / 1 shop / 2 shelter — roof + floor colours
+    int   kind = 0;  // BuildingKind (BK_HOME..BK_CHAPEL) — see above
 
     // Interior loot. Stored ON the building (not regenerated per entry) so
     // walking out and back in cannot respawn it.
@@ -273,6 +299,12 @@ void generateBuildings(std::vector<Building>& out,
 // Interior chests for one building (positions are fixed, so the room reads the
 // same every visit). Called once, when the building is first entered.
 void generateBuildingInterior(Building& b, int districtSeed);
+
+// The interior partition for one archetype, in 0..INTERIOR_PX screen space.
+// Always includes the four perimeter walls with the bottom-centre exit gap;
+// the archetype then adds its own furniture/walls. Shared by the simulation
+// (collision) and the renderer (drawing), so what blocks you is what you see.
+void buildInteriorWalls(int kind, std::vector<sf::FloatRect>& out);
 
 // Solid world entities: would the box [l,r]x[t,b] enter a chest or a survivor
 // that the CURRENT box [cl,cr]x[ct,cb] is not already inside?
