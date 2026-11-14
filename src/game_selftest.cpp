@@ -71,6 +71,11 @@ int Game::saveSelfTest() {
     toast_ = "测试 save round-trip";
     toastTimer_ = 1.25f;
     enemies_[0].hp = 11.5f;
+    // The horde elite's identity is the id's top bit, not a new field, so
+    // the existing `erec` line must carry it. Pin that here: a 31-bit
+    // parser (or a signed intermediate) would silently demote the elite.
+    enemies_[1].id |= ELITE_ID_BIT;
+    enemies_[1].hp = 73.5f;
     days_ = 42;          // day/night clock (save format v2)
     timeOfDay_ = 0.723f;
     nightWarned_ = true; // dusk-hint latch (save format v3 — the bit a
@@ -137,6 +142,9 @@ int Game::saveSelfTest() {
             fail("toast did not round-trip");
         if (enemies_.empty() || enemies_[0].hp != 11.5f)
             fail("enemies[0].hp did not round-trip");
+        if (enemies_.size() < 2 || !isEliteId(enemies_[1].id) ||
+            enemies_[1].hp != 73.5f)
+            fail("elite id bit / hp did not round-trip");
         if (groundItems_.size() != groundN)
             fail("groundItems_.size() did not round-trip");
         if (days_ != 42)

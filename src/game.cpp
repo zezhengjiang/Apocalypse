@@ -244,6 +244,7 @@ void Game::startRun() {
     timeOfDay_ = MC_DAY_START_T; // fresh run opens at 06:00, in daylight
     days_      = 1;
     nightWarned_ = false; // no dusk seen yet — tonight's hint is still owed
+    hordePending_ = false; // a fresh run inherits no horde request
     updateCameraTarget(camera_, player_);
     camera_.cx = camera_.tx;
     camera_.cy = camera_.ty;

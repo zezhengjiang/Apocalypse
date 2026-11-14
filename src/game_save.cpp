@@ -265,6 +265,10 @@ void Game::applySaveState(SaveState&& s) {
     lang_ = s.lang;
     days_ = s.days;           // v1 saves keep SaveState's defaults (1 / 0 /
     timeOfDay_ = s.timeOfDay; // — see the version branch in saveRead
+    // A horde request is a within-frame hand-off, never run state: a save
+    // is written before or after the midnight wrap, so a load must not
+    // inherit a pending request from the session it replaced.
+    hordePending_ = false;
     nightWarned_ = s.nightWarned; // v3 latch, restored as written — see below
     // WHY THE LATCH IS RESTORED VERBATIM, not re-derived from the clock:
     // it answers "has THIS night already been hinted?", and the clock always
