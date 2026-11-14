@@ -65,6 +65,13 @@ void Game::updateClock(float dt) {
         timeOfDay_ -= 1.f;
         ++days_;
         nightWarned_ = false; // midnight opens a NEW night → hint re-arms
+        // ── Midnight horde: armed HERE because this wrap is the ONLY place
+        //    days_ changes. updateHorde() spends the flag later this frame;
+        //    the spawn itself is refused (with a toast) in Safe districts
+        //    and interiors, so the telegraph at dusk is actionable advice,
+        //    not a warning card. ──
+        if (isHordeNight(days_))
+            hordePending_ = true;
     }
 
     // ── Dusk hint (MC_DUSK_WARN_T..MC_DUSK_WARN_END_T = 20:30..21:00, the
@@ -85,9 +92,20 @@ void Game::updateClock(float dt) {
     if (!nightWarned_ && timeOfDay_ >= MC_DUSK_WARN_T &&
         timeOfDay_ < MC_DUSK_WARN_END_T) {
         nightWarned_ = true;
-        toast_ = lang_ == Lang::ZH ? "夜幕将至,建议撤回避难中心"
-                                   : "Nightfall soon — head for shelter";
-        toastTimer_ = DUSK_TOAST_SEC;
+        // Horde night is telegraphed with the SAME once-per-night latch, so
+        // the player gets exactly one warning and it lands in the dusk lane
+        // they already read. The advice is the counter-play: Safe districts
+        // and interiors both refuse the spawn.
+        if (isHordeNight(days_ + 1)) {
+            toast_ = lang_ == Lang::ZH
+                         ? "兽潮今晚午夜降临——回避难中心或躲进屋里！"
+                         : "Horde at midnight — reach a Safe zone or get indoors!";
+            toastTimer_ = HORDE_TOAST_SEC;
+        } else {
+            toast_ = lang_ == Lang::ZH ? "夜幕将至,建议撤回避难中心"
+                                       : "Nightfall soon — head for shelter";
+            toastTimer_ = DUSK_TOAST_SEC;
+        }
     }
 
     // ── Victory: surviving WIN_DAYS nights ends the run WELL ──
@@ -159,6 +177,45 @@ void Game::restUntilDawn() {
         toastTimer_ = 2.5f;
         audio_.play(Audio::Sfx::Confirm, 1.f);
     }
+}
+
+// ── Midnight horde ─────────────────────────────────────────────────────
+// The one event in the arc that can kill a prepared player: at the midnight
+// wrap of days 10/20/30/40 a pack plus one elite enters the ROOM the player
+// stands in. It is denied — visibly, with a toast — in Safe districts and
+// interiors, which is the whole strategic point of the dusk telegraph: the
+// map's two "walls" are time and shelter, and the player chooses.
+void Game::updateHorde() {
+    if (!hordePending_)
+        return;
+    hordePending_ = false; // one-shot: a denied horde is denied, not queued
+
+    if (inBuilding_ >= 0) {
+        toast_ = lang_ == Lang::ZH
+                     ? "兽潮在屋外徘徊——室内是安全的"
+                     : "The horde circles outside — this building holds";
+        toastTimer_ = HORDE_TOAST_SEC;
+        std::printf("[horde] day %d denied: indoors\n", days_);
+        return;
+    }
+
+    if (district(lastBlockR_, lastBlockC_).tag == DistrictTag::Safe) {
+        toast_ = lang_ == Lang::ZH
+                     ? "避难中心的灯火挡住了兽潮"
+                     : "The shelter's lights turn the horde away";
+        toastTimer_ = HORDE_TOAST_SEC;
+        std::printf("[horde] day %d denied: safe district\n", days_);
+        return;
+    }
+
+    spawnHorde(enemies_, player_.x, player_.y, days_);
+    toast_ = lang_ == Lang::ZH
+                 ? "兽潮！第 " + std::to_string(days_) + " 天午夜"
+                 : "HORDE! Midnight of day " + std::to_string(days_);
+    toastTimer_ = HORDE_TOAST_SEC;
+    audio_.play(Sfx::Horde, 1.f);
+    std::printf("[horde] day %d spawned %d + elite (%zu enemies alive)\n",
+                days_, hordeCount(days_), enemies_.size());
 }
 
 std::tuple<int, int> Game::updateInput() {

@@ -266,6 +266,7 @@ void Game::updateGame(float dt) {
     updateTorchBurn(dt); // Task 4: this frame's darkness decides the burn
     const auto [dirR, dirC] = updateInput();
     const auto [rr, rc, roomChanged] = updateDistrictAndRoom(dt);
+    updateHorde(); // AFTER the district resolve: the denial reads this room
     const auto [before, sprint] = updateSprint(dirR, dirC, dt);
     updateCombat(dt);
     updateSurvivalStep(dt, before, sprint);

@@ -90,6 +90,41 @@ struct Enemy {
 // Fill `out` with this run's enemies (cleared first). Deterministic.
 void generateEnemies(std::vector<Enemy>& out);
 
+// ── Midnight horde ──────────────────────────────────────────────────
+// A horde night is the midnight INTO days 10/20/30/40 — day 50 is the
+// victory instead, so a winning run meets exactly four. Pure, so the
+// night harness pins the schedule without a window.
+inline bool isHordeNight(int day) {
+    return day > 0 && day < WIN_DAYS && day % HORDE_EVERY_DAYS == 0;
+}
+
+// How many rank-and-file infected arrive (the elite is always +1).
+inline int hordeCount(int day) {
+    const int step = day / HORDE_EVERY_DAYS - 1; // day 10 → 0
+    return HORDE_BASE_COUNT + HORDE_COUNT_PER_STEP * (step < 0 ? 0 : step);
+}
+
+// The elite marker rides the enemy ID's top bit, NOT a new field: ids are
+// already serialized, so an elite survives save/load with no format bump,
+// and every normal id is masked to 31 bits at generation (below) so the
+// bit can never appear by chance. maxHp is derived, so a wounded elite
+// keeps its identity down to 1 HP.
+constexpr unsigned ELITE_ID_BIT = 0x80000000u;
+inline bool isEliteId(unsigned id) { return (id & ELITE_ID_BIT) != 0; }
+inline float enemyMaxHp(unsigned id) {
+    return isEliteId(id) ? ENEMY_HP * HORDE_ELITE_HP_MULT : ENEMY_HP;
+}
+
+// Spawn the horde for `day` around the player: rank-and-file on a ring in
+// the player's room (clamped into its walkable interior) plus one elite,
+// ALL alerted from birth so the pack converges instead of waiting for a
+// room change. Deterministic in (day, room) — the same horde night is the
+// same fight on every run. Appends; caller passes the live enemy list.
+// Not called in Safe districts or indoors: those two states DENY the
+// event (the caller says so).
+void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
+                int day);
+
 // One frame of AI for every enemy within SIM_RANGE of the player (far ones
 // freeze — they cost a distance check and nothing else). `roomChanged` is
 // true on the frame the player's room index changed; `roomR`/`roomC` is the

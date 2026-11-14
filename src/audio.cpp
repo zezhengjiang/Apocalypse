@@ -13,7 +13,7 @@ namespace {
 constexpr const char* kNames[] = {
     "step", "swing", "hit", "hurt", "pickup",
     "use",  "fail",  "death", "menumove", "confirm",
-    "kill",
+    "kill", "horde",
 };
 
 // Ambience beds (same convention, mirrored to Audio::Amb).
@@ -37,6 +37,8 @@ constexpr float kVolumes[] = {
     65.f, // Confirm
     85.f, // Kill    — the killing crunch: a touch hotter than Hit, same
           //           weight class as Hurt (it is the reward moment)
+    95.f, // Horde   — the war-horn is the loudest thing in the game on
+          //           purpose: once per 10 days it must stop the player
 };
 
 // Ambience plays FOREVER, so its level must clear the whole mix: loud

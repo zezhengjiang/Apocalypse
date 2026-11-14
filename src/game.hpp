@@ -95,6 +95,10 @@ private:
     // it works (the HUD's no-dead-keys rule).
     bool canRest() const;
     void restUntilDawn();               // skips to 06:00 through updateClock
+    // Midnight horde: consumes hordePending_ (armed by updateClock at the
+    // midnight wrap). Runs AFTER updateDistrictAndRoom so the Safe/indoors
+    // denial reads THIS frame's district, not last frame's.
+    void updateHorde();
     // Task 4: torch fuel — burns while darkness() > TORCH_BURN_DARK_MIN and
     // the SELECTED slot holds a torch; one TORCH_BURN_TICK_SEC of fixed-dt
     // (same determinism policy as the timers around it) spends one dur.
@@ -493,6 +497,12 @@ private:
     // read at 20:31, and with the end bound a load past 21:00 never
     // re-hints at all ("夜幕将至" would be false once it IS night).
     bool  nightWarned_ = false;
+    // Horde request armed by updateClock's midnight wrap, spent by
+    // updateHorde() in the same frame. Runtime-only on purpose: midnight is
+    // crossed while playing, and a save made before the wrap reloads before
+    // it — re-deriving from the clock would double-spawn a horde the save
+    // already contains on every load of that night.
+    bool  hordePending_ = false;
     // Torch fuel timer (task 4): runtime-only accumulator — dur on the
     // STACK is the serialized truth (save v7); this resets in startRun like
     // every other transient and never reaches a file. ONE counter: the tick

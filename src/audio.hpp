@@ -23,6 +23,7 @@ public:
         Step, Swing, Hit, Hurt, Pickup, Use, Fail, Death, MenuMove, Confirm,
         Kill,   // the killing blow (attack batch; appended so the ten
                 // shipped ids keep their indexes)
+        Horde,  // the midnight war-horn (appended: same index-stability rule)
         Count,
     };
 

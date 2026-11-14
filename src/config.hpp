@@ -289,7 +289,24 @@ constexpr float ENEMY_FIRST_HIT_DELAY = 0.35f; // mercy window on first contact
                                                 //  see the Night gameplay block)
 constexpr float PLAYER_ATTACK_CD     = 0.6f;  // MC-ish melee cooldown
 constexpr float PLAYER_ATTACK_DMG    = 7.f;   // 3 swings drop a zombie
-constexpr float ATTACK_RANGE         = 110.f; // px, facing half-plane only
+constexpr float ATTACK_RANGE         = 110.f; // px, facing-half-plane only
+
+// ── Midnight horde ──────────────────────────────────────────────────
+// Every HORDE_EVERY_DAYS days the clock's midnight (the darkest point of
+// the cycle) tears a pack of infected into the player's room plus one
+// ELITE — a tank with a glowing red silhouette that is worth fighting
+// because its corpse is the only source of a guaranteed bundle. This is
+// the arc's pulse: four events in a winning run (days 10/20/30/40; day 50
+// wins instead), each telegraphed at dusk so the player can plan to be
+// indoors or in a Safe district (both deny the spawn). Sizes escalate so
+// the 4th is not the 1st with better gear.
+constexpr int   HORDE_EVERY_DAYS      = 10;
+constexpr int   HORDE_BASE_COUNT      = 4;  // day 10
+constexpr int   HORDE_COUNT_PER_STEP  = 2;  // +2 per later horde
+constexpr float HORDE_SPAWN_RADIUS    = 250.f; // px around the room centre
+constexpr float HORDE_ELITE_HP_MULT   = 6.f;   // 120 HP = many swings
+constexpr float HORDE_ELITE_SCALE     = 1.40f; // drawn bigger, unmistakable
+constexpr float HORDE_TOAST_SEC       = 3.5f;  // the announcement lingers
 // Penetration cap: how deep (px, along the axis being moved) an alerted
 // zombie's box may sink into the player's box — 30% of the ~72 px body
 // height. Small enough that the zombie visibly never stands inside you;

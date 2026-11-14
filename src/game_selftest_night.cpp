@@ -573,10 +573,182 @@ int Game::nightSelfTest() {
     }
 
 
+    // ── 9. Midnight horde: schedule, spawn contract, denial, loot ─────────
+    // The horde is the arc's only scheduled spike, so every part of it is a
+    // contract: WHICH nights (day 50 wins instead), HOW many (scaling), WHO
+    // (one elite carrying the id bit), WHERE (the player's room, clamped
+    // walkable), and the two counters that must never produce it (Safe
+    // district, interior). The spawn arithmetic is pure, so this section
+    // needs no frame loop — only the midnight wiring does.
+    {
+        // (a) Schedule is a pure function of the day.
+        check(isHordeNight(10) && isHordeNight(20) && isHordeNight(30) &&
+                  isHordeNight(40),
+              "horde nights are the midnights into days 10/20/30/40");
+        check(!isHordeNight(0) && !isHordeNight(9) && !isHordeNight(11) &&
+                  !isHordeNight(WIN_DAYS),
+              "…and no other day, including the victory day itself");
+        check(hordeCount(10) == HORDE_BASE_COUNT &&
+                  hordeCount(20) == HORDE_BASE_COUNT + HORDE_COUNT_PER_STEP &&
+                  hordeCount(40) == HORDE_BASE_COUNT + 3 * HORDE_COUNT_PER_STEP,
+              "each later horde is strictly larger (4/6/8/10)");
+
+        // (b) Elite identity rides the top id bit, and max HP derives from it
+        //     — a wounded elite keeps its identity down to 1 HP.
+        check(isEliteId(ELITE_ID_BIT | 1u) && !isEliteId(ELITE_ID_BIT - 1u),
+              "elite bit is the top id bit and nothing else");
+        check(enemyMaxHp(1u) == ENEMY_HP &&
+                  enemyMaxHp(ELITE_ID_BIT | 1u) ==
+                      ENEMY_HP * HORDE_ELITE_HP_MULT,
+              "elite max HP derives from the id bit (x HORDE_ELITE_HP_MULT)");
+
+        // World generation must NEVER hand out the elite bit by accident:
+        // 400 deterministic ids, all 31-bit.
+        {
+            std::vector<Enemy> world;
+            generateEnemies(world);
+            bool anyElite = false;
+            for (const Enemy& e : world)
+                anyElite = anyElite || isEliteId(e.id);
+            check(!world.empty() && !anyElite,
+                  "generated world ids never carry the elite bit");
+        }
+
+        // (c) Spawn contract: size, one elite, all alerted, inside the room,
+        //     and identical on a second call (determinism).
+        std::vector<Enemy> a, b;
+        spawnHorde(a, 400.f, 400.f, 10);
+        spawnHorde(b, 400.f, 400.f, 10);
+        check(static_cast<int>(a.size()) == hordeCount(10) + 1,
+              "spawnHorde appends hordeCount(day) + exactly one elite");
+        int elites = 0, awake = 0;
+        bool inRoom = true, idsMatch = true, eliteHp = false;
+        for (const Enemy& e : a) {
+            if (isEliteId(e.id)) {
+                ++elites;
+                // Literal product on purpose: deriving the expectation from
+                // enemyMaxHp() would let a broken enemyMaxHp() agree with a
+                // broken spawn. The elite must roll out at the multiplied
+                // value itself.
+                eliteHp = (e.hp == ENEMY_HP * HORDE_ELITE_HP_MULT);
+            } else if (e.hp != ENEMY_HP) {
+                eliteHp = false; // a normal zombie must start at ENEMY_HP
+            }
+            if (e.alive && e.alerted)
+                ++awake;
+            if (e.x < 100.f || e.x > 700.f || e.y < 100.f || e.y > 700.f)
+                inRoom = false; // player stands in room (0,0)
+        }
+        for (std::size_t i = 0; i < a.size() && i < b.size(); ++i)
+            idsMatch = idsMatch && a[i].id == b[i].id &&
+                       a[i].x == b[i].x && a[i].y == b[i].y;
+        check(elites == 1, "exactly one elite per horde");
+        check(eliteHp, "elite and rank-and-file start at their own max HP");
+        check(awake == static_cast<int>(a.size()),
+              "every horde zombie is born alert (no waiting for a room change)");
+        check(inRoom, "the ring is clamped into the player's room interior");
+        check(a.size() == b.size() && idsMatch,
+              "the same horde night is the same fight (deterministic)");
+
+        // (d) Midnight wiring: day 10 arms the flag and spawns exactly once.
+        state_      = GameState::Game;
+        uiMode_     = UiModal::None;
+        inBuilding_ = -1;
+        player_.x = 400.f;
+        player_.y = 400.f;
+        lastBlockR_ = 0; // block (0,0) is Hazard, never Safe
+        lastBlockC_ = 0;
+        enemies_.clear();
+        days_ = 9;
+        timeOfDay_ = 1.f - 0.001f; // just before the wrap
+        hordePending_ = false;
+        updateClock(1.f); // crosses midnight
+        check(days_ == 10 && hordePending_,
+              "crossing into day 10 arms the horde");
+        updateHorde();
+        check(static_cast<int>(enemies_.size()) == hordeCount(10) + 1,
+              "the armed horde spawns into the live enemy list");
+        check(!hordePending_, "the request is one-shot");
+        const std::size_t spawned = enemies_.size();
+        updateHorde();
+        check(enemies_.size() == spawned, "a second call spawns nothing");
+
+        // (e) Shelter and interiors are the counter-play: both DENY, and a
+        //     denied horde is spent, never queued for later.
+        enemies_.clear();
+        days_ = 19;
+        timeOfDay_ = 1.f - 0.001f;
+        hordePending_ = false;
+        lastBlockR_ = 2; // Shelter Center — Safe
+        lastBlockC_ = 2;
+        updateClock(1.f);
+        check(days_ == 20 && hordePending_, "day 20 arms like every horde night");
+        updateHorde();
+        check(enemies_.empty() && !hordePending_ && toastTimer_ > 0.f,
+              "a Safe district denies the horde (toast, no spawn)");
+
+        enemies_.clear();
+        days_ = 29;
+        timeOfDay_ = 1.f - 0.001f;
+        hordePending_ = false;
+        lastBlockR_ = 0;
+        lastBlockC_ = 0;
+        inBuilding_ = 0; // anywhere indoors
+        updateClock(1.f);
+        check(days_ == 30 && hordePending_, "day 30 arms indoors as well");
+        updateHorde();
+        check(enemies_.empty() && !hordePending_ && toastTimer_ > 0.f,
+              "an interior denies the horde too (toast, no spawn)");
+        inBuilding_ = -1;
+
+        // (f) The dusk telegraph uses the existing once-per-night lane and
+        //     says the horde is coming only on the night before one.
+        days_ = 9;
+        nightWarned_ = false;
+        toastTimer_ = 0.f;
+        timeOfDay_ = MC_DUSK_WARN_T + 0.001f;
+        updateClock(0.f);
+        check(nightWarned_ && toastTimer_ == HORDE_TOAST_SEC,
+              "dusk before day 10 telegraphs the horde (long toast)");
+        days_ = 8;
+        nightWarned_ = false;
+        toastTimer_ = 0.f;
+        timeOfDay_ = MC_DUSK_WARN_T + 0.001f;
+        updateClock(0.f);
+        check(nightWarned_ && toastTimer_ == DUSK_TOAST_SEC,
+              "an ordinary dusk keeps the ordinary warning");
+
+        // (g) The elite corpse pays the fight: 2 materials + 1 medkit.
+        std::vector<Enemy> one(1);
+        one[0].id = ELITE_ID_BIT | 1u;
+        one[0].x = 400.f;
+        one[0].y = 400.f;
+        one[0].hp = 1.f;
+        one[0].alive = true;
+        one[0].alerted = true;
+        std::vector<GroundItem> drops;
+        const int hits =
+            playerAttack(one, drops, 400.f, 400.f, Dir::Down, drawH, 0.f,
+                         ENEMY_HP, ATTACK_RANGE);
+        check(hits == 1 && !one[0].alive, "one swing finishes a 1 HP elite");
+        int medkits = 0, mats = 0;
+        for (const GroundItem& d : drops) {
+            if (d.type == ItemType::Medkit)
+                ++medkits;
+            else if (d.type == ItemType::Cloth || d.type == ItemType::Plank ||
+                     d.type == ItemType::MetalParts ||
+                     d.type == ItemType::Alcohol || d.type == ItemType::Herb)
+                ++mats;
+        }
+        check(drops.size() == 3 && medkits == 1 && mats == 2,
+              "elite corpse: guaranteed 2 materials + 1 medkit, nothing else");
+    }
+
     if (fails == 0)
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
                     "safe-heal/dusk-hint-window/night-drops/"
-                    "survival-economy+dehydration/rest-until-dawn "
+                    "survival-economy+dehydration/rest-until-dawn/"
+                    "midnight-horde "
                     "asserted at noon, dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);

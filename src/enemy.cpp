@@ -64,7 +64,9 @@ void generateEnemies(std::vector<Enemy>& out) {
                 const std::uint32_t h1 = hash32(h + static_cast<std::uint32_t>(i) * 7919u);
                 const std::uint32_t h2 = hash32(h1);
                 Enemy e;
-                e.id = h1 ^ (h2 >> 7);
+                // 31 bits on purpose: the top bit is the ELITE marker
+                // (isEliteId), so a generated id must never set it.
+                e.id = (h1 ^ (h2 >> 7)) & 0x7FFFFFFFu;
                 // Same walkable-interior rule as loot: [100, 700) in the room.
                 e.x = static_cast<float>(c) * ROOM_PX + 100.f + static_cast<float>(h1 % 600u);
                 e.y = static_cast<float>(r) * ROOM_PX + 100.f + static_cast<float>(h2 % 600u);
@@ -77,6 +79,81 @@ void generateEnemies(std::vector<Enemy>& out) {
             }
         }
     }
+}
+
+// The horde is a DETERMINISTIC pack: positions come from hash32(day, i), the
+// ring is around the ROOM CENTRE (not the player — the player may be hugging
+// a wall, and spawning into a wall is a stuck zombie), and every spawn is
+// clamped into the room's walkable interior and pushed to the centre if it
+// landed on a wall/prop. All arrivals are alerted from birth: the room-entry
+// rule exists to keep the world quiet, and a horde night is the opposite of
+// quiet — that contrast is the event.
+void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
+                int day) {
+    const int roomR = std::clamp(static_cast<int>(playerY / ROOM_PX), 0, ROOMS_N - 1);
+    const int roomC = std::clamp(static_cast<int>(playerX / ROOM_PX), 0, ROOMS_N - 1);
+    const float cx = static_cast<float>(roomC) * ROOM_PX + ROOM_PX * 0.5f;
+    const float cy = static_cast<float>(roomR) * ROOM_PX + ROOM_PX * 0.5f;
+
+    const int n = hordeCount(day);
+    out.reserve(out.size() + static_cast<std::size_t>(n) + 1u);
+    for (int i = 0; i < n; ++i) {
+        // Even angles + hash jitter: a ring that reads as a pack, not a
+        // perfect circle, and identical on every run.
+        const std::uint32_t h =
+            hash32(static_cast<std::uint32_t>(day * 977 + i * 31 + 0x5EED));
+        const float base = 6.28318530718f * static_cast<float>(i) /
+                           static_cast<float>(n);
+        const float ang = base + (static_cast<float>(h % 1000u) / 1000.f - 0.5f) * 0.45f;
+        const float rad = HORDE_SPAWN_RADIUS * (0.82f + static_cast<float>((h >> 10) % 100u) / 278.f);
+        Enemy e;
+        e.id = (hash32(h ^ 0xABCDu) & 0x7FFFFFFFu) | (i + 1u); // never 0, never elite
+        e.x = std::clamp(cx + std::cos(ang) * rad,
+                         static_cast<float>(roomC) * ROOM_PX + 100.f,
+                         static_cast<float>(roomC) * ROOM_PX + 700.f);
+        e.y = std::clamp(cy + std::sin(ang) * rad,
+                         static_cast<float>(roomR) * ROOM_PX + 100.f,
+                         static_cast<float>(roomR) * ROOM_PX + 700.f);
+        if (isWallAt(e.x, e.y + SPRITE_PX * 0.5f)) { // a prop, not the player's room rim
+            e.x = cx;
+            e.y = cy;
+        }
+        e.hp = ENEMY_HP;
+        e.alive = true;
+        e.alerted = true; // the pack already knows where you are
+        e.attackCd = ENEMY_FIRST_HIT_DELAY;
+        e.rng = e.id | 1u;
+        e.wanderTimer = 0.4f;
+        out.push_back(e);
+    }
+
+    // The elite: one per horde, spawned opposite the player's position in the
+    // room so it wades through its pack. Its id carries ELITE_ID_BIT, so hp
+    // (× HORDE_ELITE_HP_MULT), draw scale and loot all derive from it.
+    Enemy boss;
+    boss.id = (hash32(static_cast<std::uint32_t>(day * 7919 + 0xB055)) &
+               0x7FFFFFFFu) | ELITE_ID_BIT;
+    const float dx = playerX - cx, dy = playerY - cy;
+    const float dlen = std::sqrt(dx * dx + dy * dy);
+    const float ox = (dlen > 1.f) ? -dx / dlen : 0.f;
+    const float oy = (dlen > 1.f) ? -dy / dlen : -1.f;
+    boss.x = std::clamp(cx + ox * 190.f,
+                        static_cast<float>(roomC) * ROOM_PX + 100.f,
+                        static_cast<float>(roomC) * ROOM_PX + 700.f);
+    boss.y = std::clamp(cy + oy * 190.f,
+                        static_cast<float>(roomR) * ROOM_PX + 100.f,
+                        static_cast<float>(roomR) * ROOM_PX + 700.f);
+    if (isWallAt(boss.x, boss.y + SPRITE_PX * 0.5f)) {
+        boss.x = cx;
+        boss.y = cy;
+    }
+    boss.hp = enemyMaxHp(boss.id);
+    boss.alive = true;
+    boss.alerted = true;
+    boss.attackCd = ENEMY_FIRST_HIT_DELAY * 2.f; // a moment to see it coming
+    boss.rng = boss.id | 1u;
+    boss.wanderTimer = 0.4f;
+    out.push_back(boss);
 }
 
 float updateEnemies(std::vector<Enemy>& enemies,
@@ -354,6 +431,27 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
             // already paid for the hour in blood.
             const std::uint32_t roll = hash32(e.id ^ 0xD3A7u) % 4u;
             ItemType t;
+            if (isEliteId(e.id)) {
+                // ── Elite corpse: the horde's payoff ──
+                // Two night materials PLUS a medkit, so the fight is the best
+                // supply run in the game and still asks for it: elites only
+                // exist on days 10/20/30/40, and only in the room you were
+                // standing in at midnight. Materials come from the same five
+                // the recipes consume; the medkit is the one consumable no
+                // loot table drops.
+                static const ItemType kNightMat[] = {
+                    ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
+                    ItemType::Alcohol, ItemType::Herb};
+                const ItemType m1 = kNightMat[hash32(e.id ^ 0x41C7u) % 5u];
+                const ItemType m2 = kNightMat[hash32(e.id ^ 0x77E1u) % 5u];
+                drops.push_back({m1, e.x - ITEM_BOX * 0.5f,
+                                 e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+                drops.push_back({m2, e.x - ITEM_BOX * 0.5f + 30.f,
+                                 e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+                drops.push_back({ItemType::Medkit, e.x - ITEM_BOX * 0.5f - 30.f,
+                                 e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+                continue;
+            }
             if (night > TORCH_BURN_DARK_MIN) { // past dusk's floor: night
                 static const ItemType kNightMat[] = {
                     ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate the game's 11 sound effects as mono 16-bit 44.1 kHz WAV files.
+"""Generate the game's 12 sound effects + 2 ambience loops as mono 16-bit
+44.1 kHz WAV files.
 
 Pure standard library (wave / struct / math / random) — same spirit as
 generate_placeholders.py: run it once and sounds/ is ready for copy_assets
@@ -100,7 +101,7 @@ def blip(freq, dur, tau, glide=1.06):
     return [math.sin(p) * e for p, e in zip(ph, env)]
 
 
-# ── the 11 clips (names mirror Audio::Sfx / the game's hook points) ──
+# ── the clips (names mirror Audio::Sfx / the game's hook points) ──
 
 def gen_step():
     """~70 ms: filtered white-noise burst, exponential decay."""
@@ -182,6 +183,30 @@ def gen_kill():
                                zip(body, crunch, sub, snap)]))
 
 
+def gen_horde():
+    """~1.2 s: the midnight war-horn.
+
+    The one sound that must cut through a night fight: a low 58 Hz root
+    with its fifth and octave, a slow vibrato and a rising growl layer,
+    swelling in over 80 ms and decaying over the last half. Uses NO rnd,
+    so appending it to SOUNDS cannot shift a byte of any earlier clip."""
+    n = int(1.20 * SR)
+    t = t_values(n)
+    ph = sweep_phase(70.0, 140.0, n)
+    out = []
+    for i, x in enumerate(t):
+        rise = min(1.0, x / 0.08)
+        fall = math.exp(-max(0.0, x - 0.55) / 0.28)
+        vib = 1.0 + 0.012 * math.sin(2.0 * math.pi * 5.5 * x)
+        horn = (0.90 * math.sin(2.0 * math.pi * 58.0 * x * vib)
+                + 0.55 * math.sin(2.0 * math.pi * 87.0 * x * vib + 0.4)
+                + 0.30 * math.sin(2.0 * math.pi * 116.0 * x * vib + 1.1)
+                + 0.18 * math.sin(2.0 * math.pi * 29.0 * x))
+        growl = 0.35 * math.sin(ph[i]) * math.sin(math.pi * x / 1.2)
+        out.append((horn + growl) * rise * fall)
+    return normalize(softclip(out))
+
+
 def gen_hurt():
     """~220 ms: descending tone 400→180 Hz with decay."""
     n = int(0.220 * SR)
@@ -251,7 +276,6 @@ def gen_confirm():
 
 
 # ── ambience loops (Audio::Amb; day / night, seamless by crossfade) ──────
-
 def seamless(samples, fade):
     """Make a clip loop without a click: crossfade the tail into the head.
 
@@ -331,9 +355,10 @@ def gen_amb_night():
 
 # Order mirrors Audio::Sfx (audio.hpp) so the two files stay readable side
 # by side: step, swing, hit, hurt, pickup, use, fail, death, menumove,
-# confirm, kill. 'kill' is LAST on purpose: the shared seeded rnd is only
-# consumed by step/swing/hit/kill/amb-day, so appending it can never change
-# a byte of the clips that shipped before it (verified by md5 after a regen).
+# confirm, kill, horde. Appending to the END is the rule: the shared
+# seeded rnd is consumed by step/swing/hit/kill/amb-day, so a new clip can
+# never shift a byte of the ones that shipped before it. gen_horde() uses
+# no rnd at all (verified by md5 after a regen).
 SOUNDS = {
     'step': gen_step,
     'swing': gen_swing,
@@ -348,6 +373,7 @@ SOUNDS = {
     'kill': gen_kill,
     'amb_day': gen_amb_day,
     'amb_night': gen_amb_night,
+    'horde': gen_horde,
 }
 
 out_dir = os.path.join(ROOT, 'sounds')

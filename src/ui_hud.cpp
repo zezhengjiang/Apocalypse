@@ -8,6 +8,7 @@
 // THIS split, not an intended change.
 
 #include "config.hpp"      // WIN_DAYS (the day counter's goal chip)
+#include "enemy.hpp"       // isHordeNight — the day row's "tonight" cue
 #include "ui.hpp"          // HudParams, modal geometry, MainMenu/Pause indices
 #include "ui_draw_text.hpp" // textRow / textMid (shared with ui.cpp)
 #include "text_cache.hpp"   // drawToast's cachedText + placeText
@@ -227,7 +228,12 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
         rule.setFillColor(Aa(sf::Color(240, 200, 80), 96.f));
         window.draw(rule);
 
-        char day[48];
+        char day[64];
+        // Tonight's horde is announced on the day itself, from the 06:00
+        // wrap: isHordeNight(days + 1) means the COMING midnight is a horde
+        // night, which is exactly the span the player can still prepare in.
+        // Same predicate the spawn uses — not a second modulo rule.
+        const bool hordeTonight = isHordeNight(p.days + 1);
         // Two literal format strings instead of a `fmt` variable: -Wformat=2
         // (-Wformat-nonliteral) can't verify a runtime format, and splicing
         // the words around %s would silently re-space the line — each branch
@@ -237,14 +243,24 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
         // day 12 had no way to know there WAS a number to reach.
         if (zh)
             std::snprintf(day, sizeof day,
-                          p.days < WIN_DAYS ? "第 %d / %d 天" : "第 %d 天",
+                          p.days < WIN_DAYS
+                              ? (hordeTonight ? "第 %d / %d 天 · 今晚兽潮"
+                                              : "第 %d / %d 天")
+                              : "第 %d 天",
                           p.days, WIN_DAYS);
         else
             std::snprintf(day, sizeof day,
-                          p.days < WIN_DAYS ? "Day %d / %d" : "Day %d",
+                          p.days < WIN_DAYS
+                              ? (hordeTonight ? "Day %d / %d · Horde tonight"
+                                              : "Day %d / %d")
+                              : "Day %d",
                           p.days, WIN_DAYS);
         CachedText ct = cachedText(font, std::string_view(day), DAY_SIZE);
-        ct.text.setFillColor(A(sf::Color(240, 200, 80)));
+        // Gold normally; warning red-orange on the one day that ends in a
+        // horde, so the row itself carries the telegraph even if the dusk
+        // toast was missed.
+        ct.text.setFillColor(A(hordeTonight ? sf::Color(246, 120, 70)
+                                            : sf::Color(240, 200, 80)));
         // Anchor the INK top (bounds.position.y is the layout offset), so
         // the row sits on the grid regardless of the font's line box, and
         // the clock on the right can align to the counter's ink, not its box.
