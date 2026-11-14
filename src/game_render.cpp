@@ -203,8 +203,16 @@ void Game::drawEntities(sf::RenderTarget& target, float psx, float psy) {
             continue;
         const float sx = e.x + ox;
         const float sy = e.y + oy;
-        if (sx + hw < 0.f || sx - hw > static_cast<float>(WIN_W) ||
-            sy + dh < 0.f || sy > static_cast<float>(WIN_H))
+        // The elite is drawn HORDE_ELITE_SCALE× larger from the same feet
+        // line, so its visible box is wider and reaches higher than the
+        // shared cull box. Culling it with the normal box would pop it in
+        // only after its head was already on screen.
+        const bool eliteCull = isEliteId(e.id);
+        const float sc = eliteCull ? HORDE_ELITE_SCALE : 1.f;
+        const float eHalfW = hw * sc;
+        const float eTop = sy - dh * (sc - 1.f);
+        if (sx + eHalfW < 0.f || sx - eHalfW > static_cast<float>(WIN_W) ||
+            eTop > static_cast<float>(WIN_H) || sy + dh < 0.f)
             continue; // culled: off the 800×800 view
         ents.push_back({sy + dh, i});
     }
