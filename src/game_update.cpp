@@ -214,7 +214,7 @@ void Game::updateHorde() {
                  : "HORDE! Midnight of day " + std::to_string(days_);
     toastTimer_ = HORDE_TOAST_SEC;
     audio_.play(Sfx::Horde, 1.f);
-    std::printf("[horde] day %d spawned %d + elite (%zu enemies alive)\n",
+    std::printf("[horde] day %d spawned %d + elite (%zu in list)\n",
                 days_, hordeCount(days_), enemies_.size());
 }
 
