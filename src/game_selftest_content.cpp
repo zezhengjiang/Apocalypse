@@ -475,7 +475,7 @@ int Game::contentSelfTest() {
         bool inside = true, clear = true, notSpawn = true;
         bool stockedSafeOnly = true;
         bool kindsSeen[BK_COUNT] = {};
-        bool layoutsSeen[BK_COUNT][2] = {};
+        bool layoutsSeen[BK_COUNT][BK_LAYOUTS] = {};
         bool condsSeen[BCOND_COUNT] = {};
         for (const Building& bd : a) {
             const int rc = static_cast<int>(bd.x / ROOM_PX);
@@ -484,7 +484,7 @@ int Game::contentSelfTest() {
             const float r = bd.x + BUILDING_W, bo = bd.y + BUILDING_H;
             if (bd.kind >= 0 && bd.kind < BK_COUNT) {
                 kindsSeen[bd.kind] = true;
-                if (bd.layout == 0 || bd.layout == 1)
+                if (bd.layout >= 0 && bd.layout < BK_LAYOUTS)
                     layoutsSeen[bd.kind][bd.layout] = true;
             }
             if (bd.condition >= 0 && bd.condition < BCOND_COUNT)
@@ -521,46 +521,54 @@ int Game::contentSelfTest() {
         check(everyKind, "all six building archetypes occur in the world");
         bool everyLayout = true;
         for (int k = 0; k < BK_COUNT; ++k)
-            for (int l = 0; l < 2; ++l)
+            for (int l = 0; l < BK_LAYOUTS; ++l)
                 if (!layoutsSeen[k][l])
                     everyLayout = false;
-        check(everyLayout, "both interior layouts occur for every archetype");
+        check(everyLayout, "all three interior plans occur for every archetype");
 
-        // The two authored layouts must be genuinely different geometry, and
-        // each must move its cache spots with it — a layout bit that changes
-        // nothing is a lie the world test alone cannot see.
+        // Every pair of authored plans must be genuinely different geometry,
+        // and the cache spots must move with the walls — a plan index that
+        // changes nothing is a lie the world test alone cannot see.
+        const auto sameWalls = [](const std::vector<sf::FloatRect>& a,
+                                 const std::vector<sf::FloatRect>& b) {
+            if (a.size() != b.size())
+                return false;
+            for (std::size_t i = 0; i < a.size(); ++i)
+                if (!(a[i].position == b[i].position) || !(a[i].size == b[i].size))
+                    return false;
+            return true;
+        };
         bool layoutsDiffer = true;
         bool spotsDiffer = true;
         for (int k = 0; k < BK_COUNT; ++k) {
-            std::vector<sf::FloatRect> w0, w1;
-            buildInteriorWalls(k, 0, w0);
-            buildInteriorWalls(k, 1, w1);
-            bool sameWalls = w0.size() == w1.size();
-            for (std::size_t i = 0; sameWalls && i < w0.size(); ++i)
-                sameWalls = w0[i].position == w1[i].position &&
-                            w0[i].size == w1[i].size;
-            if (sameWalls)
-                layoutsDiffer = false;
-
-            Building a0;
-            a0.kind = k;
-            a0.layout = 0;
-            a0.condition = BCOND_STOCKED;
-            Building a1 = a0;
-            a1.layout = 1;
-            generateBuildingInterior(a0, 7);
-            generateBuildingInterior(a1, 7);
-            bool haveAll = a0.chests.size() == 4 && a1.chests.size() == 4;
-            int movedSpots = 0;
-            for (std::size_t i = 0; haveAll && i < a0.chests.size(); ++i)
-                if (a0.chests[i].x != a1.chests[i].x ||
-                    a0.chests[i].y != a1.chests[i].y)
-                    ++movedSpots;
-            if (!haveAll || movedSpots == 0)
-                spotsDiffer = false;
+            std::vector<sf::FloatRect> walls[BK_LAYOUTS];
+            Building rooms[BK_LAYOUTS];
+            for (int l = 0; l < BK_LAYOUTS; ++l) {
+                buildInteriorWalls(k, l, walls[l]);
+                rooms[l].kind = k;
+                rooms[l].layout = l;
+                rooms[l].condition = BCOND_STOCKED;
+                generateBuildingInterior(rooms[l], 7);
+            }
+            for (int i = 0; i < BK_LAYOUTS; ++i) {
+                if (rooms[i].chests.size() != 4)
+                    spotsDiffer = false;
+                for (int j = i + 1; j < BK_LAYOUTS; ++j) {
+                    if (sameWalls(walls[i], walls[j]))
+                        layoutsDiffer = false;
+                    bool moved = false;
+                    for (std::size_t s = 0; s < rooms[i].chests.size() &&
+                                            s < rooms[j].chests.size(); ++s)
+                        if (rooms[i].chests[s].x != rooms[j].chests[s].x ||
+                            rooms[i].chests[s].y != rooms[j].chests[s].y)
+                            moved = true;
+                    if (!moved)
+                        spotsDiffer = false;
+                }
+            }
         }
-        check(layoutsDiffer, "every archetype's two layouts are different rooms");
-        check(spotsDiffer, "each interior layout places its caches differently");
+        check(layoutsDiffer, "every archetype's three plans are different rooms");
+        check(spotsDiffer, "each interior plan places its caches differently");
         bool everyCond = true;
         for (int c = 0; c < BCOND_COUNT; ++c)
             if (!condsSeen[c])
@@ -727,7 +735,7 @@ int Game::contentSelfTest() {
 
         // The station itself: only workshops have one, and it must stand on
         // open floor — clear of every chest spot, the walls and the exit lane
-        // — in BOTH authored layouts or the hint would advertise a spot the
+        // — in ALL authored plans or the hint would advertise a spot the
         // player cannot reach.
         const auto hit = [](float ax, float ay, float aw, float ah,
                             const sf::FloatRect& r) {
@@ -737,7 +745,7 @@ int Game::contentSelfTest() {
         const sf::FloatRect exitLane({340.f, 560.f}, {120.f, 224.f});
         bool benchOk = true;
         for (int k = 0; k < BK_COUNT; ++k)
-            for (int layout = 0; layout < 2; ++layout) {
+            for (int layout = 0; layout < BK_LAYOUTS; ++layout) {
                 float wx = 0.f, wy = 0.f;
                 const bool has = buildingWorkbenchSpot(k, layout, wx, wy);
                 if (k != BK_WORKSHOP) {
@@ -775,7 +783,7 @@ int Game::contentSelfTest() {
                         benchOk = false;
             }
         check(benchOk,
-              "the workshop bench is clear of loot, walls and the exit in both layouts");
+              "the workshop bench is clear of loot, walls and the exit in every layout");
     }
 
     if (fails == 0)

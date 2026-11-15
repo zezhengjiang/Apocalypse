@@ -752,8 +752,8 @@ void Game::drawInterior(sf::RenderTarget& target) {
             kind = bd.kind;
         if (bd.condition >= 0 && bd.condition < BCOND_COUNT)
             cond = bd.condition;
-        if (bd.layout == 1)
-            layout = 1;
+        if (bd.layout >= 0 && bd.layout < BK_LAYOUTS)
+            layout = bd.layout;
     }
 
     sf::Color floor(64, 58, 50), wall(108, 102, 92);
@@ -909,9 +909,9 @@ void Game::drawInterior(sf::RenderTarget& target) {
                                    : "E: repair weapon · 1 Metal Parts";
             CachedText ct = cachedText(uiFont_, std::string_view(hint), 14);
             ct.text.setFillColor(sf::Color(120, 210, 230, 235));
-            // BELOW the plate: both layouts put the real bench wall directly
+            // BELOW the plate: every plan puts the real bench wall directly
             // above the station, and dark cyan on dark wood is unreadable.
-            // The floor under the plate is open in both authored layouts.
+            // The floor under the plate is open in every authored plan.
             placeText(ct, wx - ct.bounds.size.x * 0.5f - ct.bounds.position.x,
                       wy + 34.f);
             target.draw(ct.text);

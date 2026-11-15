@@ -257,8 +257,8 @@ constexpr float WORKBENCH_HALF = 22.f;     // workshop repair station half-size
 
 // ── Building archetypes ────────────────────────────────────────────────
 // Six readings, not three colour swaps. Each kind owns an exterior silhouette
-// (roof, door, signage), an interior partition layout, a floor palette and a
-// guaranteed "signature" cache — so walking into a chapel is a different act
+// (roof, door, signage), an interior partition vocabulary, a floor palette and
+// a guaranteed "signature" cache — so walking into a chapel is a different act
 // from walking into a warehouse. Values are stored in Building::kind and,
 // like every generated field, rebuilt from the room hash each run: no save
 // format change.
@@ -271,6 +271,11 @@ enum BuildingKind {
     BK_CHAPEL,     // steeple + tall windows, altar + pews, bandage cache
     BK_COUNT
 };
+
+// Authored interior plans per archetype. Three, not two: two rooms of the same
+// kind still repeated too often across a 50-day run. The plan index comes from
+// the room hash and is never serialized (same rule as kind and condition).
+constexpr int BK_LAYOUTS = 3;
 
 const char* buildingNameZh(int kind);
 const char* buildingNameEn(int kind);
@@ -328,9 +333,9 @@ void generateBuildingInterior(Building& b, int districtSeed);
 
 // The interior partition for one archetype/layout, in 0..INTERIOR_PX screen
 // space. Always includes the four perimeter walls with the bottom-centre exit
-// gap; the archetype then adds its own furniture/walls. Layout 0 is the
-// original arrangement, layout 1 a second authored one, so the same kind of
-// building is not the same room every time. Shared by the simulation
+// gap; the archetype then adds its own furniture/walls. Each archetype owns
+// BK_LAYOUTS authored arrangements (see BK_LAYOUTS), so the same kind of
+// building is never the same room every time. Shared by the simulation
 // (collision) and the renderer (drawing), so what blocks you is what you see.
 void buildInteriorWalls(int kind, int layout, std::vector<sf::FloatRect>& out);
 

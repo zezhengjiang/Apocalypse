@@ -106,12 +106,12 @@ bool Game::useWorkbench() {
     return true;
 }
 
-// ── Interior walls: two authored layouts per archetype ────────────────────
+// ── Interior walls: BK_LAYOUTS authored plans per archetype ────────────────
 // Every room keeps the same perimeter and bottom-centre exit, so the controls
-// never change between buildings; what changes is the furniture inside. Layout
-// 0 is the original arrangement, layout 1 a second one for the same archetype,
-// so a shop is not always the same shop. Both leave the entry/exit corridor
-// (x≈340..460 at the bottom) clear — you can always walk straight back out.
+// never change between buildings; what changes is the furniture inside. Each
+// archetype now authors three arrangements, so even familiar kinds keep opening
+// rooms. All plans leave the entry/exit corridor (x≈340..460 at the bottom)
+// clear — you can always walk straight back out.
 void buildInteriorWalls(int kind, int layout, std::vector<sf::FloatRect>& out) {
     out.clear();
     constexpr float T = WALL_THICK;   // 16
@@ -129,23 +129,29 @@ void buildInteriorWalls(int kind, int layout, std::vector<sf::FloatRect>& out) {
     wall(0.f, W - T, gapL, T);                   // floor L
     wall(gapR, W - T, W - gapR, T);              // floor R
 
-    const bool alt = (layout == 1);
+    const int plan = (layout >= 0 && layout < BK_LAYOUTS) ? layout : 0;
     switch (kind) {
         case BK_HOME:
-            if (!alt) {
+            if (plan == 0) {
                 // The original L: a bedroom behind a spine, entered from
                 // the top.
                 wall(470.f, 140.f, T, 330.f);
                 wall(470.f, 454.f, W - 470.f - T, T);
-            } else {
+            } else if (plan == 1) {
                 // A hall wall with a doorway, and a bedroom nook below it.
                 wall(16.f, 330.f, 300.f, T);
                 wall(430.f, 330.f, 354.f, T);
                 wall(470.f, 330.f, T, 200.f);
+            } else {
+                // Studio: one partition across the top with an entry gap in
+                // the middle, and a corner nook on the right.
+                wall(16.f, 260.f, 300.f, T);
+                wall(420.f, 260.f, 364.f, T);
+                wall(600.f, 360.f, T, 200.f);
             }
             break;
         case BK_SHOP:
-            if (!alt) {
+            if (plan == 0) {
                 // Two shelf aisles, plus a back stockroom in the top-right
                 // with a doorway gap in its left wall (y 120..200).
                 wall(120.f, 260.f, 380.f, T);
@@ -153,7 +159,7 @@ void buildInteriorWalls(int kind, int layout, std::vector<sf::FloatRect>& out) {
                 wall(590.f, 16.f, T, 104.f);
                 wall(590.f, 200.f, T, 100.f);
                 wall(590.f, 300.f, 194.f, T);
-            } else {
+            } else if (plan == 1) {
                 // Three vertical shelf runs and a counter split around the
                 // entry, so the shop reads as aisles instead of rows.
                 wall(200.f, 120.f, T, 340.f);
@@ -161,58 +167,88 @@ void buildInteriorWalls(int kind, int layout, std::vector<sf::FloatRect>& out) {
                 wall(600.f, 120.f, T, 340.f);
                 wall(100.f, 520.f, 220.f, T);
                 wall(460.f, 520.f, 240.f, T);
+            } else {
+                // A central island counter with wall shelves on both sides:
+                // the shop reads as a floor you can circle, not rows to cross.
+                wall(280.f, 300.f, 240.f, 80.f);
+                wall(120.f, 120.f, 160.f, T);
+                wall(560.f, 120.f, 160.f, T);
+                wall(120.f, 480.f, 180.f, T);
             }
             break;
         case BK_CLINIC:
-            if (!alt) {
+            if (plan == 0) {
                 // Three exam bays along the top, two supply counters below.
                 wall(240.f, 16.f, T, 190.f);
                 wall(560.f, 16.f, T, 190.f);
                 wall(100.f, 360.f, 220.f, T);
                 wall(480.f, 360.f, 220.f, T);
-            } else {
+            } else if (plan == 1) {
                 // Four curtained side bays around a central treatment spine.
                 wall(16.f, 240.f, 200.f, T);
                 wall(584.f, 240.f, 200.f, T);
                 wall(16.f, 440.f, 200.f, T);
                 wall(584.f, 440.f, 200.f, T);
                 wall(390.f, 80.f, T, 240.f);
+            } else {
+                // Ward: two consultation rooms on the left, an open row of
+                // beds on the right behind a short divider.
+                wall(16.f, 200.f, 260.f, T);
+                wall(16.f, 380.f, 260.f, T);
+                wall(420.f, 300.f, T, 160.f);
+                wall(600.f, 180.f, 184.f, T);
             }
             break;
         case BK_WAREHOUSE:
-            if (!alt) {
+            if (plan == 0) {
                 // Crate stacks form a loose maze; nothing touches the exit
                 // lane.
                 wall(140.f, 180.f, 90.f, 70.f);
                 wall(560.f, 170.f, 100.f, 60.f);
                 wall(160.f, 430.f, 70.f, 80.f);
                 wall(580.f, 450.f, 90.f, 90.f);
-            } else {
+            } else if (plan == 1) {
                 // Two broken crate canyons with a central pallet island.
                 wall(120.f, 220.f, 240.f, 60.f);
                 wall(440.f, 220.f, 240.f, 60.f);
                 wall(120.f, 400.f, 180.f, 60.f);
                 wall(500.f, 400.f, 240.f, 60.f);
                 wall(340.f, 300.f, 120.f, 40.f);
+            } else {
+                // Long shelf runs: a central aisle between two pairs of rows,
+                // and a back stack that forces a turn instead of a straight
+                // line.
+                wall(100.f, 160.f, 240.f, 40.f);
+                wall(460.f, 160.f, 240.f, 40.f);
+                wall(100.f, 340.f, 240.f, 40.f);
+                wall(460.f, 340.f, 240.f, 40.f);
+                wall(340.f, 80.f, 120.f, 40.f);
             }
             break;
         case BK_WORKSHOP:
-            if (!alt) {
+            if (plan == 0) {
                 // Side shelves and a freestanding central bench.
                 wall(80.f, 180.f, 140.f, T);
                 wall(580.f, 180.f, 140.f, T);
                 wall(250.f, 300.f, 180.f, 60.f);
-            } else {
+            } else if (plan == 1) {
                 // A U of benches and racks around a top workbench.
                 wall(120.f, 200.f, T, 240.f);
                 wall(664.f, 200.f, T, 240.f);
                 wall(120.f, 440.f, 200.f, T);
                 wall(480.f, 440.f, 200.f, T);
                 wall(300.f, 120.f, 200.f, 56.f);
+            } else {
+                // An L of benches in the top-left corner, a parts rack on the
+                // right and a low assembly bench across the middle.
+                wall(120.f, 120.f, 200.f, T);
+                wall(120.f, 120.f, T, 260.f);
+                wall(560.f, 120.f, 160.f, T);
+                wall(300.f, 420.f, 220.f, 60.f);
             }
             break;
         case BK_CHAPEL:
-            if (!alt) {
+            if (plan == 0) {
                 // Altar block up top, three rows of split pews with a centre
                 // aisle.
                 wall(340.f, 80.f, 120.f, 40.f);
@@ -220,12 +256,20 @@ void buildInteriorWalls(int kind, int layout, std::vector<sf::FloatRect>& out) {
                     wall(200.f, y, 120.f, T);
                     wall(480.f, y, 120.f, T);
                 }
-            } else {
+            } else if (plan == 1) {
                 // A side altar and three full-width pew rows with side
                 // aisles instead of a centre one.
                 wall(16.f, 80.f, 180.f, 40.f);
                 for (float y : {260.f, 360.f, 460.f})
                     wall(240.f, y, 300.f, T);
+            } else {
+                // Transept: altar centred at the top, two rows of side
+                // chapels, and a clear crossing for the back pews.
+                wall(320.f, 80.f, 160.f, 40.f);
+                for (float y : {220.f, 340.f}) {
+                    wall(120.f, y, 160.f, T);
+                    wall(520.f, y, 160.f, T);
+                }
             }
             break;
         default:
