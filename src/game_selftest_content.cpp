@@ -692,10 +692,97 @@ int Game::contentSelfTest() {
               "regenerating an interior REPLACES its loot (no stacking)");
     }
 
+    // ── B5. Building services: the workshop repair bench ─────────────────
+    // A building now has one VERB beyond "open the boxes": the workshop bench
+    // repairs the selected weapon for one Metal Parts. The result enum is the
+    // contract the E handler renders, so every branch is pinned here.
+    {
+        Inventory inv;
+        inv.selected = 0;
+        const int pipeMax = itemDef(ItemType::IronPipe).durability;
+        inv.slots[0] = {ItemType::IronPipe, 1, 5};
+        inv.slots[1] = {ItemType::MetalParts, 2, 0};
+        check(repairSelectedWeapon(inv) == RepairResult::Ok &&
+                  inv.slots[0].durability == pipeMax &&
+                  inv.slots[1].count == 1,
+              "repair: 1 Metal Parts restores the selected weapon to full");
+        check(repairSelectedWeapon(inv) == RepairResult::AlreadyFull &&
+                  inv.slots[1].count == 1,
+              "repair: a full weapon is refused without spending parts");
+        inv.slots[0].durability = 5;
+        inv.slots[1].count = 0;
+        check(repairSelectedWeapon(inv) == RepairResult::NoParts &&
+                  inv.slots[0].durability == 5,
+              "repair: no Metal Parts = no change");
+        inv.selected = 1;
+        check(repairSelectedWeapon(inv) == RepairResult::Nothing,
+              "repair: an empty slot has nothing to fix");
+        inv.selected = 2;
+        inv.slots[2] = {ItemType::Medkit, 1, 0};
+        check(repairSelectedWeapon(inv) == RepairResult::NotWeapon,
+              "repair: consumables are refused");
+        inv.slots[2] = {ItemType::Torch, 1, TORCH_START_DUR / 2};
+        check(repairSelectedWeapon(inv) == RepairResult::NotWeapon,
+              "repair: torch fuel is not a workshop job (weapons only)");
+
+        // The station itself: only workshops have one, and it must stand on
+        // open floor — clear of every chest spot, the walls and the exit lane
+        // — in BOTH authored layouts or the hint would advertise a spot the
+        // player cannot reach.
+        const auto hit = [](float ax, float ay, float aw, float ah,
+                            const sf::FloatRect& r) {
+            return ax < r.position.x + r.size.x && ax + aw > r.position.x &&
+                   ay < r.position.y + r.size.y && ay + ah > r.position.y;
+        };
+        const sf::FloatRect exitLane({340.f, 560.f}, {120.f, 224.f});
+        bool benchOk = true;
+        for (int k = 0; k < BK_COUNT; ++k)
+            for (int layout = 0; layout < 2; ++layout) {
+                float wx = 0.f, wy = 0.f;
+                const bool has = buildingWorkbenchSpot(k, layout, wx, wy);
+                if (k != BK_WORKSHOP) {
+                    if (has)
+                        benchOk = false;
+                    continue;
+                }
+                if (!has) {
+                    benchOk = false;
+                    continue;
+                }
+                const sf::FloatRect station(
+                    {wx - WORKBENCH_HALF, wy - WORKBENCH_HALF},
+                    {WORKBENCH_HALF * 2.f, WORKBENCH_HALF * 2.f});
+                const float sx = station.position.x, sy = station.position.y;
+                const float sw = station.size.x, sh = station.size.y;
+                if (sx < 60.f || sy < 60.f || sx + sw > INTERIOR_PX - 60.f ||
+                    sy + sh > INTERIOR_PX - 60.f)
+                    benchOk = false;
+                if (hit(sx, sy, sw, sh, exitLane))
+                    benchOk = false;
+                std::vector<sf::FloatRect> walls;
+                buildInteriorWalls(BK_WORKSHOP, layout, walls);
+                for (const sf::FloatRect& w : walls)
+                    if (hit(sx, sy, sw, sh, w))
+                        benchOk = false;
+                Building wb;
+                wb.kind = BK_WORKSHOP;
+                wb.layout = layout;
+                wb.condition = BCOND_STOCKED; // all four spots exist
+                generateBuildingInterior(wb, 3);
+                for (const Chest& c : wb.chests)
+                    if (hit(sx, sy, sw, sh,
+                            sf::FloatRect({c.x, c.y}, {ITEM_BOX, ITEM_BOX})))
+                        benchOk = false;
+            }
+        check(benchOk,
+              "the workshop bench is clear of loot, walls and the exit in both layouts");
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
-                    "v9 round-trip, craft window pins, building laws)\n");
+                    "v9 round-trip, craft window pins, building laws, "
+                    "workshop repair)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

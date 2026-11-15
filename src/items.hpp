@@ -253,6 +253,7 @@ constexpr float BUILDING_W  = 150.f;
 constexpr float BUILDING_H  = 116.f;
 constexpr float INTERIOR_PX = 800.f;        // one screen, walls included
 constexpr float INTERIOR_DOOR_W = 120.f;    // exit gap in the interior's wall
+constexpr float WORKBENCH_HALF = 22.f;     // workshop repair station half-size
 
 // ── Building archetypes ────────────────────────────────────────────────
 // Six readings, not three colour swaps. Each kind owns an exterior silhouette
@@ -360,6 +361,27 @@ bool blockedByBuildings(const std::vector<Building>& buildings,
 // no upstream code changed. Returns false if nothing was consumed (empty
 // slot, non-consumable, or already full).
 bool useSelected(Inventory& inv, Survival& s);
+
+// ── Workshop repair (a building service, not a crafted item) ────────────
+// The workshop interior has a bench: standing at it and pressing E restores
+// the SELECTED weapon to its full durability for one Metal Parts, no matter
+// how worn it is. Weapons only — torch fuel stays a consumable lifetime, and
+// consumables/materials are refused. One flat price keeps the choice simple:
+// spend a loot material to keep a weapon instead of crafting another.
+enum class RepairResult {
+    Ok,          // durability restored, one Metal Parts consumed
+    Nothing,     // selected hotbar slot is empty
+    NotWeapon,   // selected stack is not a weapon
+    AlreadyFull, // durability is already the item's maximum
+    NoParts      // no Metal Parts anywhere in the inventory
+};
+RepairResult repairSelectedWeapon(Inventory& inv);
+
+// The workshop bench station, in interior screen space (centre of a
+// WORKBENCH_HALF-sized interaction square). Only BK_WORKSHOP has one; every
+// other archetype returns false and leaves x/y untouched. Derived from
+// kind/layout like the walls and chest spots, so it is never serialized.
+bool buildingWorkbenchSpot(int kind, int layout, float& x, float& y);
 
 // True ⇔ the SELECTED hotbar slot holds a torch (the 3e lantern pick and
 // task 4's burn gate). A free function, not a Game member: both the render

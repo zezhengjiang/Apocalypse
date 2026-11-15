@@ -745,12 +745,15 @@ void Game::drawInterior(sf::RenderTarget& target) {
     const float W = INTERIOR_PX;
     int kind = BK_HOME;
     int cond = BCOND_INTACT;
+    int layout = 0;
     if (inBuilding_ >= 0 && inBuilding_ < static_cast<int>(buildings_.size())) {
         const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
         if (bd.kind >= 0 && bd.kind < BK_COUNT)
             kind = bd.kind;
         if (bd.condition >= 0 && bd.condition < BCOND_COUNT)
             cond = bd.condition;
+        if (bd.layout == 1)
+            layout = 1;
     }
 
     sf::Color floor(64, 58, 50), wall(108, 102, 92);
@@ -876,5 +879,42 @@ void Game::drawInterior(sf::RenderTarget& target) {
         wallRect_.setPosition(w.position);
         wallRect_.setFillColor(wall);
         target.draw(wallRect_);
+    }
+
+    // The workshop bench is the room's one VERB (see repairSelectedWeapon):
+    // a metal plate on the floor in front of the real bench. It lights up
+    // when the player is in reach and carries its own hint, so the key is
+    // advertised only where pressing it does something.
+    float wx = 0.f, wy = 0.f;
+    if (buildingWorkbenchSpot(kind, layout, wx, wy)) {
+        const sf::Color edge = workbenchNear_ ? sf::Color(120, 210, 230, 235)
+                                              : sf::Color(40, 44, 46, 230);
+        sf::RectangleShape plate({30.f, 18.f});
+        plate.setPosition({wx - 15.f, wy - 9.f});
+        plate.setFillColor(sf::Color(76, 82, 86));
+        plate.setOutlineColor(edge);
+        plate.setOutlineThickness(2.f);
+        target.draw(plate);
+        sf::RectangleShape bar({22.f, 4.f});
+        bar.setPosition({wx - 11.f, wy - 2.f});
+        bar.setFillColor(sf::Color(178, 186, 190));
+        target.draw(bar);
+        sf::RectangleShape grip({6.f, 10.f});
+        grip.setPosition({wx + 6.f, wy - 5.f});
+        grip.setFillColor(sf::Color(140, 146, 150));
+        target.draw(grip);
+        if (workbenchNear_ && uiFontOk_) {
+            const char* hint = lang_ == Lang::ZH
+                                   ? "E 修理武器 · 金属零件 ×1"
+                                   : "E: repair weapon · 1 Metal Parts";
+            CachedText ct = cachedText(uiFont_, std::string_view(hint), 14);
+            ct.text.setFillColor(sf::Color(120, 210, 230, 235));
+            // BELOW the plate: both layouts put the real bench wall directly
+            // above the station, and dark cyan on dark wood is unreadable.
+            // The floor under the plate is open in both authored layouts.
+            placeText(ct, wx - ct.bounds.size.x * 0.5f - ct.bounds.position.x,
+                      wy + 34.f);
+            target.draw(ct.text);
+        }
     }
 }

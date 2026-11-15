@@ -193,8 +193,9 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             openCraftModal();
             audio_.play(Sfx::MenuMove, 1.f);
         } else if (key == K::R) {
-            // Sleep through the night in a Safe district (canRest gates it;
-            // the HUD hint appears only where it works).
+            // Sleep through the night in a Safe district, or in a HOME /
+            // CLINIC interior (canRest gates it; the HUD hint appears only
+            // where it works).
             restUntilDawn();
         } else if (key == K::E) {
             // Indoors: E on the exit mat walks you back out. It sits ABOVE
@@ -215,6 +216,12 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 state_    = GameState::Pause;
                 dblClickCell_ = -1; // fresh key: pairs never cross screens
                 audio_.play(Sfx::Confirm, 1.f);
+            } else if (workbenchNear_) {
+                // A workshop bench under the player: E repairs the selected
+                // weapon. Above the held-item fallback because a refusal at
+                // the bench must never turn into eating a medkit by accident.
+                useWorkbench();
+                return;
             } else if (buildingIdx_ >= 0) {
                 // A door under the player: step inside. Below the fast verbs
                 // (loot, containers, survivors) for the same reason they rank

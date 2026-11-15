@@ -114,6 +114,8 @@ private:
     void updatePickup();                // recompute target + hold-E grab
     void updateNPCTalk();               // recompute talk target every frame
     void updateChestTarget();
+    void updateWorkbenchTarget();         // workshop bench under the player
+    bool useWorkbench();                  // E at the bench: repair selected weapon
     void updateBuildingTarget();          // door under the player
     void enterBuilding(int idx);          // step inside (generates the interior)
     void exitBuilding();                  // back out at the door
@@ -401,6 +403,7 @@ private:
     std::vector<sf::FloatRect> interiorWalls_; // the active interior's walls
     std::vector<Chest> chests_;
     int chestIdx_ = -1;      // chest under the player (-1 = none)
+    bool workbenchNear_ = false; // workshop bench in reach (inside only)
     ItemStack held_;         // stack on the cursor (MC drag model)
 
     // ── Enemies: world spawns + melee state ──

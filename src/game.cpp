@@ -279,6 +279,7 @@ void Game::updateGame(float dt) {
     updatePickup();
     updateNPCTalk(); // recompute NPC under player every frame
     updateChestTarget(); // recompute chest under player every frame
+    updateWorkbenchTarget(); // …and the workshop bench (inside only)
     updateBuildingTarget(); // …and the door under the player (outside only)
     updateHudTimers(dt);
     updateCamera(dt);

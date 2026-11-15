@@ -128,18 +128,29 @@ void Game::updateClock(float dt) {
 bool Game::canRest() const {
     if (state_ != GameState::Game || uiMode_ != UiModal::None)
         return false; // a menu/modal owns the frame; R must not act behind it
-    if (inBuilding_ >= 0)
-        return false; // interiors are their own (already safe) screen, not beds
-    if (district(lastBlockR_, lastBlockC_).tag != DistrictTag::Safe)
-        return false;
     // Daytime has no night to skip. This is also the hint's gate: the key is
     // advertised only where it works.
-    return timeOfDay_ >= MC_NIGHT_START_T || timeOfDay_ < MC_DAY_START_T;
+    if (timeOfDay_ < MC_NIGHT_START_T && timeOfDay_ >= MC_DAY_START_T)
+        return false;
+
+    // Indoors, only the archetypes that actually have a bed: a home or a
+    // clinic is a shelter in ANY district (the barricaded door is the point),
+    // while shops, warehouses, workshops and chapels stay storage, not
+    // bedrooms. The economics are unchanged — sleeping still pays both
+    // meters and abandons the night's drops.
+    if (inBuilding_ >= 0) {
+        if (inBuilding_ >= static_cast<int>(buildings_.size()))
+            return false;
+        const int kind = buildings_[static_cast<std::size_t>(inBuilding_)].kind;
+        return kind == BK_HOME || kind == BK_CLINIC;
+    }
+
+    return district(lastBlockR_, lastBlockC_).tag == DistrictTag::Safe;
 }
 
 void Game::restUntilDawn() {
     if (!canRest())
-        return; // daytime / unsafe / indoors / modal: R is inert, no toast
+        return; // daytime / unsafe / no bed / modal: R is inert, no toast
     if (survival_.hunger.level < MC_SLEEP_FOOD_MIN ||
         survival_.thirst.level < MC_SLEEP_FOOD_MIN) {
         toast_ = lang_ == Lang::ZH

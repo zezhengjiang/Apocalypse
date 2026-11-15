@@ -361,15 +361,20 @@ void Game::renderGameAndPause(float dt) {
     const auto sHud1 = tick();
     drawHotbar(window_, uiFont_, uiFontOk_, lang_, inv_, hudAlpha_,
                itemTex_, itemTexOk_);
-    // Contextual sleep hint: printed ONLY where R works (Safe district at
-    // night, no modal), so the surface never advertises a dead key. Sits in
-    // the free band between the pause list and the toast/name rows.
+    // Contextual sleep hint: printed ONLY where R works (a Safe district or
+    // a HOME/CLINIC bed at night, no modal), so the surface never advertises
+    // a dead key. Sits in the free band between the pause list and the
+    // toast/name rows.
     if (canRest() && uiFontOk_) {
+        // Indoors the exit hint owns the low band and the player stands at
+        // the door on entry; lift the sleep line above their head so the two
+        // never overlap while standing on the door mat.
+        const float hintY = inBuilding_ >= 0 ? 500.f : 640.f;
         ui_draw::textMid(window_, uiFont_,
                          lang_ == Lang::ZH ? "按 R 睡到天亮"
                                            : "R: sleep till dawn",
                          15, sf::Color(240, 220, 140, 220),
-                         static_cast<float>(WIN_W) * 0.5f, 640.f);
+                         static_cast<float>(WIN_W) * 0.5f, hintY);
     }
     const auto s3 = tick();
     // Suppressed while a modal is up — the toast is re-drawn AFTER it below

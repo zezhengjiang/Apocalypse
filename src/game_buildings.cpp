@@ -43,6 +43,69 @@ void Game::updateBuildingTarget() {
     }
 }
 
+// ── Workshop bench: target + action ─────────────────────────────────────
+// Same reach square as every other interaction (player box vs station box,
+// both grown by ITEM_PICKUP_TOL), recomputed every frame. Only interiors of
+// kind WORKSHOP have a station; everywhere else this is a cheap no-op.
+void Game::updateWorkbenchTarget() {
+    workbenchNear_ = false;
+    if (inBuilding_ < 0 || inBuilding_ >= static_cast<int>(buildings_.size()))
+        return;
+    const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
+    float wx = 0.f, wy = 0.f;
+    if (!buildingWorkbenchSpot(bd.kind, bd.layout, wx, wy))
+        return;
+    const float l = player_.x - sprites_.halfWidth();
+    const float r = player_.x + sprites_.halfWidth();
+    const float t = player_.y;
+    const float b = player_.y + sprites_.drawHeight();
+    const float bl = wx - WORKBENCH_HALF - ITEM_PICKUP_TOL;
+    const float bt = wy - WORKBENCH_HALF - ITEM_PICKUP_TOL;
+    const float br = wx + WORKBENCH_HALF + ITEM_PICKUP_TOL;
+    const float bb = wy + WORKBENCH_HALF + ITEM_PICKUP_TOL;
+    workbenchNear_ = l < br && r > bl && t < bb && b > bt;
+}
+
+// E at the bench. Returns true whenever the press was CONSUMED — a refusal
+// still answers the verb, so the input chain never falls through to "use
+// selected" and drinks a medkit while the player meant to repair.
+bool Game::useWorkbench() {
+    if (!workbenchNear_)
+        return false;
+    switch (repairSelectedWeapon(inv_)) {
+        case RepairResult::Ok: {
+            const ItemDef& d = itemDef(inv_.slots[inv_.selected].type);
+            const char* nm = lang_ == Lang::ZH ? d.nameZh : d.nameEn;
+            toast_ = (lang_ == Lang::ZH ? std::string("修理完成：") + nm
+                                        : std::string("Repaired: ") + nm);
+            toastTimer_ = 1.6f;
+            audio_.play(Sfx::Confirm, 1.f);
+            break;
+        }
+        case RepairResult::AlreadyFull:
+            toast_ = lang_ == Lang::ZH ? "这件武器状态良好"
+                                       : "That weapon is already in good shape";
+            toastTimer_ = 1.4f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case RepairResult::NoParts:
+            toast_ = lang_ == Lang::ZH ? "需要 1 个金属零件"
+                                       : "Need 1 Metal Parts";
+            toastTimer_ = 1.4f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case RepairResult::NotWeapon:
+        case RepairResult::Nothing:
+        default:
+            toast_ = lang_ == Lang::ZH ? "先在快捷栏选中一件武器"
+                                       : "Select a weapon in the hotbar first";
+            toastTimer_ = 1.4f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+    }
+    return true;
+}
+
 // ── Interior walls: two authored layouts per archetype ────────────────────
 // Every room keeps the same perimeter and bottom-centre exit, so the controls
 // never change between buildings; what changes is the furniture inside. Layout
@@ -203,6 +266,7 @@ void Game::enterBuilding(int idx) {
     chestIdx_ = -1;
     talkNpcIdx_ = -1;
     pickupIdx_ = -1;
+    workbenchNear_ = false;
     audio_.play(Sfx::Confirm, 1.f);
     const std::string name = lang_ == Lang::ZH
                                  ? buildingNameZh(bd.kind)
@@ -235,6 +299,7 @@ void Game::exitBuilding() {
     chestIdx_ = -1;
     talkNpcIdx_ = -1;
     pickupIdx_ = -1;
+    workbenchNear_ = false;
     audio_.play(Sfx::MenuMove, 1.f);
     toast_ = lang_ == Lang::ZH ? "出来了" : "Back outside";
     toastTimer_ = 1.2f;

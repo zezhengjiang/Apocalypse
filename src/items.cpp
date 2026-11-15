@@ -280,6 +280,56 @@ bool useSelected(Inventory& inv, Survival& s) {
     return true;
 }
 
+// ── Workshop repair ─────────────────────────────────────────────────────
+// One Metal Parts restores the SELECTED weapon to its table maximum. The
+// check order is the UX contract: nothing selected → Nothing; a torch or a
+// consumable → NotWeapon; an undamaged weapon → AlreadyFull (and no parts
+// are spent); only then does the parts scan decide. Repairing is never a way
+// to turn materials into a weapon — the weapon must already exist.
+RepairResult repairSelectedWeapon(Inventory& inv) {
+    if (inv.selected < 0 || inv.selected >= HOTBAR_SLOTS)
+        return RepairResult::Nothing;
+    ItemStack& st = inv.slots[static_cast<std::size_t>(inv.selected)];
+    if (st.count <= 0)
+        return RepairResult::Nothing;
+
+    const ItemDef& d = itemDef(st.type);
+    if (d.category != ItemCategory::Weapon)
+        return RepairResult::NotWeapon; // torch fuel is not a repair job
+    if (d.durability <= 0 || st.durability >= d.durability)
+        return RepairResult::AlreadyFull;
+
+    int parts = -1;
+    for (int i = 0; i < INV_SLOTS; ++i)
+        if (inv.slots[static_cast<std::size_t>(i)].count > 0 &&
+            inv.slots[static_cast<std::size_t>(i)].type == ItemType::MetalParts) {
+            parts = i;
+            break;
+        }
+    if (parts < 0)
+        return RepairResult::NoParts;
+
+    --inv.slots[static_cast<std::size_t>(parts)].count; // 0 marks it empty
+    st.durability = d.durability;
+    return RepairResult::Ok;
+}
+
+// The bench sits on the open floor in front of the workshop's main bench in
+// both authored layouts (see buildInteriorWalls): clear of every chest spot,
+// the exit lane and the walls — the content test pins those three facts.
+bool buildingWorkbenchSpot(int kind, int layout, float& x, float& y) {
+    if (kind != BK_WORKSHOP)
+        return false;
+    if (layout == 1) {
+        x = 400.f; // below the top workbench
+        y = 212.f;
+    } else {
+        x = 340.f; // below the central bench
+        y = 384.f;
+    }
+    return true;
+}
+
 int recipeCount() {
     return static_cast<int>(sizeof(kRecipes) / sizeof(*kRecipes));
 }

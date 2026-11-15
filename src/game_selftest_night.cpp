@@ -541,6 +541,21 @@ int Game::nightSelfTest() {
         lastBlockR_ = 1; // Deadmall — Normal
         timeOfDay_  = 0.92f; // ~22:00
         check(!canRest(), "night in a Normal district: no bed");
+
+        // …but a HOME or CLINIC interior has a real bed: those two
+        // archetypes are shelters in ANY district. Shops and the other
+        // non-bedroom kinds stay inert, so the perk is the building's.
+        buildings_.clear();
+        buildings_.push_back(Building{});
+        inBuilding_ = 0;
+        buildings_.back().kind = BK_SHOP;
+        check(!canRest(), "night in a shop interior: no bed");
+        buildings_.back().kind = BK_HOME;
+        check(canRest(), "night in a home interior: bed works outside Safe");
+        buildings_.back().kind = BK_CLINIC;
+        check(canRest(), "night in a clinic interior: bed works outside Safe");
+        inBuilding_ = -1;
+        buildings_.clear();
         lastBlockR_ = 2;
 
         // Safe + night + fed: skip to 06:00, pay both meters, heal slowly.
