@@ -1203,6 +1203,7 @@ void generateBuildings(std::vector<Building>& out,
             const District& dist = districtAtRoom(r, c);
             b.kind = static_cast<int>(kindForFlavor(dist.flavor, h >> 12));
             b.condition = static_cast<int>(conditionFor(dist.tag, h >> 20));
+            b.layout = static_cast<int>((h >> 6) & 1u); // one bit, two rooms
 
             // Interior margin: walls are 16 px and the door needs room too.
             const float roomX = static_cast<float>(c) * ROOM_PX;
@@ -1231,32 +1232,58 @@ void generateBuildings(std::vector<Building>& out,
     }
 }
 
-// Interior contents: four hand-placed spots per archetype. Spot 0 is the
-// signature cache (always present); the seed and the building's condition
-// decide how many of the other three exist (see generateBuildingInterior),
-// so two warehouses are not identical but every one still contains something
-// worth crossing the room for. Positions were chosen against
-// buildInteriorWalls(): no chest box overlaps a wall, and the bottom-centre
-// exit corridor stays walkable.
+// Interior contents: four hand-placed spots per archetype AND layout. Spot 0
+// is the signature cache (always present); the seed and the building's
+// condition decide how many of the other three exist (see
+// generateBuildingInterior), so two warehouses are not identical but every one
+// still contains something worth crossing the room for. Positions were chosen
+// against buildInteriorWalls(): no chest box overlaps a wall, and the
+// bottom-centre exit corridor stays walkable.
 struct BuildingSpot { float x; float y; };
-constexpr BuildingSpot kBuildingSpots[BK_COUNT][4] = {
-    // HOME: bedroom / living room / hall / upper nook
-    {{640.f, 220.f}, {170.f, 200.f}, {220.f, 560.f}, {400.f, 180.f}},
-    // SHOP: stockroom / front shelf / aisle / counter
-    {{690.f, 180.f}, {180.f, 190.f}, {250.f, 330.f}, {250.f, 520.f}},
-    // CLINIC: centre exam bay / side bays / supply corner
-    {{400.f, 110.f}, {120.f, 110.f}, {660.f, 110.f}, {180.f, 300.f}},
-    // WAREHOUSE: office corner / crate lane / stack / back aisle
-    {{700.f, 320.f}, {280.f, 200.f}, {470.f, 190.f}, {300.f, 430.f}},
-    // WORKSHOP: central bench / side benches / floor rack
-    {{330.f, 240.f}, {170.f, 260.f}, {620.f, 260.f}, {300.f, 480.f}},
-    // CHAPEL: altar / left pew / right pew / back pew
-    {{400.f, 200.f}, {150.f, 220.f}, {650.f, 220.f}, {200.f, 560.f}},
+constexpr BuildingSpot kBuildingSpots[BK_COUNT][2][4] = {
+    {   // HOME
+        // L-shaped bedroom wall: bedroom / living room / hall / upper nook
+        {{640.f, 220.f}, {170.f, 200.f}, {220.f, 560.f}, {400.f, 180.f}},
+        // Hall wall with a doorway: four corners around it
+        {{150.f, 120.f}, {640.f, 140.f}, {600.f, 600.f}, {150.f, 600.f}},
+    },
+    {   // SHOP
+        // Back stockroom / front shelf / aisle / counter
+        {{690.f, 180.f}, {180.f, 190.f}, {250.f, 330.f}, {250.f, 520.f}},
+        // Vertical shelf runs: back aisles / front corners
+        {{320.f, 190.f}, {540.f, 190.f}, {150.f, 620.f}, {650.f, 620.f}},
+    },
+    {   // CLINIC
+        // Centre exam bay / side bays / supply corner
+        {{400.f, 110.f}, {120.f, 110.f}, {660.f, 110.f}, {180.f, 300.f}},
+        // Curtained side bays / lower ward corners
+        {{160.f, 300.f}, {620.f, 300.f}, {160.f, 520.f}, {620.f, 520.f}},
+    },
+    {   // WAREHOUSE
+        // Office corner / crate lane / stack / back aisle
+        {{700.f, 320.f}, {280.f, 200.f}, {470.f, 190.f}, {300.f, 430.f}},
+        // Crate canyons: back corners / front corners
+        {{200.f, 140.f}, {620.f, 140.f}, {200.f, 500.f}, {620.f, 500.f}},
+    },
+    {   // WORKSHOP
+        // Central bench / side benches / floor rack
+        {{330.f, 240.f}, {170.f, 260.f}, {620.f, 260.f}, {300.f, 480.f}},
+        // U of benches: rack slots / front benches
+        {{200.f, 320.f}, {600.f, 320.f}, {170.f, 610.f}, {610.f, 610.f}},
+    },
+    {   // CHAPEL
+        // Altar / left pew / right pew / back pew
+        {{400.f, 200.f}, {150.f, 220.f}, {650.f, 220.f}, {200.f, 560.f}},
+        // Side altar, side aisles: back corners / front corners
+        {{120.f, 200.f}, {650.f, 200.f}, {120.f, 620.f}, {650.f, 620.f}},
+    },
 };
 static_assert(static_cast<int>(BK_COUNT) ==
                   static_cast<int>(sizeof(kBuildingSpots) /
                                    sizeof(kBuildingSpots[0])),
-              "every BuildingKind needs its own spot row");
+              "every BuildingKind needs its own spot rows");
+static_assert(sizeof(kBuildingSpots[0]) / sizeof(kBuildingSpots[0][0]) == 2,
+              "every archetype has exactly two authored layouts");
 
 void generateBuildingInterior(Building& b, int districtSeed) {
     b.chests.clear();
@@ -1264,6 +1291,7 @@ void generateBuildingInterior(Building& b, int districtSeed) {
     const int cond =
         (b.condition >= 0 && b.condition < BCOND_COUNT) ? b.condition
                                                         : BCOND_INTACT;
+    const int layout = (b.layout == 1) ? 1 : 0; // unknown degrades to layout 0
     const std::uint32_t h = hash32(static_cast<std::uint32_t>(
         static_cast<int>(b.x) * 31 + static_cast<int>(b.y) * 17 + districtSeed));
 
@@ -1293,8 +1321,8 @@ void generateBuildingInterior(Building& b, int districtSeed) {
         if (!keep[i])
             continue;
         Chest c;
-        c.x = kBuildingSpots[kind][i].x;
-        c.y = kBuildingSpots[kind][i].y;
+        c.x = kBuildingSpots[kind][layout][i].x;
+        c.y = kBuildingSpots[kind][layout][i].y;
         const std::uint32_t hc = hash32(h ^
             (static_cast<std::uint32_t>(i) * 2654435761u));
         const int roll = static_cast<int>((hc >> 8) % 100u);

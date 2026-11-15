@@ -304,6 +304,10 @@ struct Building {
     float y = 0.f;
     int   kind = 0;  // BuildingKind (BK_HOME..BK_CHAPEL) — see above
     int   condition = BCOND_INTACT; // BuildingCondition — see above
+    // Which authored interior arrangement this building uses (0 or 1). Same
+    // room hash as kind/condition, never serialized: a loaded save rebuilds
+    // the same rooms.
+    int   layout = 0;
 
     // Interior loot. Stored ON the building (not regenerated per entry) so
     // walking out and back in cannot respawn it.
@@ -321,11 +325,13 @@ void generateBuildings(std::vector<Building>& out,
 // same every visit). Called once, when the building is first entered.
 void generateBuildingInterior(Building& b, int districtSeed);
 
-// The interior partition for one archetype, in 0..INTERIOR_PX screen space.
-// Always includes the four perimeter walls with the bottom-centre exit gap;
-// the archetype then adds its own furniture/walls. Shared by the simulation
+// The interior partition for one archetype/layout, in 0..INTERIOR_PX screen
+// space. Always includes the four perimeter walls with the bottom-centre exit
+// gap; the archetype then adds its own furniture/walls. Layout 0 is the
+// original arrangement, layout 1 a second authored one, so the same kind of
+// building is not the same room every time. Shared by the simulation
 // (collision) and the renderer (drawing), so what blocks you is what you see.
-void buildInteriorWalls(int kind, std::vector<sf::FloatRect>& out);
+void buildInteriorWalls(int kind, int layout, std::vector<sf::FloatRect>& out);
 
 // Solid world entities: would the box [l,r]x[t,b] enter a chest or a survivor
 // that the CURRENT box [cl,cr]x[ct,cb] is not already inside?

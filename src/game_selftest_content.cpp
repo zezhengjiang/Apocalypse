@@ -468,20 +468,25 @@ int Game::contentSelfTest() {
         for (std::size_t i = 0; same && i < a.size(); ++i)
             same = a[i].x == b[i].x && a[i].y == b[i].y &&
                    a[i].kind == b[i].kind &&
-                   a[i].condition == b[i].condition;
-        check(same, "building placement, archetype and condition are deterministic");
+                   a[i].condition == b[i].condition &&
+                   a[i].layout == b[i].layout;
+        check(same, "building placement, archetype, condition and layout are deterministic");
 
         bool inside = true, clear = true, notSpawn = true;
         bool stockedSafeOnly = true;
         bool kindsSeen[BK_COUNT] = {};
+        bool layoutsSeen[BK_COUNT][2] = {};
         bool condsSeen[BCOND_COUNT] = {};
         for (const Building& bd : a) {
             const int rc = static_cast<int>(bd.x / ROOM_PX);
             const int rr = static_cast<int>(bd.y / ROOM_PX);
             const float l = bd.x, t = bd.y;
             const float r = bd.x + BUILDING_W, bo = bd.y + BUILDING_H;
-            if (bd.kind >= 0 && bd.kind < BK_COUNT)
+            if (bd.kind >= 0 && bd.kind < BK_COUNT) {
                 kindsSeen[bd.kind] = true;
+                if (bd.layout == 0 || bd.layout == 1)
+                    layoutsSeen[bd.kind][bd.layout] = true;
+            }
             if (bd.condition >= 0 && bd.condition < BCOND_COUNT)
                 condsSeen[bd.condition] = true;
             // The barricades only held where people could hold them: a
@@ -514,6 +519,48 @@ int Game::contentSelfTest() {
             if (!kindsSeen[k])
                 everyKind = false;
         check(everyKind, "all six building archetypes occur in the world");
+        bool everyLayout = true;
+        for (int k = 0; k < BK_COUNT; ++k)
+            for (int l = 0; l < 2; ++l)
+                if (!layoutsSeen[k][l])
+                    everyLayout = false;
+        check(everyLayout, "both interior layouts occur for every archetype");
+
+        // The two authored layouts must be genuinely different geometry, and
+        // each must move its cache spots with it — a layout bit that changes
+        // nothing is a lie the world test alone cannot see.
+        bool layoutsDiffer = true;
+        bool spotsDiffer = true;
+        for (int k = 0; k < BK_COUNT; ++k) {
+            std::vector<sf::FloatRect> w0, w1;
+            buildInteriorWalls(k, 0, w0);
+            buildInteriorWalls(k, 1, w1);
+            bool sameWalls = w0.size() == w1.size();
+            for (std::size_t i = 0; sameWalls && i < w0.size(); ++i)
+                sameWalls = w0[i].position == w1[i].position &&
+                            w0[i].size == w1[i].size;
+            if (sameWalls)
+                layoutsDiffer = false;
+
+            Building a0;
+            a0.kind = k;
+            a0.layout = 0;
+            a0.condition = BCOND_STOCKED;
+            Building a1 = a0;
+            a1.layout = 1;
+            generateBuildingInterior(a0, 7);
+            generateBuildingInterior(a1, 7);
+            bool haveAll = a0.chests.size() == 4 && a1.chests.size() == 4;
+            int movedSpots = 0;
+            for (std::size_t i = 0; haveAll && i < a0.chests.size(); ++i)
+                if (a0.chests[i].x != a1.chests[i].x ||
+                    a0.chests[i].y != a1.chests[i].y)
+                    ++movedSpots;
+            if (!haveAll || movedSpots == 0)
+                spotsDiffer = false;
+        }
+        check(layoutsDiffer, "every archetype's two layouts are different rooms");
+        check(spotsDiffer, "each interior layout places its caches differently");
         bool everyCond = true;
         for (int c = 0; c < BCOND_COUNT; ++c)
             if (!condsSeen[c])
@@ -553,7 +600,7 @@ int Game::contentSelfTest() {
         bool nonEmpty = true, signatureOk = true, durabilityFree = true;
         for (const Building& bd : a) {
             std::vector<sf::FloatRect> walls;
-            buildInteriorWalls(bd.kind, walls);
+            buildInteriorWalls(bd.kind, bd.layout, walls);
             Building room = bd;
             generateBuildingInterior(room, bd.kind * 7 + 1);
             const std::size_t n = room.chests.size();
