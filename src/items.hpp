@@ -276,14 +276,16 @@ const char* buildingNameEn(int kind);
 
 // ── Building condition ─────────────────────────────────────────────────
 // The second axis of variety, and the one the player reads from OUTSIDE:
-// the same archetype can be intact, ransacked (already picked over, boarded
-// windows) or burnt out (charred shell, collapsed roof). Condition decides
-// how much loot is left (3..4 / 2..3 / 2 containers) and how the room looks —
-// the partition layout, the exit and the signature cache never change, so a
-// burnt clinic is still a clinic and still pays its medkit. Derived from the
-// same room hash as the kind and never serialized: no save change.
+// the same archetype can be stocked (barricaded, never picked over), intact,
+// ransacked (already stripped, boarded windows) or burnt out (charred shell,
+// collapsed roof). Condition decides how much loot is left (4 + a bonus item /
+// 3..4 / 2..3 / 2 containers) and how the room looks — the partition layout,
+// the exit and the signature cache never change, so a burnt clinic is still a
+// clinic and still pays its medkit. Derived from the same room hash as the
+// kind and never serialized: no save change.
 enum BuildingCondition {
-    BCOND_INTACT = 0, // kept, stocked
+    BCOND_INTACT = 0, // still standing, nothing taken
+    BCOND_STOCKED,    // barricaded before the fall: never picked over
     BCOND_RANSACKED,  // stripped by earlier scavengers
     BCOND_BURNT,      // fire took it
     BCOND_COUNT

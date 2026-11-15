@@ -1073,6 +1073,7 @@ const char* buildingNameEn(int kind) {
 
 const char* buildingConditionNameZh(int condition) {
     switch (condition) {
+        case BCOND_STOCKED:   return "囤满";
         case BCOND_RANSACKED: return "被搜空";
         case BCOND_BURNT:     return "烧毁";
         case BCOND_INTACT:
@@ -1082,6 +1083,7 @@ const char* buildingConditionNameZh(int condition) {
 
 const char* buildingConditionNameEn(int condition) {
     switch (condition) {
+        case BCOND_STOCKED:   return "Stocked";
         case BCOND_RANSACKED: return "Ransacked";
         case BCOND_BURNT:     return "Burnt";
         case BCOND_INTACT:
@@ -1092,7 +1094,9 @@ const char* buildingConditionNameEn(int condition) {
 // How much of the building survived. The district shifts the odds (hazard
 // blocks burn, safe blocks are kept), so the map's danger level and its ruins
 // tell the same story. Every condition still gets its signature cache — the
-// place's identity never changes, only how much was left behind.
+// place's identity never changes, only how much was left behind. A stocked
+// place is the rare top end: barricaded early and never opened, so it is
+// concentrated in Safe blocks and impossible in Hazard ones (min roll 18).
 static BuildingCondition conditionFor(DistrictTag tag, std::uint32_t pick) {
     int roll = static_cast<int>(pick % 100u);
     if (tag == DistrictTag::Hazard)
@@ -1100,6 +1104,8 @@ static BuildingCondition conditionFor(DistrictTag tag, std::uint32_t pick) {
     else if (tag == DistrictTag::Safe)
         roll -= 14; // somebody still boards these windows
     roll = std::clamp(roll, 0, 99);
+    if (roll < 6)
+        return BCOND_STOCKED;
     if (roll < 58)
         return BCOND_INTACT;
     if (roll < 85)
@@ -1261,12 +1267,15 @@ void generateBuildingInterior(Building& b, int districtSeed) {
     const std::uint32_t h = hash32(static_cast<std::uint32_t>(
         static_cast<int>(b.x) * 31 + static_cast<int>(b.y) * 17 + districtSeed));
 
-    // Containers left behind, by condition: an intact place was never picked
-    // over (3..4), a ransacked one lost a spot (2..3), and a burnt shell keeps
-    // only the signature cache and one more (2). Spot 0 is ALWAYS used, so the
-    // archetype's promise survives any condition.
+    // Containers left behind, by condition: a barricaded place was never
+    // opened (4), an intact one was not picked over yet (3..4), a ransacked
+    // one lost a spot (2..3), and a burnt shell keeps only the signature cache
+    // and one more (2). Spot 0 is ALWAYS used, so the archetype's promise
+    // survives any condition.
     int used = 3 + static_cast<int>(h % 2u); // intact: 3..4
-    if (cond == BCOND_RANSACKED)
+    if (cond == BCOND_STOCKED)
+        used = 4;                            // stocked: every spot still full
+    else if (cond == BCOND_RANSACKED)
         used = 2 + static_cast<int>(h % 2u); // 2..3
     else if (cond == BCOND_BURNT)
         used = 2;                            // signature + one
@@ -1292,9 +1301,17 @@ void generateBuildingInterior(Building& b, int districtSeed) {
         chestAdd(c, lootTypeFor(buildingLootFlavor(kind), roll), 1);
         if ((hc >> 20) % 3u == 0)
             chestAdd(c, ItemType::Cloth, 1); // spare rag in any archetype
-        if (i == 0)
+        if (i == 0) {
             for (int s = 0; s < sigCount; ++s)
                 chestAdd(c, sig[s], 1);
+            // Stocked means nobody ever got in: the signature cache pays one
+            // extra item from the building's own flavour table. Durability
+            // items never appear there (weapons stay craft-only).
+            if (cond == BCOND_STOCKED)
+                chestAdd(c, lootTypeFor(buildingLootFlavor(kind),
+                                        static_cast<int>(hash32(hc ^ 0x9E3779B9u) %
+                                                         100u)), 1);
+        }
         b.chests.push_back(std::move(c));
     }
     b.cleared = false;

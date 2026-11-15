@@ -472,6 +472,7 @@ int Game::contentSelfTest() {
         check(same, "building placement, archetype and condition are deterministic");
 
         bool inside = true, clear = true, notSpawn = true;
+        bool stockedSafeOnly = true;
         bool kindsSeen[BK_COUNT] = {};
         bool condsSeen[BCOND_COUNT] = {};
         for (const Building& bd : a) {
@@ -483,6 +484,11 @@ int Game::contentSelfTest() {
                 kindsSeen[bd.kind] = true;
             if (bd.condition >= 0 && bd.condition < BCOND_COUNT)
                 condsSeen[bd.condition] = true;
+            // The barricades only held where people could hold them: a
+            // stocked cache never survives in a Hazard block.
+            if (bd.condition == BCOND_STOCKED &&
+                districtAtRoom(rr, rc).tag == DistrictTag::Hazard)
+                stockedSafeOnly = false;
             if (rc < 0 || rc >= ROOMS_N || rr < 0 || rr >= ROOMS_N ||
                 l < rc * ROOM_PX + WALL_THICK ||
                 r > (rc + 1) * ROOM_PX - WALL_THICK ||
@@ -512,7 +518,8 @@ int Game::contentSelfTest() {
         for (int c = 0; c < BCOND_COUNT; ++c)
             if (!condsSeen[c])
                 everyCond = false;
-        check(everyCond, "all three building conditions occur in the world");
+        check(everyCond, "all four building conditions occur in the world");
+        check(stockedSafeOnly, "a stocked cache never appears in a Hazard block");
 
         std::vector<Building> one(1);
         one[0].x = 100.f;
@@ -550,7 +557,10 @@ int Game::contentSelfTest() {
             Building room = bd;
             generateBuildingInterior(room, bd.kind * 7 + 1);
             const std::size_t n = room.chests.size();
-            if (bd.condition == BCOND_BURNT) {
+            if (bd.condition == BCOND_STOCKED) {
+                if (n != 4)
+                    chestCountOk = false;
+            } else if (bd.condition == BCOND_BURNT) {
                 if (n != 2)
                     chestCountOk = false;
             } else if (bd.condition == BCOND_RANSACKED) {
@@ -588,6 +598,27 @@ int Game::contentSelfTest() {
         check(signatureOk, "every interior's signature cache is present");
         check(durabilityFree,
               "building loot never holds a durability item (craft-only)");
+
+        // Stocked is the untouched version of the same room: same layout and
+        // same seed, but all four containers and one extra item in the
+        // signature cache. Comparing against the intact roll isolates exactly
+        // that bonus from the seed's ordinary spare rag.
+        Building full;
+        full.x = 420.f;
+        full.y = 360.f;
+        full.kind = BK_CLINIC;
+        full.condition = BCOND_STOCKED;
+        generateBuildingInterior(full, 11);
+        Building plain = full;
+        plain.condition = BCOND_INTACT;
+        generateBuildingInterior(plain, 11);
+        int fullItems = 0, plainItems = 0;
+        for (const ItemStack& st : full.chests[0].slots)
+            fullItems += st.count;
+        for (const ItemStack& st : plain.chests[0].slots)
+            plainItems += st.count;
+        check(full.chests.size() == 4 && fullItems == plainItems + 1,
+              "a stocked interior is full and its cache holds one extra item");
 
         // An unknown condition degrades to intact rather than to an empty
         // room: corrupt data must never make a building unlootable.

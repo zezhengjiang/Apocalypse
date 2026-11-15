@@ -503,10 +503,15 @@ void Game::drawBuildings(sf::RenderTarget& target) {
             default:
                 break;
         }
-        // Condition reads BEFORE the player commits to the door: a ransacked
-        // shell is grimed and boarded, a burnt one is nearly black. The
-        // silhouette stays the archetype's — the place is still recognisable.
-        if (cond == BCOND_RANSACKED) {
+        // Condition reads BEFORE the player commits to the door: a stocked
+        // place is still painted and barred, a ransacked shell is grimed and
+        // boarded, a burnt one is nearly black. The silhouette stays the
+        // archetype's — the place is still recognisable.
+        if (cond == BCOND_STOCKED) {
+            roof = sf::Color(roof.r + 16, roof.g + 14, roof.b + 12);
+            wall = sf::Color(wall.r + 14, wall.g + 12, wall.b + 10);
+            trim = sf::Color(trim.r + 10, trim.g + 9, trim.b + 8);
+        } else if (cond == BCOND_RANSACKED) {
             roof = sf::Color(roof.r * 3 / 4, roof.g * 3 / 4, roof.b * 3 / 4);
             wall = sf::Color(wall.r * 3 / 4, wall.g * 3 / 4, wall.b * 3 / 4);
             trim = sf::Color(trim.r * 3 / 4, trim.g * 3 / 4, trim.b * 3 / 4);
@@ -661,7 +666,22 @@ void Game::drawBuildings(sf::RenderTarget& target) {
         }
 
         // ── Condition overlay: drawn last so it sits on the facade ──
-        if (cond == BCOND_RANSACKED) {
+        if (cond == BCOND_STOCKED) {
+            // Still sealed: the door is barred with fresh timber, not boarded
+            // over the glazing. A chalk mark says somebody meant to return.
+            const float doorW = (kind == BK_WAREHOUSE)   ? 64.f
+                              : (kind == BK_WORKSHOP)    ? 52.f
+                              : (kind == BK_CHAPEL)      ? 40.f
+                                                          : 44.f;
+            const float doorL = sx + BUILDING_W * 0.5f - doorW * 0.5f;
+            for (int b = 0; b < 2; ++b)
+                rect(doorL - 4.f, sy + BUILDING_H - 28.f + b * 14.f,
+                     doorW + 8.f, 7.f, sf::Color(122, 96, 62),
+                     sf::Color(48, 36, 24), 1.f);
+            rect(sx + BUILDING_W * 0.5f - 5.f, sy + BUILDING_H - 54.f,
+                 10.f, 10.f, sf::Color(206, 198, 168, 190),
+                 sf::Color::Transparent, 0.f);
+        } else if (cond == BCOND_RANSACKED) {
             // Boards nailed across the glazing: stripped and shut up.
             for (int b = 0; b < 3; ++b)
                 rect(sx + 10.f, sy + 40.f + b * 12.f, BUILDING_W - 20.f, 7.f,
@@ -744,8 +764,11 @@ void Game::drawInterior(sf::RenderTarget& target) {
         default:           break;
     }
     // Same palette shifts as the exterior, so the inside agrees with the
-    // promise the outside made: grimy-but-standing, or a burnt-out shell.
-    if (cond == BCOND_RANSACKED) {
+    // promise the outside made: kept, grimy-but-standing, or a burnt-out shell.
+    if (cond == BCOND_STOCKED) {
+        floor = sf::Color(floor.r + 16, floor.g + 14, floor.b + 12);
+        wall = sf::Color(wall.r + 14, wall.g + 12, wall.b + 10);
+    } else if (cond == BCOND_RANSACKED) {
         floor = sf::Color(floor.r * 4 / 5, floor.g * 4 / 5, floor.b * 4 / 5);
         wall = sf::Color(wall.r * 4 / 5, wall.g * 4 / 5, wall.b * 4 / 5);
     } else if (cond == BCOND_BURNT) {
@@ -773,7 +796,15 @@ void Game::drawInterior(sf::RenderTarget& target) {
         r.setFillColor(c);
         target.draw(r);
     };
-    if (cond == BCOND_INTACT) {
+    if (cond == BCOND_STOCKED) {
+        // Stocked: everything squared away. Neat crate rows against the
+        // walls and a swept centre line — nobody looted this room.
+        for (int s = 0; s < 4; ++s)
+            decal(118.f + s * 26.f, 484.f, 22.f, 18.f,
+                  sf::Color(122, 98, 64, 110));
+        decal(548.f, 296.f, 58.f, 38.f, sf::Color(98, 80, 56, 100));
+        decal(282.f, 300.f, 4.f, 218.f, sf::Color(0, 0, 0, 26));
+    } else if (cond == BCOND_INTACT) {
         switch (kind) {
             case BK_HOME:
                 decal(280.f, 470.f, 240.f, 92.f,
