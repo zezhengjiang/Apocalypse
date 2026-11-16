@@ -310,9 +310,9 @@ struct Building {
     float y = 0.f;
     int   kind = 0;  // BuildingKind (BK_HOME..BK_CHAPEL) — see above
     int   condition = BCOND_INTACT; // BuildingCondition — see above
-    // Which authored interior arrangement this building uses (0 or 1). Same
-    // room hash as kind/condition, never serialized: a loaded save rebuilds
-    // the same rooms.
+    // Which authored interior arrangement this building uses
+    // (0 .. BK_LAYOUTS-1). Same room hash as kind/condition, never serialized:
+    // a loaded save rebuilds the same rooms.
     int   layout = 0;
 
     // Interior loot. Stored ON the building (not regenerated per entry) so
