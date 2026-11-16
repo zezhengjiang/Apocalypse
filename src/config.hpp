@@ -291,6 +291,30 @@ constexpr float PLAYER_ATTACK_CD     = 0.6f;  // MC-ish melee cooldown
 constexpr float PLAYER_ATTACK_DMG    = 7.f;   // 3 swings drop a zombie
 constexpr float ATTACK_RANGE         = 110.f; // px, facing-half-plane only
 
+// ── Infected body types ──────────────────────────────────────────────
+// The wandering infected are not one stat block in three colours: the room
+// hash's id decides which body the player meets, and each body asks for a
+// different answer. The SHAMBLER is the baseline; the RUNNER trades 30% of
+// its health for a chase that is 15% faster in daylight; the BRUTE trades
+// speed for more than twice the health, half again the bite and a visibly
+// larger silhouette. The shares are percentages rolled from the enemy id, so
+// a corpse's body type is as deterministic as its loot.
+//
+// SPEED CAP: a runner at midnight + capped danger + lit torch would exceed
+// the player's sprint (150 × 1.3 × 1.4 × 1.1 × 1.15 ≈ 345 px/s), which
+// would make a chase impossible to break off. The world therefore caps every
+// step at ENEMY_CHASE_SPEED_CAP — below the sprint, and above the worst
+// case a SHAMBLER can build, so the established baseline is untouched.
+constexpr int   ENEMY_RUNNER_CHANCE_PCT = 22; // % of rank-and-file
+constexpr int   ENEMY_BRUTE_CHANCE_PCT  = 10; // % of rank-and-file
+constexpr float ENEMY_RUNNER_SPEED_MULT = 1.15f;
+constexpr float ENEMY_RUNNER_HP_MULT    = 0.70f; // 14 HP: two fist swings
+constexpr float ENEMY_BRUTE_SPEED_MULT  = 0.80f;
+constexpr float ENEMY_BRUTE_HP_MULT     = 2.20f; // 44 HP: a real commitment
+constexpr float ENEMY_BRUTE_DAMAGE_MULT = 1.50f;
+constexpr float ENEMY_BRUTE_SCALE       = 1.15f; // bulky, below the elite 1.4
+constexpr float ENEMY_CHASE_SPEED_CAP   = MOVE_SPEED * MC_SPRINT_FACTOR * 0.98f;
+
 // ── Midnight horde ──────────────────────────────────────────────────
 // Every HORDE_EVERY_DAYS days the clock's midnight (the darkest point of
 // the cycle) tears a pack of infected into the player's room plus one

@@ -54,8 +54,15 @@
 // wakes exactly that room's zombies and nothing else, alert never decays
 // while the player stays, and every box stays locked to its anchor room.
 //
+// BODY TYPES (see enemyVariant below): the same AI drives three bodies —
+// the baseline shambler, the fast/frail runner and the slow/heavy brute.
+// Their speed, health, bite damage and drawn scale all derive from the id,
+// so the variant costs no serialized field and a room can be read at a
+// glance without changing a single alert or room-lock rule.
+//
 // Animation reuses the player's 4-dir × 3-frame walk set — see
-// drawEntities() (game_render.cpp) for the green tint that makes them read as infected.
+// drawEntities() (game_render.cpp) for the per-body tint that makes them read
+// as infected.
 struct Enemy {
     unsigned id = 0;          // deterministic seed (spawn + drops)
     float    x = 0.f, y = 0.f; // sprite anchor: box [x±halfW] × [y, y+drawH]
@@ -111,8 +118,70 @@ inline int hordeCount(int day) {
 // keeps its identity down to 1 HP.
 constexpr unsigned ELITE_ID_BIT = 0x80000000u;
 inline bool isEliteId(unsigned id) { return (id & ELITE_ID_BIT) != 0; }
+
+// ── Infected body types (see config.hpp for the shares and the cap) ─────
+// The THREE body types are derived from the serialized id alone, exactly like
+// the elite bit: no Enemy field, no save bump, and a loaded corpse keeps the
+// body it died with. The mixer is a pure avalanche (two multiply-xor rounds),
+// not the world hash, so the table lives in this header where the tests can
+// walk it without linking enemy.cpp.
+enum class EnemyVariant { Shambler, Runner, Brute };
+
+inline unsigned enemyVariantRoll(unsigned id) {
+    unsigned x = id ^ 0x9E3779B9u;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x % 100u;
+}
+
+// The elite is its own silhouette (bigger, crimson, ×6 HP); it reports the
+// Shambler variant so callers can switch on this without special-casing it.
+inline EnemyVariant enemyVariant(unsigned id) {
+    if (isEliteId(id))
+        return EnemyVariant::Shambler;
+    const unsigned roll = enemyVariantRoll(id);
+    if (roll < static_cast<unsigned>(ENEMY_RUNNER_CHANCE_PCT))
+        return EnemyVariant::Runner;
+    if (roll < static_cast<unsigned>(ENEMY_RUNNER_CHANCE_PCT +
+                                     ENEMY_BRUTE_CHANCE_PCT))
+        return EnemyVariant::Brute;
+    return EnemyVariant::Shambler;
+}
+
+inline float enemySpeedMul(unsigned id) {
+    switch (enemyVariant(id)) {
+        case EnemyVariant::Runner: return ENEMY_RUNNER_SPEED_MULT;
+        case EnemyVariant::Brute:  return ENEMY_BRUTE_SPEED_MULT;
+        default:                   return 1.f;
+    }
+}
+
+inline float enemyDamageMul(unsigned id) {
+    return enemyVariant(id) == EnemyVariant::Brute
+               ? ENEMY_BRUTE_DAMAGE_MULT
+               : 1.f;
+}
+
+// One scale for both drawing and the health-bar/cull offsets, so the brute
+// reads larger without a second special case in the renderer. The elite
+// keeps its 1.4 from the horde block.
+inline float enemyDrawScale(unsigned id) {
+    if (isEliteId(id))
+        return HORDE_ELITE_SCALE;
+    return enemyVariant(id) == EnemyVariant::Brute ? ENEMY_BRUTE_SCALE : 1.f;
+}
+
 inline float enemyMaxHp(unsigned id) {
-    return isEliteId(id) ? ENEMY_HP * HORDE_ELITE_HP_MULT : ENEMY_HP;
+    if (isEliteId(id))
+        return ENEMY_HP * HORDE_ELITE_HP_MULT;
+    switch (enemyVariant(id)) {
+        case EnemyVariant::Runner: return ENEMY_HP * ENEMY_RUNNER_HP_MULT;
+        case EnemyVariant::Brute:  return ENEMY_HP * ENEMY_BRUTE_HP_MULT;
+        default:                   return ENEMY_HP;
+    }
 }
 
 // Spawn the horde for `day` around the player: rank-and-file on a ring in

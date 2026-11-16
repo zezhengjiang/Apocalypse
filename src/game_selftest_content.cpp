@@ -786,11 +786,37 @@ int Game::contentSelfTest() {
               "the workshop bench is clear of loot, walls and the exit in every layout");
     }
 
+    // ── Infected body types in the generated world ──────────────────────
+    // The variant is derived from the serialized id, so generation is the
+    // only place the world (not a hand-built test fixture) can prove all
+    // three bodies are reachable and spawn at their own max HP.
+    {
+        std::vector<Enemy> foes;
+        generateEnemies(foes);
+        bool seen[3] = {};
+        bool hpOk = true;
+        for (const Enemy& e : foes) {
+            if (isEliteId(e.id))
+                continue;
+            const EnemyVariant v = enemyVariant(e.id);
+            seen[static_cast<int>(v)] = true;
+            const float want =
+                v == EnemyVariant::Runner
+                    ? ENEMY_HP * ENEMY_RUNNER_HP_MULT
+                    : v == EnemyVariant::Brute ? ENEMY_HP * ENEMY_BRUTE_HP_MULT
+                                               : ENEMY_HP;
+            hpOk = hpOk && e.hp == want;
+        }
+        check(seen[0] && seen[1] && seen[2],
+              "all three infected body types occur in the generated world");
+        check(hpOk, "every generated body spawns at its own max HP");
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
                     "v9 round-trip, craft window pins, building laws, "
-                    "workshop repair)\n");
+                    "workshop repair, infected body types)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

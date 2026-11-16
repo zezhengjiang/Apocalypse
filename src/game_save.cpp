@@ -311,8 +311,14 @@ void Game::applySaveState(SaveState&& s) {
             pickupIdx_ = i;
             break;
         }
-    for (Enemy& e : enemies_)
+    for (Enemy& e : enemies_) {
         e.alerted = false;
+        // The body type is derived from the id, so a save written before the
+        // variant table can map an id to a body with a different max HP (and
+        // a future rebalance can do the same). Clamp the stored current HP
+        // into the body's range: a load must never leave hp > maxHP.
+        e.hp = std::min(e.hp, enemyMaxHp(e.id));
+    }
     // Audio mirror of the restored walk cycle — no phantom footstep on the
     // first frame after Continue (Game-local only, nothing serialized).
     lastStepToggle_ = player_.stepToggle;

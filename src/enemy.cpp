@@ -70,7 +70,7 @@ void generateEnemies(std::vector<Enemy>& out) {
                 // Same walkable-interior rule as loot: [100, 700) in the room.
                 e.x = static_cast<float>(c) * ROOM_PX + 100.f + static_cast<float>(h1 % 600u);
                 e.y = static_cast<float>(r) * ROOM_PX + 100.f + static_cast<float>(h2 % 600u);
-                e.hp = ENEMY_HP;
+                e.hp = enemyMaxHp(e.id); // body type's full health at birth
                 e.alive = true;
                 e.attackCd = ENEMY_FIRST_HIT_DELAY; // brief mercy on contact
                 e.rng = e.id | 1u;
@@ -118,7 +118,7 @@ void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
             e.x = cx;
             e.y = cy;
         }
-        e.hp = ENEMY_HP;
+        e.hp = enemyMaxHp(e.id); // horde rank-and-file are mixed body types too
         e.alive = true;
         e.alerted = true; // the pack already knows where you are
         e.attackCd = ENEMY_FIRST_HIT_DELAY;
@@ -212,18 +212,27 @@ float updateEnemies(std::vector<Enemy>& enemies,
     // is the one it was before. It multiplies EVERY moving zombie below —
     // wanderers too, not just chasers — because the whole point is that the
     // light is seen from across the room.
+    // The worst SHAMBLER can build must stay UNDER the cap, so adding the
+    // variant layer leaves the established chase bit-identical; the cap must
+    // however BIND the runner at that same worst case (otherwise it is dead
+    // code); and the cap itself must stay under the sprint, or a long run
+    // becomes unwinnable instead of hard.
     static_assert(ENEMY_SPEED * NIGHT_ENEMY_SPEED_MULT * DANGER_MAX *
-                          TORCH_NIGHT_SPEED_MULT <
-                      MOVE_SPEED * MC_SPRINT_FACTOR,
-                  "escalated chase speed must stay below the player's sprint, "
-                  "or a long run becomes unwinnable instead of hard");
+                          TORCH_NIGHT_SPEED_MULT <=
+                      ENEMY_CHASE_SPEED_CAP,
+                  "the baseline worst case must not be capped");
+    static_assert(ENEMY_SPEED * NIGHT_ENEMY_SPEED_MULT * DANGER_MAX *
+                          TORCH_NIGHT_SPEED_MULT * ENEMY_RUNNER_SPEED_MULT >
+                      ENEMY_CHASE_SPEED_CAP,
+                  "the cap must actually bind a runner at the worst case");
+    static_assert(ENEMY_CHASE_SPEED_CAP < MOVE_SPEED * MC_SPRINT_FACTOR,
+                  "the chase cap must stay below the player's sprint");
     // lit multiplies only through `night`, so at night = 0 it is exactly 1.0
     // (IEEE ×1.0 is a no-op) and daylight steps are bit-identical regardless.
     const float litMul = lit ? (1.f + night * (TORCH_NIGHT_SPEED_MULT - 1.f))
                               : 1.f;
-    const float speedMul =
+    const float baseSpeedMul =
         (1.f + night * (NIGHT_ENEMY_SPEED_MULT - 1.f)) * danger * litMul;
-    const float step = (ENEMY_SPEED * speedMul) * dt;
 
     float damage = 0.f;
     for (Enemy& e : enemies) {
@@ -236,6 +245,14 @@ float updateEnemies(std::vector<Enemy>& enemies,
         const float d2 = dx * dx + dy * dy;
         if (d2 > SIM_RANGE * SIM_RANGE)
             continue; // frozen far away: one squared-distance check, done
+
+        // Per-body step. The cap is >= the shambler's unscaled worst case,
+        // so for a shambler this is exactly the pre-variant expression; it
+        // only starts biting for runners at night/danger/torch extremes.
+        const float chaseSpeed =
+            std::min(ENEMY_SPEED * baseSpeedMul * enemySpeedMul(e.id),
+                     ENEMY_CHASE_SPEED_CAP);
+        const float step = chaseSpeed * dt;
 
         // ── Decide movement: ALERTED zombies chase, everyone else wanders ──
         //    (the old per-frame sight check is gone — `alerted` is set only
@@ -367,7 +384,7 @@ float updateEnemies(std::vector<Enemy>& enemies,
         }
         if (!playerSafe && e.attackCd <= 0.f && touching &&
             !isWallAt((pcx + ecx) * 0.5f, (pcy + ecy) * 0.5f)) {
-            damage += ENEMY_DAMAGE;
+            damage += ENEMY_DAMAGE * enemyDamageMul(e.id);
             e.attackCd = ENEMY_ATTACK_CD;
             e.bitOnce = true; // mercy window is spent — cadence from here
         }

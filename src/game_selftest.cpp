@@ -71,6 +71,13 @@ int Game::saveSelfTest() {
     toast_ = "测试 save round-trip";
     toastTimer_ = 1.25f;
     enemies_[0].hp = 11.5f;
+    // Loading clamps saved HP into the body's CURRENT range (the variant is
+    // derived from the id, so an older save can carry a different max). Pin
+    // that here with an out-of-range value on a second, rank-and-file body.
+    const std::size_t clampIdx = 1;
+    enemies_[clampIdx].id &= ~ELITE_ID_BIT;
+    enemies_[clampIdx].hp = enemyMaxHp(enemies_[clampIdx].id) + 5.f;
+    const unsigned clampId = enemies_[clampIdx].id;
     // The horde elite's identity is the id's top bit, not a new field, so
     // the existing `erec` line must carry it. Pin that here: a 31-bit
     // parser (or a signed intermediate) would silently demote the elite.
@@ -142,6 +149,9 @@ int Game::saveSelfTest() {
             fail("toast did not round-trip");
         if (enemies_.empty() || enemies_[0].hp != 11.5f)
             fail("enemies[0].hp did not round-trip");
+        if (enemies_.size() <= clampIdx || enemies_[clampIdx].id != clampId ||
+            enemies_[clampIdx].hp != enemyMaxHp(clampId))
+            fail("a load did not clamp saved HP to the body's max");
         if (enemies_.empty() || !isEliteId(enemies_.back().id) ||
             enemies_.back().hp != 73.5f)
             fail("elite id bit / hp did not round-trip");

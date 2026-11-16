@@ -56,31 +56,47 @@ int Game::nightSelfTest() {
 
 
     // ── 1. Chase speed over a clean lane (pure displacement) ──
-    const auto stepFor = [&](float night, bool lit) {
+    const auto stepFor = [&](float night, bool lit, float danger,
+                             unsigned id) {
         std::vector<Enemy> foes(1);
         Enemy& e = foes[0];
-        e.id = 0x51EEDEu;
+        e.id = id;
         e.x = kPX;
         e.y = 100.f;
-        e.hp = ENEMY_HP;
+        e.hp = enemyMaxHp(id);
         e.alive = true;
         e.alerted = true;
         e.attackCd = ENEMY_FIRST_HIT_DELAY;
         e.rng = e.id | 1u;
         for (int i = 0; i < kSteps; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, night, 1.f, lit);
+                          /*roomChanged=*/false, 0, 0, night, danger, lit);
         return e.y - 100.f;
     };
+    // The speed checks are about the BASELINE body, so find a shambler id
+    // instead of assuming the old fixture id stayed one after the variant
+    // table was added. The runner/brute comparisons below use their own ids.
+    unsigned idSham = 0, idRun = 0, idBrute = 0;
+    for (unsigned id = 1; id < 100000u && !(idSham && idRun && idBrute); ++id) {
+        if (isEliteId(id))
+            continue;
+        switch (enemyVariant(id)) {
+            case EnemyVariant::Shambler: if (!idSham)  idSham  = id; break;
+            case EnemyVariant::Runner:   if (!idRun)   idRun   = id; break;
+            case EnemyVariant::Brute:    if (!idBrute) idBrute = id; break;
+        }
+    }
+    check(idSham && idRun && idBrute,
+          "the id table reaches all three infected body types");
     // The bit-identical claim, asserted on the formula itself: at night=0
     // the multiplier collapses to exactly 1.0f (IEEE ×1.0 is a no-op), so
     // the day step is the pre-night expression bit for bit.
     check((ENEMY_SPEED * (1.f + 0.f * (NIGHT_ENEMY_SPEED_MULT - 1.f))) ==
               ENEMY_SPEED,
           "day formula: x1.0f path is bit-identical to pre-night step");
-    const float dNoon = stepFor(0.f, false);
-    const float dMid  = stepFor(1.f, false);
-    const float dHalf = stepFor(0.5f, false);
+    const float dNoon = stepFor(0.f, false, 1.f, idSham);
+    const float dMid  = stepFor(1.f, false, 1.f, idSham);
+    const float dHalf = stepFor(0.5f, false, 1.f, idSham);
     const float base   = ENEMY_SPEED * kDt * kSteps; // ≈ displacement target
     const float kNight = NIGHT_ENEMY_SPEED_MULT;     // 1.3 at midnight
     const float kHalf  = 1.f + 0.5f * (kNight - 1.f); // dusk = midpoint
@@ -102,13 +118,87 @@ int Game::nightSelfTest() {
               MC_SPRINT_FACTOR * MOVE_SPEED,
           "lit + capped danger + midnight still below the sprint");
 
+    // ── 1a. Body types: the id owns every stat, and the cap keeps the run
+    //    winnable even for the fastest body at the worst night. ──
+    {
+        check(enemyMaxHp(idSham) == ENEMY_HP &&
+                  enemyMaxHp(idRun) == ENEMY_HP * ENEMY_RUNNER_HP_MULT &&
+                  enemyMaxHp(idBrute) == ENEMY_HP * ENEMY_BRUTE_HP_MULT,
+              "each body type has its own max HP");
+        check(enemySpeedMul(idSham) == 1.f &&
+                  enemySpeedMul(idRun) == ENEMY_RUNNER_SPEED_MULT &&
+                  enemySpeedMul(idBrute) == ENEMY_BRUTE_SPEED_MULT,
+              "each body type has its own chase multiplier");
+        check(enemyDamageMul(idSham) == 1.f && enemyDamageMul(idRun) == 1.f &&
+                  enemyDamageMul(idBrute) == ENEMY_BRUTE_DAMAGE_MULT,
+              "only the brute bites harder");
+        check(enemyDrawScale(idSham) == 1.f &&
+                  enemyDrawScale(idRun) == 1.f &&
+                  enemyDrawScale(idBrute) == ENEMY_BRUTE_SCALE,
+              "only the brute draws larger (the elite keeps its own scale)");
+        // Wiring, not just the pure helper: one contact bite from each body
+        // must actually deliver that body's damage.
+        const auto firstBite = [&](unsigned id) {
+            std::vector<Enemy> foes(1);
+            Enemy& e = foes[0];
+            e.id = id;
+            e.x = kPX;
+            e.y = kPY - drawH + 10.f; // touching from frame 0
+            e.hp = ENEMY_HP * 100.f;
+            e.alive = true;
+            e.alerted = true;
+            e.attackCd = ENEMY_FIRST_HIT_DELAY;
+            e.rng = e.id | 1u;
+            for (int i = 0; i < 600; ++i) {
+                const float dmg = updateEnemies(
+                    foes, kPX, kPY, halfW, drawH, kDt,
+                    /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+                if (dmg > 0.f)
+                    return dmg;
+            }
+            return 0.f;
+        };
+        check(firstBite(idSham) == ENEMY_DAMAGE &&
+                  firstBite(idRun) == ENEMY_DAMAGE &&
+                  firstBite(idBrute) == ENEMY_DAMAGE * ENEMY_BRUTE_DAMAGE_MULT,
+              "a brute's bite is 1.5x; the other two stay at ENEMY_DAMAGE");
+        // The elite bit wins over the body roll, even when the roll would be
+        // a runner or a brute: a horde boss must never inherit a variant.
+        check(enemyMaxHp(ELITE_ID_BIT | idRun) ==
+                      ENEMY_HP * HORDE_ELITE_HP_MULT &&
+                  enemyDrawScale(ELITE_ID_BIT | idRun) == HORDE_ELITE_SCALE &&
+                  enemySpeedMul(ELITE_ID_BIT | idRun) == 1.f,
+              "the elite bit overrides the body type's stats and scale");
+
+        const float dRun = stepFor(0.f, false, 1.f, idRun);
+        const float dBrute = stepFor(0.f, false, 1.f, idBrute);
+        check(inRange(dRun, base * ENEMY_RUNNER_SPEED_MULT) && dRun > dNoon,
+              "runner covers more ground than a shambler by noon");
+        check(inRange(dBrute, base * ENEMY_BRUTE_SPEED_MULT) && dBrute < dNoon,
+              "brute covers less ground than a shambler by noon");
+        // Worst case the sim can build: midnight + capped danger + lit torch.
+        // The undiluted runner would be 1.15× the already-escalated chase,
+        // so this pins that the clip is real and lands exactly on the cap.
+        const float dWorstSham = stepFor(1.f, true, DANGER_MAX, idSham);
+        const float dWorstRun  = stepFor(1.f, true, DANGER_MAX, idRun);
+        check(inRange(dWorstSham,
+                      ENEMY_SPEED * kNight * DANGER_MAX *
+                          TORCH_NIGHT_SPEED_MULT * kDt * kSteps),
+              "the shambler's worst case is below the cap (baseline intact)");
+        check(inRange(dWorstRun, ENEMY_CHASE_SPEED_CAP * kDt * kSteps) &&
+                  dWorstRun < dWorstSham * ENEMY_RUNNER_SPEED_MULT,
+              "a worst-case runner is clipped to ENEMY_CHASE_SPEED_CAP");
+        check(ENEMY_CHASE_SPEED_CAP < MC_SPRINT_FACTOR * MOVE_SPEED,
+              "the chase cap itself stays under the player's sprint");
+    }
+
     // ── 1b. The torch's price: `lit` multiplies the chase, gated on night ──
     //    The light used to be free. Now holding it at midnight is measurably
     //    worse than shuttering it — and at NOON it changes nothing (the ×1.0
     //    path is bit-identical, like every other night knob in this file).
     {
-        const float dNoonLit = stepFor(0.f, true);
-        const float dMidLit  = stepFor(1.f, true);
+        const float dNoonLit = stepFor(0.f, true, 1.f, idSham);
+        const float dMidLit  = stepFor(1.f, true, 1.f, idSham);
         check(dNoonLit == dNoon,
               "noon: lit makes no difference (x1.0 path bit-identical)");
         check(inRange(dMidLit, base * kNight * TORCH_NIGHT_SPEED_MULT),
@@ -118,7 +208,7 @@ int Game::nightSelfTest() {
         // And the price only exists where the light exists: dusk's edge is
         // still exactly the linear midpoint, so the torch cannot turn the
         // ramp into a cliff.
-        const float dHalfLit = stepFor(0.5f, true);
+        const float dHalfLit = stepFor(0.5f, true, 1.f, idSham);
         check(inRange(dHalfLit, base * kHalf * (1.f + 0.5f *
                       (TORCH_NIGHT_SPEED_MULT - 1.f))),
               "midway lit: also the linear midpoint of the torch factor");
@@ -612,10 +702,12 @@ int Game::nightSelfTest() {
         //     — a wounded elite keeps its identity down to 1 HP.
         check(isEliteId(ELITE_ID_BIT | 1u) && !isEliteId(ELITE_ID_BIT - 1u),
               "elite bit is the top id bit and nothing else");
-        check(enemyMaxHp(1u) == ENEMY_HP &&
+        check(enemyMaxHp(idSham) == ENEMY_HP &&
+                  enemyMaxHp(idRun) == ENEMY_HP * ENEMY_RUNNER_HP_MULT &&
+                  enemyMaxHp(idBrute) == ENEMY_HP * ENEMY_BRUTE_HP_MULT &&
                   enemyMaxHp(ELITE_ID_BIT | 1u) ==
                       ENEMY_HP * HORDE_ELITE_HP_MULT,
-              "elite max HP derives from the id bit (x HORDE_ELITE_HP_MULT)");
+              "max HP derives from id: body type first, elite bit last");
 
         // World generation must NEVER hand out the elite bit by accident:
         // 400 deterministic ids, all 31-bit.
@@ -637,18 +729,27 @@ int Game::nightSelfTest() {
         check(static_cast<int>(a.size()) == hordeCount(10) + 1,
               "spawnHorde appends hordeCount(day) + exactly one elite");
         int elites = 0, awake = 0;
-        bool inRoom = true, idsMatch = true, eliteHp = false;
-        for (const Enemy& e : a) {
-            if (isEliteId(e.id)) {
-                ++elites;
-                // Literal product on purpose: deriving the expectation from
-                // enemyMaxHp() would let a broken enemyMaxHp() agree with a
-                // broken spawn. The elite must roll out at the multiplied
-                // value itself.
-                eliteHp = (e.hp == ENEMY_HP * HORDE_ELITE_HP_MULT);
-            } else if (e.hp != ENEMY_HP) {
-                eliteHp = false; // a normal zombie must start at ENEMY_HP
+        bool inRoom = true, idsMatch = true, eliteHp = true;
+        // Literal per-body expectations on purpose: deriving them from
+        // enemyMaxHp() would let a broken enemyMaxHp() agree with a broken
+        // spawn. The elite must roll out at the multiplied value itself.
+        const auto expectedHp = [](const Enemy& e) {
+            if (isEliteId(e.id))
+                return ENEMY_HP * HORDE_ELITE_HP_MULT;
+            switch (enemyVariant(e.id)) {
+                case EnemyVariant::Runner:
+                    return ENEMY_HP * ENEMY_RUNNER_HP_MULT;
+                case EnemyVariant::Brute:
+                    return ENEMY_HP * ENEMY_BRUTE_HP_MULT;
+                default:
+                    return ENEMY_HP;
             }
+        };
+        for (const Enemy& e : a) {
+            if (isEliteId(e.id))
+                ++elites;
+            if (e.hp != expectedHp(e))
+                eliteHp = false; // every body starts at its own max HP
             if (e.alive && e.alerted)
                 ++awake;
             if (e.x < 100.f || e.x > 700.f || e.y < 100.f || e.y > 700.f)

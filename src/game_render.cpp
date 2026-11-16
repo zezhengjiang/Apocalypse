@@ -203,12 +203,11 @@ void Game::drawEntities(sf::RenderTarget& target, float psx, float psy) {
             continue;
         const float sx = e.x + ox;
         const float sy = e.y + oy;
-        // The elite is drawn HORDE_ELITE_SCALE× larger from the same feet
-        // line, so its visible box is wider and reaches higher than the
-        // shared cull box. Culling it with the normal box would pop it in
-        // only after its head was already on screen.
-        const bool eliteCull = isEliteId(e.id);
-        const float sc = eliteCull ? HORDE_ELITE_SCALE : 1.f;
+        // The elite and the brute are drawn larger from the same feet line,
+        // so their visible box is wider and reaches higher than the shared
+        // cull box. Culling them with the normal box would pop them in only
+        // after their head was already on screen. One scale covers both.
+        const float sc = enemyDrawScale(e.id);
         const float eHalfW = hw * sc;
         const float eTop = sy - dh * (sc - 1.f);
         if (sx + eHalfW < 0.f || sx - eHalfW > static_cast<float>(WIN_W) ||
@@ -236,38 +235,40 @@ void Game::drawEntities(sf::RenderTarget& target, float psx, float psy) {
         const bool elite = isEliteId(e.id);
         sf::Sprite spr = sprites_.sprite(e.dir, e.frame);
         const sf::Vector2f pos{e.x + ox, e.y + oy};
-        if (elite) {
-            // The elite must read at a glance: bigger, crimson, and it keeps
-            // its FEET on the same ground line. The sprite's origin is the
-            // content TOP-centre, so scaling grows it downward; shifting up
-            // by the extra height restores the anchor the player shares.
+        const float drawSc = enemyDrawScale(e.id);
+        if (drawSc != 1.f) {
+            // Bigger bodies keep their FEET on the same ground line. The
+            // sprite's origin is the content TOP-centre, so scaling grows it
+            // downward; shifting up by the extra height restores the anchor
+            // the player shares.
             const sf::Vector2f base = spr.getScale();
-            spr.setScale({base.x * HORDE_ELITE_SCALE,
-                          base.y * HORDE_ELITE_SCALE});
-            spr.setPosition({pos.x,
-                             pos.y - dh * (HORDE_ELITE_SCALE - 1.f)});
+            spr.setScale({base.x * drawSc, base.y * drawSc});
+            spr.setPosition({pos.x, pos.y - dh * (drawSc - 1.f)});
         } else {
             spr.setPosition(pos);
         }
-        spr.setColor(e.hitFlash > 0.f
-                         ? sf::Color(255, 110, 100)   // just hit
-                         : elite ? sf::Color(235, 120, 110)  // the horde elite
-                                 : sf::Color(150, 205, 120)); // infected green
+        // Body tint: hit flash wins; otherwise the elite and the two variant
+        // bodies must read apart at a glance (green shambler, jaundiced
+        // runner, rust brute).
+        sf::Color tint(150, 205, 120); // infected green (shambler)
+        if (elite)
+            tint = sf::Color(235, 120, 110);
+        else if (enemyVariant(e.id) == EnemyVariant::Runner)
+            tint = sf::Color(218, 194, 112); // fast, pale
+        else if (enemyVariant(e.id) == EnemyVariant::Brute)
+            tint = sf::Color(170, 132, 96);  // heavy, rust
+        spr.setColor(e.hitFlash > 0.f ? sf::Color(255, 110, 100) : tint);
         target.draw(spr);
 
-        // Damage bar above wounded zombies (hidden at full HP). The elite
-        // uses ITS OWN maximum, or the bar would read full for 100 HP.
+        // Damage bar above wounded zombies (hidden at full HP). The bar uses
+        // the body's OWN maximum, or a runner would look wounded from birth
+        // and a brute would look full at 20 HP. Width and head offset follow
+        // the same draw scale, so the bar clears every silhouette.
         const float maxHp = enemyMaxHp(e.id);
         if (e.hp < maxHp) {
-            const float BW = elite ? 64.f : 46.f, BH = elite ? 7.f : 5.f;
+            const float BW = 46.f * drawSc, BH = 5.f * drawSc;
             const float bx = e.x + ox - BW * 0.5f;
-            // The bar floats above the HEAD. The elite is drawn taller by
-            // scaling from the same feet line, so its head is 0.4×dh higher
-            // than a normal zombie's — a shared 10 px offset would put the
-            // bar across its chest.
-            const float by = e.y + oy -
-                             (elite ? dh * (HORDE_ELITE_SCALE - 1.f) + 10.f
-                                    : 10.f);
+            const float by = e.y + oy - dh * (drawSc - 1.f) - 10.f;
             wallRect_.setSize({BW, BH});
             wallRect_.setFillColor(sf::Color(40, 20, 20, 220));
             wallRect_.setPosition({bx, by});
