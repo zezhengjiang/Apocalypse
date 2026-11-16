@@ -786,6 +786,174 @@ int Game::contentSelfTest() {
               "the workshop bench is clear of loot, walls and the exit in every layout");
     }
 
+    // ── B6. Shop barter: the unattended counter ─────────────────────────
+    // The general store's one VERB beyond looting: leave a material, take a
+    // supply. The offer is derived from the building, so the counter can
+    // never advertise a trade `tradeAtShop` would refuse. Condition moves
+    // the PRICE, never the goods; a burnt shell has no counter at all.
+    {
+        const auto hit = [](float ax, float ay, float aw, float ah,
+                            const sf::FloatRect& r) {
+            return ax < r.position.x + r.size.x && ax + aw > r.position.x &&
+                   ay < r.position.y + r.size.y && ay + ah > r.position.y;
+        };
+        const sf::FloatRect exitLane({340.f, 560.f}, {120.f, 224.f});
+        bool counterOk = true;
+        for (int k = 0; k < BK_COUNT; ++k)
+            for (int layout = 0; layout < BK_LAYOUTS; ++layout) {
+                float sx = 0.f, sy = 0.f;
+                const bool has = buildingShopCounterSpot(
+                    k, BCOND_INTACT, layout, sx, sy);
+                if (k != BK_SHOP) {
+                    if (has)
+                        counterOk = false;
+                    continue;
+                }
+                if (!has) {
+                    counterOk = false;
+                    continue;
+                }
+                const sf::FloatRect station(
+                    {sx - SHOP_COUNTER_HALF, sy - SHOP_COUNTER_HALF},
+                    {SHOP_COUNTER_HALF * 2.f, SHOP_COUNTER_HALF * 2.f});
+                const float x = station.position.x, y = station.position.y;
+                const float w = station.size.x, h = station.size.y;
+                if (x < 60.f || y < 60.f || x + w > INTERIOR_PX - 60.f ||
+                    y + h > INTERIOR_PX - 60.f)
+                    counterOk = false;
+                if (hit(x, y, w, h, exitLane))
+                    counterOk = false;
+                std::vector<sf::FloatRect> walls;
+                buildInteriorWalls(BK_SHOP, layout, walls);
+                for (const sf::FloatRect& wall : walls)
+                    if (hit(x, y, w, h, wall))
+                        counterOk = false;
+                Building shop;
+                shop.kind = BK_SHOP;
+                shop.layout = layout;
+                shop.condition = BCOND_STOCKED; // all four spots exist
+                generateBuildingInterior(shop, 7);
+                for (const Chest& c : shop.chests)
+                    if (hit(x, y, w, h,
+                            sf::FloatRect({c.x, c.y}, {ITEM_BOX, ITEM_BOX})))
+                        counterOk = false;
+            }
+        check(counterOk,
+              "the shop counter is clear of loot, walls and the exit in every layout");
+        bool burntNoCounter = true;
+        for (int layout = 0; layout < BK_LAYOUTS; ++layout) {
+            float x = 0.f, y = 0.f;
+            if (buildingShopCounterSpot(BK_SHOP, BCOND_BURNT, layout, x, y))
+                burntNoCounter = false;
+        }
+        check(burntNoCounter, "a burnt shop has no counter in any layout");
+
+        // Every deal in the table is reachable from the generated world, and
+        // every output is a CONSUMABLE: shops must not shortcut the craft
+        // loop by selling weapons, torches or raw material.
+        std::vector<Building> shops;
+        generateBuildings(shops, chests_, npcs_);
+        bool allDeals = true, consumablesOnly = true, payIsNotGet = true;
+        bool dealSeen[4] = {};
+        int shopCount = 0;
+        for (const Building& bd : shops) {
+            if (bd.kind != BK_SHOP)
+                continue;
+            const ShopTrade t = shopTradeOffer(bd);
+            if (!t.valid) {
+                // A burnt shop is the ONLY valid reason to have no offer.
+                if (bd.condition != BCOND_BURNT)
+                    allDeals = false;
+                continue;
+            }
+            ++shopCount;
+            if (t.payCount <= 0 || t.getCount <= 0)
+                allDeals = false;
+            if (t.pay == t.get)
+                payIsNotGet = false;
+            if (itemDef(t.get).category != ItemCategory::Consumable)
+                consumablesOnly = false;
+            switch (t.get) {
+                case ItemType::Bandage:    dealSeen[0] = true; break;
+                case ItemType::Medkit:     dealSeen[1] = true; break;
+                case ItemType::Antiseptic: dealSeen[2] = true; break;
+                case ItemType::CannedFood: dealSeen[3] = true; break;
+                default: consumablesOnly = false; break;
+            }
+        }
+        check(shopCount > 0, "the world generates usable shop counters");
+        check(allDeals,
+              "every non-burnt generated shop publishes a well-formed offer");
+        check(dealSeen[0] && dealSeen[1] && dealSeen[2] && dealSeen[3],
+              "all four counter deals occur in the generated world");
+        check(consumablesOnly, "every counter output is a consumable");
+        check(payIsNotGet, "no counter deal trades a material for itself");
+
+        // Condition pricing: a stocked shop asks less, a ransacked one more;
+        // burnt and non-shop buildings have no offer at all. Same position,
+        // so the DEAL is identical and only the price moves.
+        Building priced;
+        priced.x = 720.f;
+        priced.y = 640.f;
+        priced.kind = BK_SHOP;
+        priced.layout = 1;
+        priced.condition = BCOND_INTACT;
+        const ShopTrade intact = shopTradeOffer(priced);
+        priced.condition = BCOND_STOCKED;
+        const ShopTrade stocked = shopTradeOffer(priced);
+        priced.condition = BCOND_RANSACKED;
+        const ShopTrade ransacked = shopTradeOffer(priced);
+        priced.condition = BCOND_BURNT;
+        const ShopTrade burnt = shopTradeOffer(priced);
+        priced.kind = BK_CLINIC;
+        priced.condition = BCOND_INTACT;
+        const ShopTrade notShop = shopTradeOffer(priced);
+        check(intact.valid && intact.pay == stocked.pay &&
+                  intact.pay == ransacked.pay && intact.get == stocked.get &&
+                  intact.get == ransacked.get,
+              "condition changes the price, never the goods");
+        check(stocked.payCount < intact.payCount &&
+                  intact.payCount < ransacked.payCount,
+              "stocked < intact < ransacked counter prices");
+        check(!burnt.valid && !notShop.valid,
+              "burnt counters and non-shop buildings have no offer");
+
+        // The trade is atomic in all three directions: Ok spends exactly and
+        // produces exactly; short materials change nothing; a full bag
+        // refuses BEFORE consuming (no half-trade).
+        Inventory inv;
+        inv.slots[0] = {intact.pay, intact.payCount + 2, 0};
+        const ShopTradeResult ok = tradeAtShop(inv, intact);
+        int paid = 0, gained = 0;
+        for (const ItemStack& st : inv.slots) {
+            if (st.type == intact.pay)
+                paid += st.count;
+            if (st.type == intact.get)
+                gained += st.count;
+        }
+        check(ok == ShopTradeResult::Ok && paid == 2 &&
+                  gained == intact.getCount,
+              "trade: spends exactly payCount and yields exactly getCount");
+
+        Inventory shortInv;
+        shortInv.slots[0] = {intact.pay, intact.payCount - 1, 0};
+        const ShopTradeResult shortRes = tradeAtShop(shortInv, intact);
+        check(shortRes == ShopTradeResult::NoMaterials &&
+                  shortInv.slots[0].count == intact.payCount - 1 &&
+                  have(shortInv, intact.get) == 0,
+              "trade: short materials are refused with the bag untouched");
+
+        Inventory fullInv;
+        fullInv.slots[0] = {intact.pay, intact.payCount, 0};
+        for (int i = 1; i < INV_SLOTS; ++i)
+            fullInv.slots[static_cast<std::size_t>(i)] = {ItemType::Bread, 1, 0};
+        const ShopTradeResult fullRes = tradeAtShop(fullInv, intact);
+        check(fullRes == ShopTradeResult::NoSpace &&
+                  have(fullInv, intact.pay) == intact.payCount &&
+                  have(fullInv, intact.get) == 0,
+              "trade: a full bag refuses with NO half-trade");
+    }
+
     // ── Infected body types in the generated world ──────────────────────
     // The variant is derived from the serialized id, so generation is the
     // only place the world (not a hand-built test fixture) can prove all

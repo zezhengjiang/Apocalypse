@@ -333,6 +333,102 @@ bool buildingWorkbenchSpot(int kind, int layout, float& x, float& y) {
     return true;
 }
 
+// ── Shop barter: the unattended counter ────────────────────────────────
+namespace {
+
+struct ShopDeal {
+    ItemType pay;       // material the player leaves
+    int      basePrice; // price at an INTACT shop
+    ItemType get;       // supply the player takes
+};
+
+// Four conversions, all ending in a CONSUMABLE: the shops never sell
+// weapons, torches or raw materials, so they cannot skip the craft loop.
+// Prices sit ABOVE the equivalent craft where one exists (bandage:
+// 2 Cloth + 1 Alcohol -> 4 Cloth; antiseptic: 1 Herb + 1 Alcohol -> 3
+// Herb), so crafting stays the efficient path and the counter is the
+// no-alcohol path. Metal -> medkit and plank -> food have no recipe, which
+// is what makes those two worth a detour.
+constexpr ShopDeal kShopDeals[] = {
+    {ItemType::Cloth,      4, ItemType::Bandage},
+    {ItemType::MetalParts, 4, ItemType::Medkit},
+    {ItemType::Herb,       3, ItemType::Antiseptic},
+    {ItemType::Plank,      4, ItemType::CannedFood},
+};
+
+} // namespace
+
+ShopTrade shopTradeOffer(const Building& b) {
+    ShopTrade t;
+    if (b.kind != BK_SHOP)
+        return t;
+    const int cond = (b.condition >= 0 && b.condition < BCOND_COUNT)
+                         ? b.condition
+                         : BCOND_INTACT;
+    if (cond == BCOND_BURNT)
+        return t; // the fire took the counter with it
+
+    // Position + plan pick the deal, exactly like the building's other
+    // generated fields; two shops in different rooms are different offers.
+    const std::uint32_t h = hash32(static_cast<std::uint32_t>(
+        static_cast<int>(b.x) * 31 + static_cast<int>(b.y) * 17 +
+        b.layout * 131 + 0x5A17u));
+    const ShopDeal& d =
+        kShopDeals[h % (sizeof(kShopDeals) / sizeof(*kShopDeals))];
+
+    int price = d.basePrice;
+    if (cond == BCOND_STOCKED)
+        price = std::max(1, price - 1); // still stocked: better rate
+    else if (cond == BCOND_RANSACKED)
+        price += 1;                     // picked over: worse rate
+
+    t.valid = true;
+    t.pay = d.pay;
+    t.payCount = price;
+    t.get = d.get;
+    t.getCount = 1;
+    return t;
+}
+
+ShopTradeResult tradeAtShop(Inventory& inv, const ShopTrade& t) {
+    if (!t.valid || t.payCount <= 0 || t.getCount <= 0 || t.pay == t.get)
+        return ShopTradeResult::InvalidOffer;
+    // Reuse the crafting core: one material in, one output out. It already
+    // fits BEFORE it consumes, so a full bag can never half-trade, and
+    // canCraftRecipe owns the "enough materials" verdict.
+    Recipe r{};
+    r.in[0] = {t.pay, t.payCount};
+    r.in[1] = {t.pay, 0}; // count 0 = no second ingredient
+    r.out = t.get;
+    r.outCount = t.getCount;
+    if (!canCraftRecipe(inv, r))
+        return ShopTradeResult::NoMaterials;
+    return craftRecipe(inv, r) ? ShopTradeResult::Ok
+                              : ShopTradeResult::NoSpace;
+}
+
+// The counter stands on open floor in front of the shop's real shelf/island
+// (see buildInteriorWalls): clear of every chest spot, the exit lane and the
+// walls in all three plans — the content test pins those facts.
+bool buildingShopCounterSpot(int kind, int condition, int layout,
+                             float& x, float& y) {
+    if (kind != BK_SHOP)
+        return false;
+    if (condition == BCOND_BURNT)
+        return false; // the fire took the counter
+    if (layout == 2) {
+        x = 400.f; // in front of the central island
+        y = 440.f;
+    } else if (layout == 1) {
+        x = 280.f; // between the front shelf walls
+        y = 620.f;
+    } else {
+        x = 620.f; // beside the front aisle
+        y = 520.f;
+    }
+    return true;
+}
+
 int recipeCount() {
     return static_cast<int>(sizeof(kRecipes) / sizeof(*kRecipes));
 }

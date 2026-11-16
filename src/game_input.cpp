@@ -222,6 +222,12 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 // the bench must never turn into eating a medkit by accident.
                 useWorkbench();
                 return;
+            } else if (shopNear_) {
+                // A shop counter under the player: E barters. Same rule as
+                // the bench — a refusal is still an answer, never a reason
+                // to fall through and eat the selected item.
+                useShopCounter();
+                return;
             } else if (buildingIdx_ >= 0) {
                 // A door under the player: step inside. Below the fast verbs
                 // (loot, containers, survivors) for the same reason they rank

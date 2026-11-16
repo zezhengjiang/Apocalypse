@@ -254,6 +254,7 @@ constexpr float BUILDING_H  = 116.f;
 constexpr float INTERIOR_PX = 800.f;        // one screen, walls included
 constexpr float INTERIOR_DOOR_W = 120.f;    // exit gap in the interior's wall
 constexpr float WORKBENCH_HALF = 22.f;     // workshop repair station half-size
+constexpr float SHOP_COUNTER_HALF = 24.f;  // shop barter counter half-size
 
 // ── Building archetypes ────────────────────────────────────────────────
 // Six readings, not three colour swaps. Each kind owns an exterior silhouette
@@ -387,6 +388,42 @@ RepairResult repairSelectedWeapon(Inventory& inv);
 // other archetype returns false and leaves x/y untouched. Derived from
 // kind/layout like the walls and chest spots, so it is never serialized.
 bool buildingWorkbenchSpot(int kind, int layout, float& x, float& y);
+
+// ── Shop barter (the second building service) ──────────────────────────
+// An unattended counter in every GENERAL STORE: leave one kind of material,
+// take one supply. The rate is per-building (derived from the building's
+// position hash, like every other generated field) and the CONDITION moves
+// the price — a stocked shop asks for less, a ransacked one for more, and a
+// burnt shell has no counter at all. Nothing is stocked or depleted: this is
+// a conversion service, so it needs no save field and unlimited visits do
+// not create materials, they only trade them.
+struct ShopTrade {
+    bool     valid = false; // false: not a shop, or the counter burned
+    ItemType pay = ItemType::Cloth;   // material handed over
+    int      payCount = 0;
+    ItemType get = ItemType::Bandage; // supply received
+    int      getCount = 0;
+};
+
+// Deterministic offer for `b` (only BK_SHOP and not BCOND_BURNT are valid).
+ShopTrade shopTradeOffer(const Building& b);
+
+enum class ShopTradeResult {
+    Ok,           // paid and received exactly once
+    InvalidOffer, // no shop / burnt counter / malformed offer
+    NoMaterials,  // the bag does not hold payCount of the material
+    NoSpace       // output has no home; NO materials were consumed
+};
+// Atomic: either the material is spent and the output added, or the bag is
+// untouched (the trade fits through the same fit-before-consume path as
+// craftRecipe). The output enters at full durability, like a craft.
+ShopTradeResult tradeAtShop(Inventory& inv, const ShopTrade& t);
+
+// The barter counter station in interior screen space (centre of a
+// SHOP_COUNTER_HALF-sized interaction square). Only an unburnt BK_SHOP has
+// one, in every authored plan, clear of loot, walls and the exit lane.
+bool buildingShopCounterSpot(int kind, int condition, int layout,
+                             float& x, float& y);
 
 // True ⇔ the SELECTED hotbar slot holds a torch (the 3e lantern pick and
 // task 4's burn gate). A free function, not a Game member: both the render

@@ -116,6 +116,8 @@ private:
     void updateChestTarget();
     void updateWorkbenchTarget();         // workshop bench under the player
     bool useWorkbench();                  // E at the bench: repair selected weapon
+    void updateShopTarget();              // shop barter counter under the player
+    bool useShopCounter();                // E at the counter: trade, or explain
     void updateBuildingTarget();          // door under the player
     void enterBuilding(int idx);          // step inside (generates the interior)
     void exitBuilding();                  // back out at the door
@@ -404,6 +406,7 @@ private:
     std::vector<Chest> chests_;
     int chestIdx_ = -1;      // chest under the player (-1 = none)
     bool workbenchNear_ = false; // workshop bench in reach (inside only)
+    bool shopNear_ = false;      // shop barter counter in reach (inside only)
     ItemStack held_;         // stack on the cursor (MC drag model)
 
     // ── Enemies: world spawns + melee state ──

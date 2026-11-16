@@ -918,4 +918,61 @@ void Game::drawInterior(sf::RenderTarget& target) {
             target.draw(ct.text);
         }
     }
+
+    // The shop counter is the general store's verb (see tradeAtShop): a
+    // wooden slab with a small crate on it, drawn at the interaction spot so
+    // the floor decal and the reach square are the same thing. The hint
+    // prints the ACTUAL offer for this building (condition included), so
+    // the player never has to guess a rate. A burnt shop has no counter at
+    // all — the fire took it, and nothing here can be worked.
+    float sx = 0.f, sy = 0.f;
+    if (buildingShopCounterSpot(kind, cond, layout, sx, sy)) {
+        const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
+        const ShopTrade offer = shopTradeOffer(bd);
+        const sf::Color edge = shopNear_ ? sf::Color(238, 202, 120, 235)
+                                         : sf::Color(46, 42, 36, 230);
+        sf::RectangleShape top({38.f, 14.f});
+        top.setPosition({sx - 19.f, sy - 7.f});
+        top.setFillColor(sf::Color(112, 82, 52));
+        top.setOutlineColor(edge);
+        top.setOutlineThickness(2.f);
+        target.draw(top);
+        sf::RectangleShape legL({4.f, 9.f});
+        legL.setPosition({sx - 15.f, sy + 7.f});
+        legL.setFillColor(sf::Color(78, 56, 36));
+        target.draw(legL);
+        sf::RectangleShape legR({4.f, 9.f});
+        legR.setPosition({sx + 11.f, sy + 7.f});
+        legR.setFillColor(sf::Color(78, 56, 36));
+        target.draw(legR);
+        sf::RectangleShape crate({12.f, 9.f});
+        crate.setPosition({sx - 6.f, sy - 15.f});
+        crate.setFillColor(sf::Color(140, 104, 62));
+        target.draw(crate);
+        if (shopNear_ && uiFontOk_) {
+            const ItemDef& payDef = itemDef(offer.pay);
+            const ItemDef& getDef = itemDef(offer.get);
+            const char* payName = lang_ == Lang::ZH ? payDef.nameZh
+                                                    : payDef.nameEn;
+            const char* getName = lang_ == Lang::ZH ? getDef.nameZh
+                                                    : getDef.nameEn;
+            const std::string hint =
+                lang_ == Lang::ZH
+                    ? std::string("E 以物易物 · ") +
+                          std::to_string(offer.payCount) + " " + payName +
+                          " → " + std::to_string(offer.getCount) + " " + getName
+                    : std::string("E: trade ") +
+                          std::to_string(offer.payCount) + " " + payName +
+                          " for " + std::to_string(offer.getCount) + " " +
+                          getName;
+            CachedText ct = cachedText(uiFont_, hint, 14);
+            ct.text.setFillColor(sf::Color(238, 202, 120, 235));
+            // ABOVE the counter, clear of the crate and of a player standing
+            // in front of it: the floor under the counter is where you stand,
+            // so a downward hint would be printed across the character.
+            placeText(ct, sx - ct.bounds.size.x * 0.5f - ct.bounds.position.x,
+                      sy - 34.f);
+            target.draw(ct.text);
+        }
+    }
 }

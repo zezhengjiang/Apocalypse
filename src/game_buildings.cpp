@@ -106,6 +106,81 @@ bool Game::useWorkbench() {
     return true;
 }
 
+// ── Shop counter: target + barter action ───────────────────────────────
+// Same reach square as every other interaction. Only SHOP interiors have a
+// counter; everywhere else this is a cheap no-op. The offer itself is
+// regenerated from the building (position hash + condition), so the counter
+// never advertises a deal it cannot honour.
+void Game::updateShopTarget() {
+    shopNear_ = false;
+    if (inBuilding_ < 0 || inBuilding_ >= static_cast<int>(buildings_.size()))
+        return;
+    const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
+    float sx = 0.f, sy = 0.f;
+    if (!buildingShopCounterSpot(bd.kind, bd.condition, bd.layout, sx, sy))
+        return;
+    const float l = player_.x - sprites_.halfWidth();
+    const float r = player_.x + sprites_.halfWidth();
+    const float t = player_.y;
+    const float b = player_.y + sprites_.drawHeight();
+    const float bl = sx - SHOP_COUNTER_HALF - ITEM_PICKUP_TOL;
+    const float bt = sy - SHOP_COUNTER_HALF - ITEM_PICKUP_TOL;
+    const float br = sx + SHOP_COUNTER_HALF + ITEM_PICKUP_TOL;
+    const float bb = sy + SHOP_COUNTER_HALF + ITEM_PICKUP_TOL;
+    shopNear_ = l < br && r > bl && t < bb && b > bt;
+}
+
+// E at the counter. Returns true whenever the press was CONSUMED, so a
+// refusal never falls through and eats the selected consumable instead.
+bool Game::useShopCounter() {
+    if (!shopNear_)
+        return false;
+    if (inBuilding_ < 0 || inBuilding_ >= static_cast<int>(buildings_.size()))
+        return true;
+    const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
+    const ShopTrade t = shopTradeOffer(bd);
+    const auto itemName = [&](ItemType it) {
+        const ItemDef& d = itemDef(it);
+        return lang_ == Lang::ZH ? d.nameZh : d.nameEn;
+    };
+    switch (tradeAtShop(inv_, t)) {
+        case ShopTradeResult::Ok:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("以物易物：") + std::to_string(t.payCount) +
+                               " " + itemName(t.pay) + " → " +
+                               std::to_string(t.getCount) + " " + itemName(t.get)
+                         : std::string("Traded ") + std::to_string(t.payCount) +
+                               " " + itemName(t.pay) + " for " +
+                               std::to_string(t.getCount) + " " +
+                               itemName(t.get);
+            toastTimer_ = 1.8f;
+            audio_.play(Sfx::Confirm, 1.f);
+            break;
+        case ShopTradeResult::NoMaterials:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("需要 ") + std::to_string(t.payCount) +
+                               " 个" + itemName(t.pay)
+                         : std::string("Need ") + std::to_string(t.payCount) +
+                               " " + itemName(t.pay);
+            toastTimer_ = 1.5f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case ShopTradeResult::NoSpace:
+            toast_ = lang_ == Lang::ZH ? "背包已满" : "Inventory full";
+            toastTimer_ = 1.5f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case ShopTradeResult::InvalidOffer:
+        default:
+            toast_ = lang_ == Lang::ZH ? "柜台不能使用"
+                                       : "This counter is out of order";
+            toastTimer_ = 1.5f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+    }
+    return true;
+}
+
 // ── Interior walls: BK_LAYOUTS authored plans per archetype ────────────────
 // Every room keeps the same perimeter and bottom-centre exit, so the controls
 // never change between buildings; what changes is the furniture inside. Each
@@ -311,6 +386,7 @@ void Game::enterBuilding(int idx) {
     talkNpcIdx_ = -1;
     pickupIdx_ = -1;
     workbenchNear_ = false;
+    shopNear_ = false;
     audio_.play(Sfx::Confirm, 1.f);
     const std::string name = lang_ == Lang::ZH
                                  ? buildingNameZh(bd.kind)
@@ -344,6 +420,7 @@ void Game::exitBuilding() {
     talkNpcIdx_ = -1;
     pickupIdx_ = -1;
     workbenchNear_ = false;
+    shopNear_ = false;
     audio_.play(Sfx::MenuMove, 1.f);
     toast_ = lang_ == Lang::ZH ? "出来了" : "Back outside";
     toastTimer_ = 1.2f;
