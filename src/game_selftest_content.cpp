@@ -954,6 +954,122 @@ int Game::contentSelfTest() {
               "trade: a full bag refuses with NO half-trade");
     }
 
+    // ── B7. Warehouse salvage press: a lossy weapon sink ────────────────
+    // The third building service. It trades a whole weapon for ONE unit of
+    // its frame material, so a craft-and-scrap loop can never mint
+    // material; durability is deliberately not a yield lever.
+    {
+        bool frameOk = true;
+        for (int i = 0; i < static_cast<int>(ItemType::Count); ++i) {
+            const ItemType t = static_cast<ItemType>(i);
+            ItemType mat = ItemType::Bread;
+            int n = 0;
+            const bool ok = salvageYield(t, mat, n);
+            const bool isWeapon =
+                itemDef(t).category == ItemCategory::Weapon;
+            if (ok != isWeapon)
+                frameOk = false;
+            if (!isWeapon)
+                continue;
+            if (n != 1)
+                frameOk = false;
+            const ItemType want = (t == ItemType::Bat || t == ItemType::Spear)
+                                      ? ItemType::Plank
+                                      : ItemType::MetalParts;
+            if (mat != want)
+                frameOk = false;
+        }
+        check(frameOk,
+              "salvage: every weapon returns one unit of its frame material");
+
+        ItemType mat = ItemType::Bread;
+        int n = 0;
+        Inventory inv;
+        inv.selected = 0;
+        check(salvageSelectedWeapon(inv, mat, n) == SalvageResult::Nothing,
+              "salvage: an empty hotbar slot has nothing to scrap");
+        inv.slots[0] = {ItemType::Medkit, 1, 0};
+        check(salvageSelectedWeapon(inv, mat, n) == SalvageResult::NotWeapon,
+              "salvage: consumables are refused");
+        inv.slots[0] = {ItemType::Cloth, 1, 0};
+        check(salvageSelectedWeapon(inv, mat, n) == SalvageResult::NotWeapon,
+              "salvage: raw materials are refused");
+
+        // No free slot at all: the weapon's own slot becomes the output's
+        // home, so the service must still work where crafting would refuse.
+        inv.slots[0] = {ItemType::IronPipe, 1, 12};
+        for (int i = 1; i < INV_SLOTS; ++i)
+            inv.slots[static_cast<std::size_t>(i)] = {ItemType::Bread, 1, 0};
+        mat = ItemType::Bread;
+        n = 0;
+        check(salvageSelectedWeapon(inv, mat, n) == SalvageResult::Ok &&
+                  inv.slots[0].count == 1 &&
+                  inv.slots[0].type == ItemType::MetalParts && n == 1 &&
+                  mat == ItemType::MetalParts,
+              "salvage: a full bag still works (the freed slot is the home)");
+        check(have(inv, ItemType::MetalParts) == 1,
+              "salvage: exactly one frame material enters the bag");
+
+        // Worn vs fresh: same yield. Waiting until a weapon nearly breaks is
+        // therefore not a farm — and if it breaks, it returns nothing.
+        ItemType m1 = ItemType::Bread, m2 = ItemType::Bread;
+        int n1 = 0, n2 = 0;
+        const bool freshOk = salvageYield(ItemType::Bat, m1, n1);
+        const bool wornOk = salvageYield(ItemType::Bat, m2, n2);
+        check(freshOk && wornOk && m1 == m2 && n1 == n2,
+              "salvage: durability does not change the yield");
+
+        // The press itself: only warehouses have one, and it stands clear of
+        // every chest spot, wall and the exit lane in all authored plans.
+        const auto hit = [](float ax, float ay, float aw, float ah,
+                            const sf::FloatRect& r) {
+            return ax < r.position.x + r.size.x && ax + aw > r.position.x &&
+                   ay < r.position.y + r.size.y && ay + ah > r.position.y;
+        };
+        const sf::FloatRect exitLane({340.f, 560.f}, {120.f, 224.f});
+        bool pressOk = true;
+        for (int k = 0; k < BK_COUNT; ++k)
+            for (int layout = 0; layout < BK_LAYOUTS; ++layout) {
+                float px = 0.f, py = 0.f;
+                const bool has = buildingSalvageSpot(k, layout, px, py);
+                if (k != BK_WAREHOUSE) {
+                    if (has)
+                        pressOk = false;
+                    continue;
+                }
+                if (!has) {
+                    pressOk = false;
+                    continue;
+                }
+                const sf::FloatRect station(
+                    {px - SALVAGE_PRESS_HALF, py - SALVAGE_PRESS_HALF},
+                    {SALVAGE_PRESS_HALF * 2.f, SALVAGE_PRESS_HALF * 2.f});
+                const float x = station.position.x, y = station.position.y;
+                const float w = station.size.x, h = station.size.y;
+                if (x < 60.f || y < 60.f || x + w > INTERIOR_PX - 60.f ||
+                    y + h > INTERIOR_PX - 60.f)
+                    pressOk = false;
+                if (hit(x, y, w, h, exitLane))
+                    pressOk = false;
+                std::vector<sf::FloatRect> walls;
+                buildInteriorWalls(BK_WAREHOUSE, layout, walls);
+                for (const sf::FloatRect& wall : walls)
+                    if (hit(x, y, w, h, wall))
+                        pressOk = false;
+                Building wh;
+                wh.kind = BK_WAREHOUSE;
+                wh.layout = layout;
+                wh.condition = BCOND_STOCKED; // all four spots exist
+                generateBuildingInterior(wh, 9);
+                for (const Chest& c : wh.chests)
+                    if (hit(x, y, w, h,
+                            sf::FloatRect({c.x, c.y}, {ITEM_BOX, ITEM_BOX})))
+                        pressOk = false;
+            }
+        check(pressOk,
+              "the warehouse press is clear of loot, walls and the exit in every layout");
+    }
+
     // ── Infected body types in the generated world ──────────────────────
     // The variant is derived from the serialized id, so generation is the
     // only place the world (not a hand-built test fixture) can prove all

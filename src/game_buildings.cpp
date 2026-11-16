@@ -181,6 +181,73 @@ bool Game::useShopCounter() {
     return true;
 }
 
+// ── Warehouse salvage press: target + scrap action ────────────────────
+// Same reach square as the other stations. The press exists in every
+// warehouse condition (a metal press survives the fire), so this checks the
+// archetype only. It scraps the SELECTED weapon; the emptied slot is the
+// output's home, which is why there is no "bag full" refusal here.
+void Game::updateSalvageTarget() {
+    salvageNear_ = false;
+    if (inBuilding_ < 0 || inBuilding_ >= static_cast<int>(buildings_.size()))
+        return;
+    const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
+    float px = 0.f, py = 0.f;
+    if (!buildingSalvageSpot(bd.kind, bd.layout, px, py))
+        return;
+    const float l = player_.x - sprites_.halfWidth();
+    const float r = player_.x + sprites_.halfWidth();
+    const float t = player_.y;
+    const float b = player_.y + sprites_.drawHeight();
+    const float bl = px - SALVAGE_PRESS_HALF - ITEM_PICKUP_TOL;
+    const float bt = py - SALVAGE_PRESS_HALF - ITEM_PICKUP_TOL;
+    const float br = px + SALVAGE_PRESS_HALF + ITEM_PICKUP_TOL;
+    const float bb = py + SALVAGE_PRESS_HALF + ITEM_PICKUP_TOL;
+    salvageNear_ = l < br && r > bl && t < bb && b > bt;
+}
+
+// E at the press. Like the bench/counter, a refusal still consumes the
+// press so it can never fall through and eat the selected item.
+bool Game::useSalvagePress() {
+    if (!salvageNear_)
+        return false;
+    const auto itemName = [&](ItemType it) {
+        const ItemDef& d = itemDef(it);
+        return lang_ == Lang::ZH ? d.nameZh : d.nameEn;
+    };
+    const ItemStack sel =
+        (inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS)
+            ? inv_.slots[static_cast<std::size_t>(inv_.selected)]
+            : ItemStack{};
+    ItemType material = ItemType::MetalParts;
+    int count = 0;
+    switch (salvageSelectedWeapon(inv_, material, count)) {
+        case SalvageResult::Ok:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("拆解：") + itemName(sel.type) + " → " +
+                               std::to_string(count) + " " + itemName(material)
+                         : std::string("Scrapped ") + itemName(sel.type) +
+                               " for " + std::to_string(count) + " " +
+                               itemName(material);
+            toastTimer_ = 1.8f;
+            audio_.play(Sfx::Confirm, 1.f);
+            break;
+        case SalvageResult::Nothing:
+            toast_ = lang_ == Lang::ZH ? "先在快捷栏选中一件武器"
+                                       : "Select a weapon in the hotbar first";
+            toastTimer_ = 1.4f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case SalvageResult::NotWeapon:
+        default:
+            toast_ = lang_ == Lang::ZH ? "拆解台只收武器"
+                                       : "The press only takes weapons";
+            toastTimer_ = 1.4f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+    }
+    return true;
+}
+
 // ── Interior walls: BK_LAYOUTS authored plans per archetype ────────────────
 // Every room keeps the same perimeter and bottom-centre exit, so the controls
 // never change between buildings; what changes is the furniture inside. Each
@@ -387,6 +454,7 @@ void Game::enterBuilding(int idx) {
     pickupIdx_ = -1;
     workbenchNear_ = false;
     shopNear_ = false;
+    salvageNear_ = false;
     audio_.play(Sfx::Confirm, 1.f);
     const std::string name = lang_ == Lang::ZH
                                  ? buildingNameZh(bd.kind)
@@ -421,6 +489,7 @@ void Game::exitBuilding() {
     pickupIdx_ = -1;
     workbenchNear_ = false;
     shopNear_ = false;
+    salvageNear_ = false;
     audio_.play(Sfx::MenuMove, 1.f);
     toast_ = lang_ == Lang::ZH ? "出来了" : "Back outside";
     toastTimer_ = 1.2f;

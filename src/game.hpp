@@ -118,6 +118,8 @@ private:
     bool useWorkbench();                  // E at the bench: repair selected weapon
     void updateShopTarget();              // shop barter counter under the player
     bool useShopCounter();                // E at the counter: trade, or explain
+    void updateSalvageTarget();           // warehouse salvage press under player
+    bool useSalvagePress();               // E at the press: scrap selected weapon
     void updateBuildingTarget();          // door under the player
     void enterBuilding(int idx);          // step inside (generates the interior)
     void exitBuilding();                  // back out at the door
@@ -407,6 +409,7 @@ private:
     int chestIdx_ = -1;      // chest under the player (-1 = none)
     bool workbenchNear_ = false; // workshop bench in reach (inside only)
     bool shopNear_ = false;      // shop barter counter in reach (inside only)
+    bool salvageNear_ = false;   // warehouse salvage press in reach (inside only)
     ItemStack held_;         // stack on the cursor (MC drag model)
 
     // ── Enemies: world spawns + melee state ──

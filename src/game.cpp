@@ -281,6 +281,7 @@ void Game::updateGame(float dt) {
     updateChestTarget(); // recompute chest under player every frame
     updateWorkbenchTarget(); // …and the workshop bench (inside only)
     updateShopTarget();      // …and the shop barter counter (inside only)
+    updateSalvageTarget();   // …and the warehouse salvage press (inside only)
     updateBuildingTarget(); // …and the door under the player (outside only)
     updateHudTimers(dt);
     updateCamera(dt);

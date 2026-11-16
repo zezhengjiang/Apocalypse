@@ -429,6 +429,57 @@ bool buildingShopCounterSpot(int kind, int condition, int layout,
     return true;
 }
 
+// ── Warehouse salvage press ────────────────────────────────────────────
+bool salvageYield(ItemType type, ItemType& material, int& count) {
+    switch (type) {
+        case ItemType::Bat:
+        case ItemType::Spear:
+            material = ItemType::Plank; // wooden frame
+            count = 1;
+            return true;
+        case ItemType::IronPipe:
+        case ItemType::Knife:
+            material = ItemType::MetalParts; // metal frame
+            count = 1;
+            return true;
+        default:
+            return false; // consumables, torches and raw materials
+    }
+}
+
+SalvageResult salvageSelectedWeapon(Inventory& inv, ItemType& material,
+                                    int& count) {
+    if (inv.selected < 0 || inv.selected >= HOTBAR_SLOTS)
+        return SalvageResult::Nothing;
+    ItemStack& st = inv.slots[static_cast<std::size_t>(inv.selected)];
+    if (st.count <= 0)
+        return SalvageResult::Nothing;
+    if (!salvageYield(st.type, material, count))
+        return SalvageResult::NotWeapon;
+
+    st = ItemStack{}; // the emptied slot is the output's guaranteed home
+    (void)inv.add(material, 0);
+    return SalvageResult::Ok;
+}
+
+// The press stands on open floor clear of the warehouse's crate stacks,
+// loot spots and exit lane in all three plans — the content test pins it.
+bool buildingSalvageSpot(int kind, int layout, float& x, float& y) {
+    if (kind != BK_WAREHOUSE)
+        return false;
+    if (layout == 2) {
+        x = 400.f; // central aisle, above the lower crate row
+        y = 420.f;
+    } else if (layout == 1) {
+        x = 400.f; // central pallet aisle
+        y = 470.f;
+    } else {
+        x = 400.f; // between the loose crate stacks
+        y = 300.f;
+    }
+    return true;
+}
+
 int recipeCount() {
     return static_cast<int>(sizeof(kRecipes) / sizeof(*kRecipes));
 }

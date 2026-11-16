@@ -255,6 +255,7 @@ constexpr float INTERIOR_PX = 800.f;        // one screen, walls included
 constexpr float INTERIOR_DOOR_W = 120.f;    // exit gap in the interior's wall
 constexpr float WORKBENCH_HALF = 22.f;     // workshop repair station half-size
 constexpr float SHOP_COUNTER_HALF = 24.f;  // shop barter counter half-size
+constexpr float SALVAGE_PRESS_HALF = 24.f; // warehouse salvage press half-size
 
 // ── Building archetypes ────────────────────────────────────────────────
 // Six readings, not three colour swaps. Each kind owns an exterior silhouette
@@ -424,6 +425,35 @@ ShopTradeResult tradeAtShop(Inventory& inv, const ShopTrade& t);
 // one, in every authored plan, clear of loot, walls and the exit lane.
 bool buildingShopCounterSpot(int kind, int condition, int layout,
                              float& x, float& y);
+
+// ── Warehouse salvage press (the third building service) ────────────────
+// The warehouse's verb: scrap the SELECTED weapon and recover one unit of
+// its frame material — Metal Parts for metal weapons (Iron Pipe, Knife),
+// Plank for wooden ones (Bat, Spear). It is deliberately LOSSY: every
+// weapon costs at least one unit of that same frame and usually more, so a
+// craft-and-scrap loop can never mint material; what it buys is a partial
+// refund for a weapon you would otherwise lose to wear.
+//
+// Durability does NOT change the yield. The choice is "keep this worn
+// weapon or recycle it now", not "farm near-broken ones for more"; a weapon
+// that actually breaks still returns nothing, which is the cost of waiting.
+bool salvageYield(ItemType type, ItemType& material, int& count);
+
+enum class SalvageResult {
+    Ok,        // weapon removed, one frame material added
+    Nothing,   // selected hotbar slot is empty
+    NotWeapon  // selected stack is a consumable or material
+};
+// Scraps the selected weapon. The emptied slot is itself the output's home,
+// so this can never fail for lack of space (no NoSpace state).
+SalvageResult salvageSelectedWeapon(Inventory& inv, ItemType& material,
+                                    int& count);
+
+// The press station in interior screen space (centre of a
+// SALVAGE_PRESS_HALF-sized interaction square). Only BK_WAREHOUSE has one,
+// in every plan and every condition: a metal press survives the fire that
+// took the stock. Clear of loot, walls and the exit lane.
+bool buildingSalvageSpot(int kind, int layout, float& x, float& y);
 
 // True ⇔ the SELECTED hotbar slot holds a torch (the 3e lantern pick and
 // task 4's burn gate). A free function, not a Game member: both the render

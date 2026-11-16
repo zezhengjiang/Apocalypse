@@ -228,6 +228,12 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 // to fall through and eat the selected item.
                 useShopCounter();
                 return;
+            } else if (salvageNear_) {
+                // A warehouse press: E scraps the selected weapon. Same
+                // "refusal still consumes the press" rule as the other two
+                // stations.
+                useSalvagePress();
+                return;
             } else if (buildingIdx_ >= 0) {
                 // A door under the player: step inside. Below the fast verbs
                 // (loot, containers, survivors) for the same reason they rank

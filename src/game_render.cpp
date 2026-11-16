@@ -975,4 +975,67 @@ void Game::drawInterior(sf::RenderTarget& target) {
             target.draw(ct.text);
         }
     }
+
+    // The warehouse salvage press is that archetype's verb (see
+    // salvageSelectedWeapon): a squat metal block with a lever and a scrap
+    // tray. It exists in every condition — the fire took the stock, not the
+    // press. The hint names the SELECTED weapon and its actual yield when
+    // one is held, so the player can see what a scrap would return.
+    float px = 0.f, py = 0.f;
+    if (buildingSalvageSpot(kind, layout, px, py)) {
+        const sf::Color edge = salvageNear_ ? sf::Color(150, 214, 236, 235)
+                                            : sf::Color(34, 38, 42, 230);
+        sf::RectangleShape base({40.f, 20.f});
+        base.setPosition({px - 20.f, py - 8.f});
+        base.setFillColor(sf::Color(62, 68, 74));
+        base.setOutlineColor(edge);
+        base.setOutlineThickness(2.f);
+        target.draw(base);
+        sf::RectangleShape anvil({24.f, 7.f});
+        anvil.setPosition({px - 12.f, py - 16.f});
+        anvil.setFillColor(sf::Color(104, 112, 120));
+        target.draw(anvil);
+        sf::RectangleShape lever({4.f, 20.f});
+        lever.setPosition({px + 12.f, py - 30.f});
+        lever.setFillColor(sf::Color(150, 148, 142));
+        target.draw(lever);
+        sf::RectangleShape knob({9.f, 7.f});
+        knob.setPosition({px + 9.5f, py - 34.f});
+        knob.setFillColor(sf::Color(188, 94, 72));
+        target.draw(knob);
+        sf::RectangleShape tray({28.f, 5.f});
+        tray.setPosition({px - 14.f, py + 13.f});
+        tray.setFillColor(sf::Color(38, 42, 46));
+        target.draw(tray);
+        if (salvageNear_ && uiFontOk_) {
+            ItemType mat = ItemType::MetalParts;
+            int n = 0;
+            const ItemStack sel =
+                (inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS)
+                    ? inv_.slots[static_cast<std::size_t>(inv_.selected)]
+                    : ItemStack{};
+            const bool canScrap = salvageYield(sel.type, mat, n);
+            const ItemDef& selDef = itemDef(sel.type);
+            const ItemDef& matDef = itemDef(mat);
+            const char* selName = lang_ == Lang::ZH ? selDef.nameZh
+                                                    : selDef.nameEn;
+            const char* matName = lang_ == Lang::ZH ? matDef.nameZh
+                                                    : matDef.nameEn;
+            const std::string hint =
+                canScrap
+                    ? (lang_ == Lang::ZH
+                           ? std::string("E 拆解 ") + selName + " → " +
+                                 std::to_string(n) + " " + matName
+                           : std::string("E: scrap ") + selName + " for " +
+                                 std::to_string(n) + " " + matName)
+                    : (lang_ == Lang::ZH
+                           ? "E 拆解武器（先在快捷栏选中）"
+                           : "E: scrap a weapon (select one first)");
+            CachedText ct = cachedText(uiFont_, hint, 14);
+            ct.text.setFillColor(sf::Color(150, 214, 236, 235));
+            placeText(ct, px - ct.bounds.size.x * 0.5f - ct.bounds.position.x,
+                      py - 52.f);
+            target.draw(ct.text);
+        }
+    }
 }
