@@ -159,6 +159,34 @@ inline float enemySpeedMul(unsigned id) {
     }
 }
 
+// Walk-cycle cadence: > 1 flips the step frames faster, < 1 slower. The
+// cadence is FRAME_DURATION / enemyGaitMul(id), so 1.0 is bit-identical to
+// the pre-variant cadence and the shambler keeps the old animation exactly.
+// Presentation only — it never touches the chase step, the attack cadence or
+// the RNG, so two runs with the same inputs still animate and simulate alike.
+inline float enemyGaitMul(unsigned id) {
+    if (isEliteId(id))
+        return 1.f; // the boss's size is its tell, not a hurried stride
+    switch (enemyVariant(id)) {
+        case EnemyVariant::Runner: return ENEMY_RUNNER_GAIT_MULT;
+        case EnemyVariant::Brute:  return ENEMY_BRUTE_GAIT_MULT;
+        default:                   return 1.f;
+    }
+}
+
+// How far one connect shoves this body, as a multiple of ENEMY_KNOCKBACK.
+// The elite has its own weight class and barely moves; the shambler stays at
+// exactly 1.0 so the baseline recoil is byte-identical to pre-variant play.
+inline float enemyKnockbackMul(unsigned id) {
+    if (isEliteId(id))
+        return HORDE_ELITE_KNOCKBACK_MULT;
+    switch (enemyVariant(id)) {
+        case EnemyVariant::Runner: return ENEMY_RUNNER_KNOCKBACK_MULT;
+        case EnemyVariant::Brute:  return ENEMY_BRUTE_KNOCKBACK_MULT;
+        default:                   return 1.f;
+    }
+}
+
 inline float enemyDamageMul(unsigned id) {
     return enemyVariant(id) == EnemyVariant::Brute
                ? ENEMY_BRUTE_DAMAGE_MULT

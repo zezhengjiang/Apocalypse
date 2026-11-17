@@ -344,11 +344,16 @@ float updateEnemies(std::vector<Enemy>& enemies,
         e.x = std::clamp(e.x, 0.f, WORLD_PX - 0.01f);
         e.y = std::clamp(e.y, 0.f, WORLD_PX - 0.01f);
 
-        // ── Walk cycle: identical cadence to the player ──
+        // ── Walk cycle: identical cadence to the player, scaled by the
+        //    body's gait. FRAME_DURATION / 1.0 is the old expression for a
+        //    shambler (and for the elite), so their animation is unchanged;
+        //    a runner flips frames sooner, a brute later. This is the ONLY
+        //    place gait is applied — the chase step above is untouched. ──
         if (e.moving) {
+            const float frameDur = FRAME_DURATION / enemyGaitMul(e.id);
             e.animTimer += dt;
-            if (e.animTimer >= FRAME_DURATION) {
-                e.animTimer -= FRAME_DURATION;
+            if (e.animTimer >= frameDur) {
+                e.animTimer -= frameDur;
                 e.stepToggle = !e.stepToggle;
                 e.frame = e.stepToggle ? Frame::StepLeft : Frame::StepRight;
             }
@@ -427,7 +432,9 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
         e.hitFlash = ENEMY_HIT_FLASH;
         ++hits;
         // ── Knockback: a connect shoves the victim away from the player,
-        //    not through a wall or out of its anchor room. Pure position
+        //    not through a wall or out of its anchor room. The distance is
+        //    the body's own weight (enemyKnockbackMul): a runner is thrown
+        //    further, a brute and the elite barely budge. Pure position
         //    nudge — no extra damage, no RNG — so the simulation stays
         //    deterministic and the room-lock invariant holds. ──
         {
@@ -435,11 +442,10 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
             const float kdx = e.x - pcx;
             const float kdy = ecy - pcy;
             const float klen = std::sqrt(kdx * kdx + kdy * kdy);
-            const float kx = (klen > 0.001f)
-                                 ? kdx / klen * ENEMY_KNOCKBACK : 0.f;
-            const float ky = (klen > 0.001f)
-                                 ? kdy / klen * ENEMY_KNOCKBACK
-                                 : -ENEMY_KNOCKBACK; // degenerate: shove up
+            const float kb = ENEMY_KNOCKBACK * enemyKnockbackMul(e.id);
+            const float kx = (klen > 0.001f) ? kdx / klen * kb : 0.f;
+            const float ky = (klen > 0.001f) ? kdy / klen * kb
+                                             : -kb; // degenerate: shove up
             const int er = std::clamp(
                 static_cast<int>(e.y / ROOM_PX), 0, ROOMS_N - 1);
             const int ec = std::clamp(
@@ -507,10 +513,35 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
                 continue;
             }
             if (night > TORCH_BURN_DARK_MIN) { // past dusk's floor: night
+                // The body decides the column. A runner carried a light kit
+                // (cloth, herb, alcohol — what a fast courier grabs); a brute
+                // dragged heavy scrap (metal, planks, more alcohol). The
+                // shambler keeps the ORIGINAL five-way table bit-for-bit
+                // (same hash, same modulus), so the baseline corpse loot is
+                // untouched by the variant pass. Still pure in the enemy id:
+                // the same corpse dies the same way twice.
                 static const ItemType kNightMat[] = {
                     ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
                     ItemType::Alcohol, ItemType::Herb};
-                t = kNightMat[hash32(e.id ^ 0x41C7u) % 5u];
+                switch (enemyVariant(e.id)) {
+                    case EnemyVariant::Runner: {
+                        static const ItemType kRunnerMat[] = {
+                            ItemType::Cloth, ItemType::Herb,
+                            ItemType::Alcohol};
+                        t = kRunnerMat[hash32(e.id ^ 0x41C7u) % 3u];
+                        break;
+                    }
+                    case EnemyVariant::Brute: {
+                        static const ItemType kBruteMat[] = {
+                            ItemType::MetalParts, ItemType::Plank,
+                            ItemType::Alcohol};
+                        t = kBruteMat[hash32(e.id ^ 0x41C7u) % 3u];
+                        break;
+                    }
+                    default:
+                        t = kNightMat[hash32(e.id ^ 0x41C7u) % 5u];
+                        break;
+                }
             } else if (roll != 0) {
                 t = roll == 1 ? ItemType::Bread
                              : roll == 2 ? ItemType::Water

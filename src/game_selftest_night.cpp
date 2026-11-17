@@ -192,6 +192,89 @@ int Game::nightSelfTest() {
               "the chase cap itself stays under the player's sprint");
     }
 
+    // ── 1a-bis. Gait and weight: the other half of a body's identity ──
+    //    Every body now also OWNS an animation cadence and a knockback
+    //    weight, both derived from the same id. The pure helpers are pinned
+    //    first, then the WIRING: the walk cycle must actually flip frames at
+    //    that cadence, and playerAttack must actually shove by that weight.
+    {
+        check(enemyGaitMul(idSham) == 1.f &&
+                  enemyGaitMul(idRun) == ENEMY_RUNNER_GAIT_MULT &&
+                  enemyGaitMul(idBrute) == ENEMY_BRUTE_GAIT_MULT &&
+                  enemyGaitMul(ELITE_ID_BIT | idSham) == 1.f,
+              "each body owns a walk-cadence multiplier (elite keeps 1.0)");
+        check(enemyGaitMul(idRun) > enemyGaitMul(idSham) &&
+                  enemyGaitMul(idBrute) < enemyGaitMul(idSham),
+              "runner scuttles faster than a shambler, brute lumbers slower");
+        check(enemyKnockbackMul(idSham) == 1.f,
+              "shambler knockback is the pre-variant baseline (exactly 1.0)");
+        check(enemyKnockbackMul(idRun) > enemyKnockbackMul(idSham) &&
+                  enemyKnockbackMul(idBrute) < enemyKnockbackMul(idSham),
+              "runner is light, brute is heavy");
+        check(enemyKnockbackMul(ELITE_ID_BIT | idSham) <
+                  enemyKnockbackMul(idBrute),
+              "the elite is the heaviest body in the game");
+
+        // Wiring 1: drive each body for 4 s and count walk-frame flips.
+        // Alerted = it chases, so `moving` stays true the whole window; the
+        // chase speed itself is pinned by section 1 and is NOT retested here
+        // (gait must not touch it).
+        const auto flips = [&](unsigned id) {
+            std::vector<Enemy> foes(1);
+            Enemy& e = foes[0];
+            e.id = id;
+            e.x = kPX;
+            e.y = 200.f;             // room (0,0), clean x=400 lane
+            e.hp = ENEMY_HP * 100.f; // survives the whole run
+            e.alive = true;
+            e.alerted = true;
+            e.rng = e.id | 1u;
+            int n = 0;
+            Frame prev = e.frame;
+            for (int i = 0; i < 240; ++i) { // 4 s at 60 fps
+                updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                              /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+                if (foes[0].frame != prev) {
+                    ++n;
+                    prev = foes[0].frame;
+                }
+            }
+            return n;
+        };
+        const int fSham = flips(idSham), fRun = flips(idRun),
+                  fBrute = flips(idBrute);
+        check(fRun > fSham && fSham > fBrute && fBrute > 0,
+              "walk cadence reaches the simulation: runner fastest, brute slowest");
+
+        // Wiring 2: one connect on an identical target. The shove must be
+        // exactly ENEMY_KNOCKBACK for a shambler, longer for a runner,
+        // shorter for a brute, shortest for the elite.
+        const auto shove = [&](unsigned id) {
+            std::vector<Enemy> foes(1);
+            Enemy& e = foes[0];
+            e.id = id;
+            e.x = kPX;
+            e.y = kPY - 30.f; // in front (Up), well inside ATTACK_RANGE
+            e.hp = ENEMY_HP * 100.f;
+            e.alive = true;
+            std::vector<GroundItem> drops;
+            const float x0 = e.x, y0 = e.y;
+            const int hits = playerAttack(foes, drops, kPX, kPY, Dir::Up,
+                                          drawH, 0.f, PLAYER_ATTACK_DMG,
+                                          ATTACK_RANGE);
+            const float dx = foes[0].x - x0, dy = foes[0].y - y0;
+            return hits == 1 ? std::sqrt(dx * dx + dy * dy) : -1.f;
+        };
+        const float sSham = shove(idSham), sRun = shove(idRun),
+                    sBrute = shove(idBrute),
+                    sElite = shove(ELITE_ID_BIT | idSham);
+        check(sRun > sSham && sSham > sBrute && sBrute > sElite &&
+                  sElite > 0.f,
+              "playerAttack shoves by the body's weight (runner > sham > brute > elite)");
+        check(std::fabs(sSham - ENEMY_KNOCKBACK) < 1e-3f,
+              "a connect on a shambler is exactly the old ENEMY_KNOCKBACK");
+    }
+
     // ── 1b. The torch's price: `lit` multiplies the chase, gated on night ──
     //    The light used to be free. Now holding it at midnight is measurably
     //    worse than shuttering it — and at NOON it changes nothing (the ×1.0
@@ -530,6 +613,70 @@ int Game::nightSelfTest() {
               "control: that corpse really is bare at noon");
         check(pairedNight.size() == 1 && isMaterial(pairedNight[0].type),
               "the same corpse at night pays a craft material");
+    }
+
+    // ── 6b. The body decides the night column ───────────────────────────
+    // A runner carried a light kit, a brute dragged heavy scrap, and the
+    // shambler keeps the original five-way table. The sweep runs real ids so
+    // the assertion is about the whole table, not one lucky corpse, and each
+    // id is killed twice to pin determinism.
+    {
+        const auto matIndex = [](ItemType t) {
+            switch (t) {
+                case ItemType::Cloth:      return 0;
+                case ItemType::Plank:      return 1;
+                case ItemType::MetalParts: return 2;
+                case ItemType::Alcohol:    return 3;
+                case ItemType::Herb:       return 4;
+                default:                   return -1;
+            }
+        };
+        int runners = 0, brutes = 0, shams = 0;
+        bool runnerOk = true, bruteOk = true, detOk = true;
+        bool shamSeen[5] = {false, false, false, false, false};
+        for (unsigned i = 0; i < 512u; ++i) {
+            const unsigned id = 0xBEEF00u + i;
+            if (isEliteId(id))
+                continue; // elites keep their own guaranteed bundle
+            const std::vector<GroundItem> d1 = killDrop(1.f, id);
+            const std::vector<GroundItem> d2 = killDrop(1.f, id);
+            if (d1.size() != 1 || d2.size() != 1) {
+                detOk = false;
+                continue;
+            }
+            if (d1[0].type != d2[0].type)
+                detOk = false;
+            const ItemType t = d1[0].type;
+            switch (enemyVariant(id)) {
+                case EnemyVariant::Runner:
+                    ++runners;
+                    if (t != ItemType::Cloth && t != ItemType::Herb &&
+                        t != ItemType::Alcohol)
+                        runnerOk = false;
+                    break;
+                case EnemyVariant::Brute:
+                    ++brutes;
+                    if (t != ItemType::MetalParts && t != ItemType::Plank &&
+                        t != ItemType::Alcohol)
+                        bruteOk = false;
+                    break;
+                default: {
+                    ++shams;
+                    const int mi = matIndex(t);
+                    if (mi >= 0)
+                        shamSeen[mi] = true;
+                    break;
+                }
+            }
+        }
+        check(runners > 0 && runnerOk,
+              "runner corpses drop only the light kit (cloth/herb/alcohol)");
+        check(brutes > 0 && bruteOk,
+              "brute corpses drop only the heavy kit (metal/plank/alcohol)");
+        check(shams > 0 && shamSeen[0] && shamSeen[1] && shamSeen[2] &&
+                  shamSeen[3] && shamSeen[4],
+              "shambler corpses still span all five original materials");
+        check(detOk, "variant night loot is deterministic per corpse id");
     }
 
     // ── 7. The survival loop's own couplings (pure functions, no world) ──

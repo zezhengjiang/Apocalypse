@@ -325,6 +325,17 @@ constexpr float ENEMY_BRUTE_HP_MULT     = 2.20f; // 44 HP: a real commitment
 constexpr float ENEMY_BRUTE_DAMAGE_MULT = 1.50f;
 constexpr float ENEMY_BRUTE_SCALE       = 1.15f; // bulky, below the elite 1.4
 constexpr float ENEMY_CHASE_SPEED_CAP   = MOVE_SPEED * MC_SPRINT_FACTOR * 0.98f;
+// Identity is more than a stat block: each body also owns a GAIT and a
+// WEIGHT. The gait multiplies the walk-cycle CADENCE only (never the chase
+// step — that is enemySpeedMul), so a runner visibly scuttles and a brute
+// lumbers at the same speed it always had. The knockback multiplier is how
+// far one connect shoves that body: a runner is light, a brute barely
+// budges. Both are pure, id-derived and never serialized, so a loaded
+// corpse lunges and recoils exactly like a freshly spawned one.
+constexpr float ENEMY_RUNNER_GAIT_MULT       = 1.45f; // quick, short stride
+constexpr float ENEMY_BRUTE_GAIT_MULT        = 0.75f; // heavy, slow stride
+constexpr float ENEMY_RUNNER_KNOCKBACK_MULT  = 1.25f;
+constexpr float ENEMY_BRUTE_KNOCKBACK_MULT   = 0.45f;
 
 // ── Midnight horde ──────────────────────────────────────────────────
 // Every HORDE_EVERY_DAYS days the clock's midnight (the darkest point of
@@ -341,6 +352,10 @@ constexpr int   HORDE_COUNT_PER_STEP  = 2;  // +2 per later horde
 constexpr float HORDE_SPAWN_RADIUS    = 250.f; // px around the room centre
 constexpr float HORDE_ELITE_HP_MULT   = 6.f;   // 120 HP = many swings
 constexpr float HORDE_ELITE_SCALE     = 1.40f; // drawn bigger, unmistakable
+// The elite is the heaviest body in the game: a connect moves it about a
+// third as far as the shambler baseline, less even than a brute. Size is
+// weight, and the boss should feel planted.
+constexpr float HORDE_ELITE_KNOCKBACK_MULT = 0.30f;
 constexpr float HORDE_TOAST_SEC       = 3.5f;  // the announcement lingers
 // Penetration cap: how deep (px, along the axis being moved) an alerted
 // zombie's box may sink into the player's box — 30% of the ~72 px body
