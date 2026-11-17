@@ -61,6 +61,17 @@ constexpr float MC_SPRINT_FOOD_MIN = 7.f;   // sprint needs food > 6
 constexpr float MC_SLEEP_FOOD_MIN = 7.f;    // need hunger AND thirst ≥ this
 constexpr float MC_SLEEP_EXHAUST_PER_HOUR = 2.f; // exhaustion per game-hour
 constexpr float MC_SLEEP_HEAL_PER_HOUR    = 1.f; // HP per game-hour
+// ── Chapel vigil (E at the altar) ────────────────────────────────────────
+// The chapel's verb is the only DIRECT meter→health conversion in the game:
+// keep a vigil and both meters pay for a burst of healing. It is daytime-
+// expensive and night-cheap (a candlelit vigil), so timing the visit is a
+// real choice; the heal is refused unless you are hurt enough to receive all
+// of it, so the offering is never wasted. No item, no save field: the cost is
+// the same hunger/thirst that sprinting and natural regeneration need.
+constexpr float VIGIL_DAY_COST   = 8.f; // hunger AND thirst points spent
+constexpr float VIGIL_DAY_HEAL   = 5.f; // HP restored (all-or-nothing)
+constexpr float VIGIL_NIGHT_COST = 6.f;
+constexpr float VIGIL_NIGHT_HEAL = 8.f;
 constexpr float MC_BOOST_INTERVAL = 0.5f;   // Java saturation boost (full food)
 // Fast-path cost is 6.0 exhaustion/HP (= MC_REGEN_EXHAUST) routed through
 // addExhaustion → 1.5 saturation/HP in steady state, like vanilla.

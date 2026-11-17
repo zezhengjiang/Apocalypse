@@ -248,6 +248,83 @@ bool Game::useSalvagePress() {
     return true;
 }
 
+// ── Chapel vigil: target + altar action ────────────────────────────────
+// Same reach square as the other stations. The altar exists in every chapel
+// condition (stone survives the fire), so only the archetype is checked.
+void Game::updateVigilTarget() {
+    vigilNear_ = false;
+    if (inBuilding_ < 0 || inBuilding_ >= static_cast<int>(buildings_.size()))
+        return;
+    const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
+    float ax = 0.f, ay = 0.f;
+    if (!buildingChapelAltarSpot(bd.kind, bd.layout, ax, ay))
+        return;
+    const float l = player_.x - sprites_.halfWidth();
+    const float r = player_.x + sprites_.halfWidth();
+    const float t = player_.y;
+    const float b = player_.y + sprites_.drawHeight();
+    const float bl = ax - CHAPEL_ALTAR_HALF - ITEM_PICKUP_TOL;
+    const float bt = ay - CHAPEL_ALTAR_HALF - ITEM_PICKUP_TOL;
+    const float br = ax + CHAPEL_ALTAR_HALF + ITEM_PICKUP_TOL;
+    const float bb = ay + CHAPEL_ALTAR_HALF + ITEM_PICKUP_TOL;
+    vigilNear_ = l < br && r > bl && t < bb && b > bt;
+}
+
+// E at the altar. The night rate comes from the SAME darkness() the world
+// renders, so the hint and the charge can never advertise different rates.
+// A refusal still consumes the keypress, like the other stations.
+bool Game::useChapelVigil() {
+    if (!vigilNear_)
+        return false;
+    const bool night = darkness() > 0.f;
+    const int cost = static_cast<int>(night ? VIGIL_NIGHT_COST
+                                            : VIGIL_DAY_COST);
+    const int heal = static_cast<int>(night ? VIGIL_NIGHT_HEAL
+                                            : VIGIL_DAY_HEAL);
+    switch (keepVigil(survival_, night)) {
+        case VigilResult::Ok:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("守夜祈祷：恢复 ") + std::to_string(heal) +
+                               " 生命（饥饿 -" + std::to_string(cost) +
+                               " / 口渴 -" + std::to_string(cost) + "）"
+                         : std::string("Vigil: +") + std::to_string(heal) +
+                               " HP (hunger -" + std::to_string(cost) +
+                               ", thirst -" + std::to_string(cost) + ")";
+            toastTimer_ = 2.0f;
+            audio_.play(Sfx::Confirm, 1.f);
+            break;
+        case VigilResult::TooHealthy:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("伤得太轻，守夜会浪费（至少损失 ") +
+                               std::to_string(heal) + " 生命）"
+                         : std::string("Not hurt enough — the vigil needs at "
+                                       "least ") + std::to_string(heal) +
+                               " missing HP";
+            toastTimer_ = 1.6f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case VigilResult::TooHungry:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("太饿了，无法守夜（需要 ") +
+                               std::to_string(cost) + " 饥饿）"
+                         : std::string("Too hungry to keep vigil (need ") +
+                               std::to_string(cost) + " hunger)";
+            toastTimer_ = 1.6f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case VigilResult::TooThirsty:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("太渴了，无法守夜（需要 ") +
+                               std::to_string(cost) + " 口渴）"
+                         : std::string("Too thirsty to keep vigil (need ") +
+                               std::to_string(cost) + " thirst)";
+            toastTimer_ = 1.6f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+    }
+    return true;
+}
+
 // ── Interior walls: BK_LAYOUTS authored plans per archetype ────────────────
 // Every room keeps the same perimeter and bottom-centre exit, so the controls
 // never change between buildings; what changes is the furniture inside. Each
@@ -455,6 +532,7 @@ void Game::enterBuilding(int idx) {
     workbenchNear_ = false;
     shopNear_ = false;
     salvageNear_ = false;
+    vigilNear_ = false;
     audio_.play(Sfx::Confirm, 1.f);
     const std::string name = lang_ == Lang::ZH
                                  ? buildingNameZh(bd.kind)
@@ -490,6 +568,7 @@ void Game::exitBuilding() {
     workbenchNear_ = false;
     shopNear_ = false;
     salvageNear_ = false;
+    vigilNear_ = false;
     audio_.play(Sfx::MenuMove, 1.f);
     toast_ = lang_ == Lang::ZH ? "出来了" : "Back outside";
     toastTimer_ = 1.2f;

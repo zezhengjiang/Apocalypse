@@ -1070,6 +1070,131 @@ int Game::contentSelfTest() {
               "the warehouse press is clear of loot, walls and the exit in every layout");
     }
 
+    // ── B8. Chapel vigil: both meters pay for a burst of health ─────────
+    // The only direct meter→HP conversion in the game. Day and night have
+    // different rates, every refusal is all-or-nothing, and the altar is a
+    // real station in all three chapel plans.
+    {
+        Survival s;
+        s.health = 10.f;
+        s.hunger.level = 20.f;
+        s.thirst.level = 20.f;
+        check(keepVigil(s, false) == VigilResult::Ok &&
+                  s.health == 10.f + VIGIL_DAY_HEAL &&
+                  s.hunger.level == 20.f - VIGIL_DAY_COST &&
+                  s.thirst.level == 20.f - VIGIL_DAY_COST,
+              "vigil (day): pays both meters and restores the day heal");
+
+        Survival n;
+        n.health = 10.f;
+        n.hunger.level = 20.f;
+        n.thirst.level = 20.f;
+        check(keepVigil(n, true) == VigilResult::Ok &&
+                  n.health == 10.f + VIGIL_NIGHT_HEAL &&
+                  n.hunger.level == 20.f - VIGIL_NIGHT_COST &&
+                  n.thirst.level == 20.f - VIGIL_NIGHT_COST,
+              "vigil (night): the candlelit rate is cheaper and stronger");
+
+        // Too healthy → refuse BEFORE spending: the offering is never
+        // wasted on 1 missing HP.
+        Survival h;
+        h.health = MC_HP_MAX - VIGIL_DAY_HEAL + 1.f;
+        h.hunger.level = 20.f;
+        h.thirst.level = 20.f;
+        check(keepVigil(h, false) == VigilResult::TooHealthy &&
+                  h.health == MC_HP_MAX - VIGIL_DAY_HEAL + 1.f &&
+                  h.hunger.level == 20.f && h.thirst.level == 20.f,
+              "vigil: too-healthy refusal spends nothing");
+
+        // Exactly the full heal missing is allowed (fills to max).
+        Survival edge;
+        edge.health = MC_HP_MAX - VIGIL_DAY_HEAL;
+        edge.hunger.level = 20.f;
+        edge.thirst.level = 20.f;
+        check(keepVigil(edge, false) == VigilResult::Ok &&
+                  edge.health == MC_HP_MAX,
+              "vigil: exactly enough missing HP is accepted and fills up");
+
+        Survival hun;
+        hun.health = 10.f;
+        hun.hunger.level = VIGIL_DAY_COST - 1.f;
+        hun.thirst.level = 20.f;
+        check(keepVigil(hun, false) == VigilResult::TooHungry &&
+                  hun.hunger.level == VIGIL_DAY_COST - 1.f &&
+                  hun.thirst.level == 20.f && hun.health == 10.f,
+              "vigil: too hungry = no hunger, no thirst, no heal");
+
+        Survival thi;
+        thi.health = 10.f;
+        thi.hunger.level = 20.f;
+        thi.thirst.level = VIGIL_NIGHT_COST - 1.f;
+        check(keepVigil(thi, true) == VigilResult::TooThirsty &&
+                  thi.hunger.level == 20.f &&
+                  thi.thirst.level == VIGIL_NIGHT_COST - 1.f &&
+                  thi.health == 10.f,
+              "vigil: too thirsty = hunger untouched (atomic refusal)");
+
+        // The hidden saturation buffer must never exceed the lowered level.
+        Survival sat;
+        sat.health = 10.f;
+        sat.hunger.level = 10.f;
+        sat.hunger.saturation = 5.f;
+        sat.thirst.level = 20.f;
+        keepVigil(sat, false);
+        check(sat.hunger.saturation <= sat.hunger.level,
+              "vigil: saturation is clamped under the new meter level");
+
+        // Altar station: only chapels, every plan, clear of the altar block,
+        // pews, chest spots and the exit lane.
+        const auto hit = [](float ax, float ay, float aw, float ah,
+                            const sf::FloatRect& r) {
+            return ax < r.position.x + r.size.x && ax + aw > r.position.x &&
+                   ay < r.position.y + r.size.y && ay + ah > r.position.y;
+        };
+        const sf::FloatRect exitLane({340.f, 560.f}, {120.f, 224.f});
+        bool altarOk = true;
+        for (int k = 0; k < BK_COUNT; ++k)
+            for (int layout = 0; layout < BK_LAYOUTS; ++layout) {
+                float ax = 0.f, ay = 0.f;
+                const bool has = buildingChapelAltarSpot(k, layout, ax, ay);
+                if (k != BK_CHAPEL) {
+                    if (has)
+                        altarOk = false;
+                    continue;
+                }
+                if (!has) {
+                    altarOk = false;
+                    continue;
+                }
+                const sf::FloatRect station(
+                    {ax - CHAPEL_ALTAR_HALF, ay - CHAPEL_ALTAR_HALF},
+                    {CHAPEL_ALTAR_HALF * 2.f, CHAPEL_ALTAR_HALF * 2.f});
+                const float x = station.position.x, y = station.position.y;
+                const float w = station.size.x, h = station.size.y;
+                if (x < 60.f || y < 60.f || x + w > INTERIOR_PX - 60.f ||
+                    y + h > INTERIOR_PX - 60.f)
+                    altarOk = false;
+                if (hit(x, y, w, h, exitLane))
+                    altarOk = false;
+                std::vector<sf::FloatRect> walls;
+                buildInteriorWalls(BK_CHAPEL, layout, walls);
+                for (const sf::FloatRect& wall : walls)
+                    if (hit(x, y, w, h, wall))
+                        altarOk = false;
+                Building ch;
+                ch.kind = BK_CHAPEL;
+                ch.layout = layout;
+                ch.condition = BCOND_STOCKED; // all four spots exist
+                generateBuildingInterior(ch, 4);
+                for (const Chest& c : ch.chests)
+                    if (hit(x, y, w, h,
+                            sf::FloatRect({c.x, c.y}, {ITEM_BOX, ITEM_BOX})))
+                        altarOk = false;
+            }
+        check(altarOk,
+              "the chapel altar is clear of loot, walls and the exit in every layout");
+    }
+
     // ── Infected body types in the generated world ──────────────────────
     // The variant is derived from the serialized id, so generation is the
     // only place the world (not a hand-built test fixture) can prove all

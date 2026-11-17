@@ -480,6 +480,25 @@ bool buildingSalvageSpot(int kind, int layout, float& x, float& y) {
     return true;
 }
 
+// The altar station sits on the open floor in front of the stone altar, in
+// every chapel plan — clear of the pews, the altar block, every chest spot
+// and the exit lane (the content test pins all four).
+bool buildingChapelAltarSpot(int kind, int layout, float& x, float& y) {
+    if (kind != BK_CHAPEL)
+        return false;
+    if (layout == 2) {
+        x = 280.f; // left of the transept altar, off the chest line
+        y = 150.f;
+    } else if (layout == 1) {
+        x = 120.f; // in front of the side altar
+        y = 150.f;
+    } else {
+        x = 400.f; // centred before the main altar
+        y = 150.f;
+    }
+    return true;
+}
+
 int recipeCount() {
     return static_cast<int>(sizeof(kRecipes) / sizeof(*kRecipes));
 }

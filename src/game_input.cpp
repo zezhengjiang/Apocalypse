@@ -230,9 +230,14 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 return;
             } else if (salvageNear_) {
                 // A warehouse press: E scraps the selected weapon. Same
-                // "refusal still consumes the press" rule as the other two
+                // "refusal still consumes the keypress" rule as the other
                 // stations.
                 useSalvagePress();
+                return;
+            } else if (vigilNear_) {
+                // A chapel altar: E keeps a vigil (meters for health). Same
+                // rule again — a refusal is an answer, not a fall-through.
+                useChapelVigil();
                 return;
             } else if (buildingIdx_ >= 0) {
                 // A door under the player: step inside. Below the fast verbs

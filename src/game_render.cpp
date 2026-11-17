@@ -1038,4 +1038,67 @@ void Game::drawInterior(sf::RenderTarget& target) {
             target.draw(ct.text);
         }
     }
+
+    // The chapel altar is the chapel's verb (see keepVigil): a stone slab
+    // with a lit candle. It stands in every condition — the fire took the
+    // roof, not the stone. The hint prints the rate of the CURRENT hour
+    // (night is cheaper and stronger), so the player can time the visit.
+    float ax = 0.f, ay = 0.f;
+    if (buildingChapelAltarSpot(kind, layout, ax, ay)) {
+        const bool night = darkness() > 0.f;
+        const int cost = static_cast<int>(night ? VIGIL_NIGHT_COST
+                                                : VIGIL_DAY_COST);
+        const int gain = static_cast<int>(night ? VIGIL_NIGHT_HEAL
+                                                : VIGIL_DAY_HEAL);
+        const sf::Color edge = vigilNear_ ? sf::Color(242, 214, 132, 235)
+                                          : sf::Color(48, 44, 54, 230);
+        sf::RectangleShape slab({40.f, 18.f});
+        slab.setPosition({ax - 20.f, ay - 6.f});
+        slab.setFillColor(sf::Color(122, 116, 134));
+        slab.setOutlineColor(edge);
+        slab.setOutlineThickness(2.f);
+        target.draw(slab);
+        sf::RectangleShape step({48.f, 6.f});
+        step.setPosition({ax - 24.f, ay + 12.f});
+        step.setFillColor(sf::Color(86, 82, 96));
+        target.draw(step);
+        sf::RectangleShape candle({5.f, 11.f});
+        candle.setPosition({ax - 2.5f, ay - 17.f});
+        candle.setFillColor(sf::Color(232, 222, 190));
+        target.draw(candle);
+        sf::RectangleShape flame({7.f, 9.f});
+        flame.setPosition({ax - 3.5f, ay - 27.f});
+        flame.setFillColor(sf::Color(250, 188, 74, 235));
+        target.draw(flame);
+        if (vigilNear_ && uiFontOk_) {
+            const std::string hint =
+                lang_ == Lang::ZH
+                    ? std::string("E 守夜祈祷 · -") + std::to_string(cost) +
+                          " 饥饿/-" + std::to_string(cost) + " 口渴 → +" +
+                          std::to_string(gain) + " 生命"
+                    : std::string("E: vigil · -") + std::to_string(cost) +
+                          " hunger/-" + std::to_string(cost) + " thirst → +" +
+                          std::to_string(gain) + " HP";
+            CachedText ct = cachedText(uiFont_, hint, 14);
+            ct.text.setFillColor(sf::Color(242, 214, 132, 235));
+            // The side-altar plan puts the station near the left wall, so
+            // clamp the centred label inside the room instead of clipping it.
+            const float hw = ct.bounds.size.x;
+            const float tx =
+                std::clamp(ax - hw * 0.5f - ct.bounds.position.x, 16.f,
+                           INTERIOR_PX - hw - 16.f);
+            // BELOW the altar: the top of the room is where the HUD and the
+            // entry toast live, and the altar sits high in every plan. The
+            // floor below it is open in all three layouts.
+            const float ty = ay + 78.f;
+            // A dark backing keeps the rate readable over pew walls and at
+            // night, where the chapel is the darkest room in the game.
+            sf::RectangleShape bg({hw + 12.f, ct.bounds.size.y + 6.f});
+            bg.setPosition({tx - 6.f, ty - 3.f});
+            bg.setFillColor(sf::Color(10, 12, 16, 190));
+            target.draw(bg);
+            placeText(ct, tx, ty);
+            target.draw(ct.text);
+        }
+    }
 }

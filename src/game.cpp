@@ -282,6 +282,7 @@ void Game::updateGame(float dt) {
     updateWorkbenchTarget(); // …and the workshop bench (inside only)
     updateShopTarget();      // …and the shop barter counter (inside only)
     updateSalvageTarget();   // …and the warehouse salvage press (inside only)
+    updateVigilTarget();     // …and the chapel vigil altar (inside only)
     updateBuildingTarget(); // …and the door under the player (outside only)
     updateHudTimers(dt);
     updateCamera(dt);

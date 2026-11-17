@@ -110,3 +110,29 @@ void updateSurvival(Survival& s, float sprintMeters, float dt) {
         s.dehydrateTimer = 0.f;
     }
 }
+
+VigilResult keepVigil(Survival& s, bool night) {
+    const float cost = night ? VIGIL_NIGHT_COST : VIGIL_DAY_COST;
+    const float heal = night ? VIGIL_NIGHT_HEAL : VIGIL_DAY_HEAL;
+
+    // All-or-nothing checks BEFORE any meter moves: a refusal leaves the
+    // whole Survival struct untouched.
+    if (s.health > MC_HP_MAX - heal)
+        return VigilResult::TooHealthy;
+    if (s.hunger.level < cost)
+        return VigilResult::TooHungry;
+    if (s.thirst.level < cost)
+        return VigilResult::TooThirsty;
+
+    // Direct meter spend (not addExhaustion): the vigil's price is stated in
+    // hunger/thirst POINTS on screen, so it must take exactly that many.
+    // Lowering the level can invalidate the hidden saturation buffer, which
+    // is clamped back under the new ceiling like every other spend path.
+    s.hunger.level = std::max(0.f, s.hunger.level - cost);
+    s.hunger.saturation = std::min(s.hunger.saturation, s.hunger.level);
+    s.thirst.level = std::max(0.f, s.thirst.level - cost);
+    s.thirst.saturation = std::min(s.thirst.saturation, s.thirst.level);
+
+    s.health = std::min(MC_HP_MAX, s.health + heal);
+    return VigilResult::Ok;
+}

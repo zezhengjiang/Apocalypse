@@ -256,6 +256,7 @@ constexpr float INTERIOR_DOOR_W = 120.f;    // exit gap in the interior's wall
 constexpr float WORKBENCH_HALF = 22.f;     // workshop repair station half-size
 constexpr float SHOP_COUNTER_HALF = 24.f;  // shop barter counter half-size
 constexpr float SALVAGE_PRESS_HALF = 24.f; // warehouse salvage press half-size
+constexpr float CHAPEL_ALTAR_HALF = 24.f;  // chapel vigil altar half-size
 
 // ── Building archetypes ────────────────────────────────────────────────
 // Six readings, not three colour swaps. Each kind owns an exterior silhouette
@@ -454,6 +455,13 @@ SalvageResult salvageSelectedWeapon(Inventory& inv, ItemType& material,
 // in every plan and every condition: a metal press survives the fire that
 // took the stock. Clear of loot, walls and the exit lane.
 bool buildingSalvageSpot(int kind, int layout, float& x, float& y);
+
+// ── Chapel vigil altar (the fourth building service) ────────────────────
+// The chapel's altar is where you keep a vigil: both survival meters pay
+// for a burst of health (see keepVigil in survival.hpp for the rates). The
+// station exists in every condition — a stone altar survives the fire — and
+// in every authored plan, clear of loot, walls and the exit lane.
+bool buildingChapelAltarSpot(int kind, int layout, float& x, float& y);
 
 // True ⇔ the SELECTED hotbar slot holds a torch (the 3e lantern pick and
 // task 4's burn gate). A free function, not a Game member: both the render

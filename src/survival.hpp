@@ -74,3 +74,18 @@ void addExhaustion(McMeter& m, float amount);
 // silent behaviour change. A genuine daylight-only caller (there is none in
 // the product) has to say `0.f` and mean it.
 void applySafeHeal(Survival& s, float dt, float night);
+
+// ── Chapel vigil: both meters pay for a burst of healing ────────────────
+// The altar's one action (see buildingChapelAltarSpot). All-or-nothing:
+// the service is refused when the player is too healthy to receive the full
+// heal, or when either meter cannot pay the full cost, so a press never
+// spends half an offering. `night` selects the cheap/strong candlelit rate
+// (true = Game::darkness() > 0). No item and no save field: the price is
+// exactly the meters that sprint and natural regeneration also consume.
+enum class VigilResult {
+    Ok,         // meters paid, health restored
+    TooHealthy, // missing HP < the full heal: the offering would be wasted
+    TooHungry,
+    TooThirsty
+};
+VigilResult keepVigil(Survival& s, bool night);
