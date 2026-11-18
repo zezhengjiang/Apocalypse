@@ -63,6 +63,7 @@ ICONS = {
     "Spear":      ((170, 148, 108), (110,  92,  62)),
     "Antiseptic": ((120, 200, 190), ( 70, 150, 140)),
     "BearTrap":   ((120, 116, 112), (168, 166, 160)),
+    "Campfire":   ((240, 170,  60), (168,  92,  40)),
 }
 
 SIZE = 128          # authored 4x the 32 px draw size (see the module docstring)
@@ -333,6 +334,24 @@ def draw_icon(name, fill, accent):
         # Chain link peeking out of the bottom of the plate.
         paint(c, lambda x, y: abs(sd_circle(x, y, 16.0 * K, 25.2 * K, 2.6 * K)) - 1.0 * K,
               accent, 0.9)
+    elif name == "Campfire":
+        # Two crossed logs at the base and a three-tongue flame above: the
+        # fire you leave standing (v18). Logs are capsules like the Bat's
+        # shaft; the flame is a union of vertical teardrops — the middle one
+        # tallest — so the silhouette reads "bonfire", not "torch".
+        wood = (128, 84, 48)
+        for a, b in ((6.5, 22.0), (25.5, 10.0)):
+            paint(c, lambda x, y, a=a, b=b: sd_capsule(
+                x, y, a * K, 24.5 * K, b * K, 18.5 * K, 2.6 * K), wood)
+        # Flame body: three overlapping teardrops, hot core inside.
+        flame = lambda x, y: min(
+            sd_capsule(x, y, 16.0 * K, 22.0 * K, 16.0 * K, 10.5 * K, 4.6 * K),
+            sd_capsule(x, y, 11.5 * K, 22.5 * K, 10.5 * K, 15.5 * K, 3.4 * K),
+            sd_capsule(x, y, 20.5 * K, 22.5 * K, 21.5 * K, 14.0 * K, 3.4 * K))
+        paint(c, flame, accent)
+        core = lambda x, y: sd_capsule(
+            x, y, 16.0 * K, 22.5 * K, 16.0 * K, 16.5 * K, 2.6 * K)
+        paint(c, core, (255, 226, 138), 0.95)
     else:  # generic block (future types)
         body(lambda x, y: sd_round_box(x, y, 16.0 * K, 16.0 * K, 10.0 * K, 10.0 * K, 2.4 * K))
 

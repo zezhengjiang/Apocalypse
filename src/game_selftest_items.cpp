@@ -950,11 +950,147 @@ int Game::itemsSelfTest() {
         clearAllSaves();
     }
 
+    // ── Campfire (v18): craft → place → burn → save, all through Game ──
+    //    The trap's twin with the OPPOSITE economy: control versus light.
+    //    Placement is the same outdoor-only E, the fuel rides the same gitem
+    //    `dur` the torch uses (v14+ row, no new wire), and the whole point —
+    //    a fire that lights you WITHOUT marking you — is pinned in the night
+    //    harness (that lane must not move). This block pins the ITEM
+    //    protocol around it: recipe, spend, refusal, pickup blindness,
+    //    save round-trip, and the two-way burn (night pays, day is free).
+    {
+        const Recipe* fireR = nullptr;
+        for (int i = 0; i < recipeCount(); ++i)
+            if (recipeAt(i).out == ItemType::Campfire)
+                fireR = &recipeAt(i);
+        bool inputsOk = fireR != nullptr;
+        if (fireR) {
+            int pl = -1, cl = -1;
+            for (const RecipeInput& in : fireR->in) {
+                if (in.type == ItemType::Plank)
+                    pl = in.count;
+                else if (in.type == ItemType::Cloth)
+                    cl = in.count;
+                else
+                    inputsOk = false;
+            }
+            inputsOk = inputsOk && pl == 1 && cl == 1 && fireR->outCount == 1;
+        }
+        check(inputsOk, "craft: Plank ×1 + Cloth ×1 → Campfire ×1");
+        check(itemPlaceable(ItemType::Campfire),
+              "the campfire is a Placeable too");
+
+        inv_ = Inventory{};
+        inv_.add(ItemType::Plank, -1);
+        inv_.add(ItemType::Cloth, -1);
+        check(fireR && canCraftRecipe(inv_, *fireR) &&
+                  craftRecipe(inv_, *fireR) &&
+                  have(inv_, ItemType::Campfire) == 1 &&
+                  have(inv_, ItemType::Plank) == 0 &&
+                  have(inv_, ItemType::Cloth) == 0,
+              "the campfire craft consumes exactly the listed inputs");
+
+        // Outdoors: E sets ONE at the player's feet, full of fuel, spent.
+        clearAllSaves();
+        groundItems_.clear();
+        player_.x = 400.f;
+        player_.y = 400.f;
+        inBuilding_ = -1;
+        int fireSlot = -1;
+        for (int i = 0; i < INV_SLOTS; ++i)
+            if (inv_.slots[static_cast<std::size_t>(i)].count > 0 &&
+                inv_.slots[static_cast<std::size_t>(i)].type ==
+                    ItemType::Campfire)
+                fireSlot = i;
+        inv_.selected = fireSlot;
+        const float wantCyFire = player_.y + sprites_.drawHeight() * 0.5f;
+        check(fireSlot >= 0 && placeTrap() && groundItems_.size() == 1 &&
+                  groundItems_[0].type == ItemType::Campfire &&
+                  groundItems_[0].x == player_.x - ITEM_BOX * 0.5f &&
+                  groundItems_[0].y == wantCyFire - ITEM_BOX * 0.5f &&
+                  groundItems_[0].durability == CAMPFIRE_START_DUR &&
+                  inv_.slots[static_cast<std::size_t>(fireSlot)].count == 0,
+              "outdoors E places one fuelled campfire at your feet and spends it");
+
+        // The lit fire round-trips through the ordinary v14+ gitem row (v18).
+        if (writeNewSlot()) {
+            const std::string p = listSaves().front().slotPath;
+            SaveState s;
+            check(saveRead(p, s) && s.groundItems.size() == 1 &&
+                      s.groundItems[0].type == ItemType::Campfire &&
+                      s.groundItems[0].durability == CAMPFIRE_START_DUR,
+                  "v18: a lit campfire persists as a fuelled ground row");
+        } else {
+            check(false, "v18 campfire slot written");
+        }
+        clearAllSaves();
+
+        // Indoors: refused, and the refusal costs NOTHING.
+        groundItems_.clear();
+        inv_ = Inventory{};
+        inv_.add(ItemType::Campfire, -1);
+        inBuilding_ = 0;
+        toastTimer_ = 0.f;
+        const bool refusedFire = placeTrap();
+        check(refusedFire && groundItems_.empty() &&
+                  have(inv_, ItemType::Campfire) == 1 && toastTimer_ > 0.f,
+              "indoors: E refuses to light a fire and spends nothing");
+        inBuilding_ = -1;
+
+        // Pickup blindness: Placeables are scenery, never loot.
+        {
+            std::vector<GroundItem> pile;
+            pile.push_back({ItemType::Campfire, player_.x, player_.y,
+                            CAMPFIRE_START_DUR});
+            check(groundPickupIndex(pile, player_.x, player_.y,
+                                    sprites_.halfWidth(),
+                                    sprites_.drawHeight()) == -1,
+                  "pickup never targets a placed campfire");
+        }
+
+        // The two-way burn: night pays one fuel per half-second, daylight
+        // is free (the torch's own burnGate, held=true), empty means GONE —
+        // a fuel-bearing row with dur 0 would be rejected by the loader, so
+        // burning out erases the row and says so.
+        timeOfDay_ = MC_NIGHT_START_T + 0.025f; // 21:36 — past the dusk floor
+        campfireBurnCd_ = 0.f;
+        groundItems_.clear();
+        groundItems_.push_back(
+            {ItemType::Campfire, 400.f, 400.f, CAMPFIRE_START_DUR});
+        updateCampfireBurn(1.f); // one second → two 0.5 s ticks
+        check(groundItems_.size() == 1 &&
+                  groundItems_[0].durability == CAMPFIRE_START_DUR - 2,
+              "a lit campfire spends one fuel per half-second at night");
+
+        timeOfDay_ = 0.5f; // noon
+        campfireBurnCd_ = 0.f;
+        updateCampfireBurn(60.f); // a whole minute of daylight
+        check(groundItems_.size() == 1 &&
+                  groundItems_[0].durability == CAMPFIRE_START_DUR - 2,
+              "daylight is free (the torch's gate, reused with held=true)");
+
+        groundItems_[0].durability = 1; // one tick from gone
+        timeOfDay_ = MC_NIGHT_START_T + 0.025f; // back past the dusk floor
+        campfireBurnCd_ = 0.f;
+        toastTimer_ = 0.f;
+        updateCampfireBurn(CAMPFIRE_BURN_TICK_SEC);
+        check(groundItems_.empty() && toastTimer_ > 0.f,
+              "the last of the fuel erases the row and says so");
+
+        timeOfDay_ = MC_DAY_START_T; // leave the clock in daylight
+        campfireBurnCd_ = 0.f;
+        groundItems_.clear();
+        enemies_.clear();
+        inv_ = Inventory{};
+        clearAllSaves();
+    }
+
     if (fails == 0)
         std::printf("[items] PASS (determinism, flavour placement, Safe rule, "
                     "spawn kit, E-gate, weapons, craft+modal: consume/"
                     "produce/atomic-refuse/wiring, v6->v7 fuel upgrade, "
-                    "bear-trap craft/place/pickup/save/trigger)\n");
+                    "bear-trap craft/place/pickup/save/trigger, "
+                    "campfire craft/place/fuel/save)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
     window_.close();

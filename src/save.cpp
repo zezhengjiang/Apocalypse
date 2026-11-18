@@ -59,6 +59,9 @@ int maxTypeFor(int version) {
     if (version <= 16) {
         return static_cast<int>(ItemType::Antiseptic); // v10..16 predate the trap
     }
+    if (version <= 17) {
+        return static_cast<int>(ItemType::BearTrap); // v17 raised the gate for 18
+    }
     return static_cast<int>(ItemType::Count) - 1; // next step appends here
 }
 

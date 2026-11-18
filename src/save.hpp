@@ -84,6 +84,9 @@
 //        shape. The version exists to raise the VALUE GATE: a v≤16 slot may
 //        not carry type 18, because those builds would have loaded it as
 //        nothing (or read past the table).
+//   v18 — same again for the campfire (ItemType 19): the `gitem 19 … <dur>`
+//        row is the v14 shape with a fuelled `dur`; only maxTypeFor moves,
+//        so a v≤17 file naming type 19 is rejected instead of mis-read.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -132,7 +135,7 @@
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 17;
+inline constexpr int SAVE_VERSION = 18;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──

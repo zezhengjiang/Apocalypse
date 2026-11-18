@@ -88,6 +88,12 @@ constexpr ItemDef kItemDefs[] = {
     // live in config (TRAP_DAMAGE / TRAP_STUN_SEC), because the trap acts on
     // the ENEMY, not through the item table.
     {"捕兽夹", "BearTrap",    ItemCategory::Placeable,   sf::Color(120, 116, 112), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
+    // ── Combat prep: the placed campfire (v18, append-only) ───────────────
+    // Placeable, durability = fuel in the same `dur` field the torch uses
+    // (CAMPFIRE_START_DUR), so the burn spends the STACK's life the way
+    // burnDur spends a torch's and the save row carries it unchanged (v14+).
+    // Kraft: Plank ×1 + Cloth ×1 — the wood pays for the flame.
+    {"篝火",    "Campfire",    ItemCategory::Placeable,   sf::Color(240, 170,  60), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   CAMPFIRE_START_DUR},
 };
 static_assert(kItemDefs[static_cast<int>(ItemType::Poultice)].heal <
                   kItemDefs[static_cast<int>(ItemType::Bandage)].heal,
@@ -132,11 +138,16 @@ static_assert(kItemDefs[static_cast<int>(ItemType::Antiseptic)].heal >
 static_assert(kItemDefs[static_cast<int>(ItemType::Antiseptic)].heal <
                   kItemDefs[static_cast<int>(ItemType::Medkit)].heal,
               "Antiseptic must stay under the medkit (field kit stays the big one)");
-// The bear trap is the ONLY Placeable: if this ever changes, every Placeable
-// consumer (placeTrap, pickup, the hotbar chip) must be revisited together.
+// Placeables: two rows, one category. Every Placeable consumer (placeTrap,
+// pickup, the hotbar chip, the campfire burn) dispatches on itemDef().category
+// or the exact ItemType, so if the count drifts again they must all be
+// revisited together with a decision about which row each one means.
 static_assert(kItemDefs[static_cast<int>(ItemType::BearTrap)].category ==
                   ItemCategory::Placeable,
-              "BearTrap is the placeable archetype; category drives E and pickup");
+              "BearTrap is a placeable; category drives E and pickup");
+static_assert(kItemDefs[static_cast<int>(ItemType::Campfire)].category ==
+                  ItemCategory::Placeable,
+              "Campfire is a placeable; category drives E and pickup");
 // The four legacy rows are consumables with IDENTICAL effects to the
 // pre-refactor hard-coded table (step A: byte-for-byte behavior parity —
 // save round-trip and drop distribution must not move).
@@ -190,6 +201,11 @@ constexpr Recipe kRecipes[] = {
     // one Plank buy a one-shot control tool. It competes with repairing a
     // weapon and with the Iron Pipe craft, so placing one is a real spend.
     {{{ItemType::MetalParts, 2}, {ItemType::Plank, 1}}, ItemType::BearTrap, 1},
+    // ── Combat prep: the campfire ───────────────────────────────────────
+    // The wood-to-flame craft: one Plank plus the Cloth to wrap the kindling.
+    // Same spend decision as the trap — planks are repair/pipe/trap fuel —
+    // so lighting one at dusk costs you something you could have built.
+    {{{ItemType::Plank, 1}, {ItemType::Cloth, 1}}, ItemType::Campfire, 1},
 };
 
 

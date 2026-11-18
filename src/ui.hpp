@@ -353,9 +353,17 @@ inline std::string craftRowStats(bool zh, const ItemDef& d) {
         return {};
     }
     // Placeables are SET DOWN, not consumed: the chip has to say so, because
-    // E is also "use" for every consumable in the hotbar.
-    if (d.category == ItemCategory::Placeable)
-        return zh ? "E 放置" : "E: place";
+    // E is also "use" for every consumable in the hotbar. The campfire also
+    // carries a burn lifetime in `dur`, so print it next to the verb the way
+    // the torch prints its fuel — the number you are about to spend.
+    if (d.category == ItemCategory::Placeable) {
+        std::string verb = zh ? "E 放置" : "E: place";
+        if (d.durability > 0)
+            verb += (zh ? " · 燃 " : " · burn ") +
+                    fmtNum(static_cast<float>(d.durability) *
+                           CAMPFIRE_BURN_TICK_SEC) + "s";
+        return verb;
+    }
     // Material: the torch's durability is FUEL (1 dur = TORCH_BURN_TICK_SEC
     // of burning), the only material with a number worth printing.
     if (d.durability > 0)

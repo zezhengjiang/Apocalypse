@@ -743,6 +743,69 @@ int Game::slotsSelfTest() {
             }
         }
 
+        // v17 → v18: same story, unchanged wire, raised value gate. A v17
+        // body parses as-is; the SAME body naming type 19 (the campfire) is
+        // refused. And the gate must NOT over-tighten on the way up: a v17
+        // body naming type 18 — the trap v17 itself introduced — still has
+        // to load, or every real save from the previous build would be
+        // rejected by its own successor.
+        {
+            std::string good = strip(17);
+            const std::filesystem::path v17Path = upgDir / "old_v17.apoc";
+            {
+                std::ofstream o(v17Path, std::ios::binary | std::ios::trunc);
+                o << good;
+            }
+            SaveState v17s;
+            check(saveRead(v17Path, v17s),
+                  "v17 file parses under the current SAVE_VERSION");
+            check(v17s.groundItems.size() == 2 &&
+                      v17s.groundItems[0].type == ItemType::Bread &&
+                      v17s.survival.bleedStacks == 2,
+                  "v17→v18: unchanged payload rides through intact");
+
+            const auto at = good.find("gitem 0 ");
+            check(at != std::string::npos,
+                  "v17 fixture still carries the Bread ground row");
+            if (at != std::string::npos) {
+                // Compat half: v17's OWN newest type must still load.
+                std::string withTrap = good;
+                withTrap.replace(at + 6, 1, "18"); // Bread → BearTrap
+                const std::filesystem::path okPath =
+                    upgDir / "v17_with_trap.apoc";
+                {
+                    std::ofstream o(okPath,
+                                    std::ios::binary | std::ios::trunc);
+                    o << withTrap;
+                }
+                SaveState okS;
+                check(saveRead(okPath, okS),
+                      "v17 slot naming the v17-only BearTrap (18) accepted");
+
+                // Gate half: the row naming v18's type is refused. Fuel must
+                // be IN RANGE too (Bread's 0 would be rejected for the wrong
+                // reason — dur 0 on a fuel-bearing type — and the value gate
+                // would then be untested), so this row is legal in every way
+                // except its type.
+                std::string bad = good;
+                bad.replace(at + 6, 1, "19"); // Bread → Campfire (v18-only)
+                const auto lineEnd = bad.find('\n', at);
+                const auto lastSp = bad.rfind(' ', lineEnd);
+                bad.replace(lastSp + 1, lineEnd - lastSp - 1,
+                            std::to_string(CAMPFIRE_START_DUR)); // fuel valid
+                const std::filesystem::path badPath =
+                    upgDir / "v17_with_campfire.apoc";
+                {
+                    std::ofstream o(badPath,
+                                    std::ios::binary | std::ios::trunc);
+                    o << bad;
+                }
+                SaveState bads;
+                check(!saveRead(badPath, bads),
+                      "v17 slot naming the v18-only Campfire (19) rejected");
+            }
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -764,7 +827,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v1..v17 upgrades + item-type value gate, "
+                    "v1..v18 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

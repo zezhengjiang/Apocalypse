@@ -213,7 +213,7 @@ void Game::startRun() {
     // The world's loot lives in CHESTS now (generated below); ground items
     // remain only for what ENEMIES drop during a run, so the floor starts
     // empty and every pickup was either opened or dropped on purpose.
-    groundItems_.clear();
+    groundItems_.clear(); // no armed trap / lit fire from the previous run
     generateChests(chests_);           // deterministic containers + contents
     generateNPCs(npcs_);               // deterministic NPCs in safe rooms
     generateBuildings(buildings_, chests_, npcs_); // after loot/NPCs (no overlap)
@@ -237,6 +237,7 @@ void Game::startRun() {
     pickupIdx_ = -1;
     talkNpcIdx_ = -1; // no survivor under the fresh spawn
     chestIdx_ = -1;   // no chest under the fresh spawn
+    campfireBurnCd_ = 0.f; // fuel accumulators reset with the run (v18)
     pickupTimer_ = 0;
     toastTimer_ = 0.f;
     autoSaveTimer_ = 0.f; // periodic autosave restarts with each run
@@ -267,7 +268,8 @@ void Game::startRun() {
 void Game::updateGame(float dt) {
     updateAutosave(dt);
     updateClock(dt);
-    updateTorchBurn(dt); // Task 4: this frame's darkness decides the burn
+    updateTorchBurn(dt);    // Task 4: this frame's darkness decides the burn
+    updateCampfireBurn(dt); // v18: placed fires spend fuel past dusk as well
     const auto [dirR, dirC] = updateInput();
     const auto [rr, rc, roomChanged] = updateDistrictAndRoom(dt);
     updateHorde(); // AFTER the district resolve: the denial reads this room

@@ -457,21 +457,28 @@ bool Game::placeTrap() {
     if (st.count <= 0 || !itemPlaceable(st.type))
         return false;
     if (inBuilding_ >= 0) {
-        toast_ = lang_ == Lang::ZH ? "室内无法布置陷阱"
-                                   : "Can't set a trap indoors";
+        toast_ = lang_ == Lang::ZH ? "室内无法放置"
+                                   : "Can't set that indoors";
         toastTimer_ = 1.4f;
         audio_.play(Sfx::Fail, 1.f);
         return true; // the keypress was an answer; nothing was spent
     }
     const float cx = player_.x;
     const float cy = player_.y + sprites_.drawHeight() * 0.5f;
-    groundItems_.push_back({st.type, cx - ITEM_BOX * 0.5f,
-                            cy - ITEM_BOX * 0.5f, 0});
+    const ItemType what = st.type; // capture BEFORE the stack may clear
+    // Fuel rides the standard `dur` field (v14+ gitem shape): the bear trap
+    // is a one-shot with dur 0, the campfire starts full (CAMPFIRE_START_DUR).
+    groundItems_.push_back({what, cx - ITEM_BOX * 0.5f,
+                            cy - ITEM_BOX * 0.5f,
+                            itemDef(what).durability});
     --st.count;
     if (st.count <= 0)
         st = ItemStack{}; // armed copy lives on the floor, slot is free
-    toast_ = lang_ == Lang::ZH ? "捕兽夹已布下（一次性）"
-                               : "Trap armed (one use)";
+    toast_ = lang_ == Lang::ZH
+                 ? (what == ItemType::Campfire ? "篝火已点燃（会烧完）"
+                                               : "捕兽夹已布下（一次性）")
+                 : (what == ItemType::Campfire ? "Campfire lit (burns down)"
+                                               : "Trap armed (one use)");
     toastTimer_ = 1.4f;
     audio_.play(Sfx::Confirm, 1.f);
     return true;
@@ -522,6 +529,77 @@ void Game::updateTraps() {
     }
 }
 
+// ── Campfires: burn fuel past dusk ────────────────────────────────────
+// The two-way half of the fire: standing IN its light is free, but the fire
+// itself pays CAMPFIRE_BURN_TICK_SEC of fuel per point, all night, whether
+// or not anyone is home — daylight is free (the SAME burnGate the torch
+// uses, held hard-wired true: a fire is always "in hand" where it stands).
+// Fuel lives on the ground row's `dur` (v14+ gitem line, save truth); a fire
+// that reaches 0 is ERASED here — a fuel-bearing row with dur 0 would be
+// rejected by the loader, so "burned out" must mean "gone", not "empty".
+void Game::updateCampfireBurn(float dt) {
+    if (!burnGate(darkness(), true))
+        return; // daylight / dusk floor: free fuel, exactly like the torch
+    campfireBurnCd_ += dt;
+    bool burnedOut = false;
+    while (campfireBurnCd_ >= CAMPFIRE_BURN_TICK_SEC) {
+        campfireBurnCd_ -= CAMPFIRE_BURN_TICK_SEC; // keep the overshoot: no drift
+        // Index scan: the erase below shifts later rows, so re-walk from 0
+        // after every removal rather than trusting an iterator mid-tick.
+        for (std::size_t i = 0; i < groundItems_.size();) {
+            GroundItem& g = groundItems_[i];
+            if (g.type != ItemType::Campfire || g.durability <= 0) {
+                ++i;
+                continue;
+            }
+            if (--g.durability > 0) {
+                ++i;
+                continue;
+            }
+            groundItems_.erase(
+                groundItems_.begin() + static_cast<std::ptrdiff_t>(i));
+            burnedOut = true;
+        }
+    }
+    if (burnedOut) {
+        toast_ = lang_ == Lang::ZH ? "篝火熄灭了" : "The campfire burned out";
+        toastTimer_ = CAMPFIRE_OUT_TOAST_SEC;
+    }
+}
+
+// ── Campfires: the light you don't carry ──────────────────────────────
+// TRUE while a fuelled fire burns within CAMPFIRE_LIGHT_RADIUS of your box
+// — the predicate the lantern pool reads to take the torch-sized radius
+// WITHOUT the torch's price: the `lit` mark stays bound to a HELD torch
+// alone (see the updateEnemies call below), so a fire beside you lights the
+// world and tells the zombies nothing. Outdoor-only twice over: placement
+// refuses interiors (placeTrap) and stepping inside a building leaves the
+// fire behind — interiors are a separate coordinate space, so an overlap
+// there would be a phantom light.
+bool Game::litByCampfire() const {
+    if (inBuilding_ >= 0)
+        return false;
+    const float halfW = sprites_.halfWidth();
+    const float drawH = sprites_.drawHeight();
+    const float pl = player_.x - halfW, pr = player_.x + halfW;
+    const float pt = player_.y, pb = player_.y + drawH;
+    for (const GroundItem& g : groundItems_) {
+        if (g.type != ItemType::Campfire || g.durability <= 0)
+            continue; // burned out (or erased): no light
+        const float cl = g.x, cr = g.x + ITEM_BOX;
+        const float ct = g.y, cb = g.y + ITEM_BOX;
+        // Gap between the two boxes on each axis (0 when they overlap):
+        // circle-to-box distance, so "within the radius" hugs the flame
+        // instead of rewarding a centre point the player can stand on.
+        const float gx = std::max(0.f, std::max(cl - pr, pl - cr));
+        const float gy = std::max(0.f, std::max(ct - pb, pt - cb));
+        if (gx * gx + gy * gy <=
+            CAMPFIRE_LIGHT_RADIUS * CAMPFIRE_LIGHT_RADIUS)
+            return true;
+    }
+    return false;
+}
+
 bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
     // Interiors are their own map: the district's zombies stay outside (they
     // have no interior to path through, and a horde phasing through a wall
@@ -546,6 +624,9 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
     // The lantern predicate is read HERE, not inlined: burnGate is the same
     // one the fuel bar and the light pool use, so "lit" in the sim and "lit"
     // on screen are one fact. Cost is scoped to night by litMul inside.
+    // A campfire deliberately does NOT join this predicate: light you leave
+    // standing on the ground is not a signal you carry (see litByCampfire),
+    // so only a HELD torch ever marks you to the horde.
     const float enemyDmg = updateEnemies(enemies_, player_.x, player_.y,
                                           sprites_.halfWidth(),
                                           sprites_.drawHeight(), dt,

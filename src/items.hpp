@@ -35,6 +35,8 @@ enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      Antiseptic, // Consumable, heal 7 — the herb line's alcohol answer
                      // ── combat prep: the placed trap (append-only, v17) ──
                      BearTrap,   // Placeable: E outdoors sets it, one use
+                     // ── combat prep: the placed fire (append-only, v18) ──
+                     Campfire,   // Placeable: outdoor night light, burns fuel
                      Count };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables

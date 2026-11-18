@@ -1293,9 +1293,27 @@ int Game::contentSelfTest() {
             }
         }
         check(trapSeen, "the bear trap recipe is registered");
+
+        bool fireSeen = false;
+        for (int i = 0; i < recipeCount(); ++i) {
+            const Recipe& r = recipeAt(i);
+            if (r.out == ItemType::Campfire) {
+                fireSeen = true;
+                int pl = 0, cl = 0;
+                for (const RecipeInput& in : r.in) {
+                    if (in.type == ItemType::Plank)
+                        pl = in.count;
+                    else if (in.type == ItemType::Cloth)
+                        cl = in.count;
+                }
+                check(pl == 1 && cl == 1 && r.outCount == 1,
+                      "recipe table: Plank ×1 + Cloth ×1 → Campfire ×1");
+            }
+        }
+        check(fireSeen, "the campfire recipe is registered");
     }
 
-    // ── Placeable accounting: exactly one type, exactly one chip ──
+    // ── Placeable accounting: two types (trap + campfire), both chipped ──
     {
         int placeables = 0;
         for (int i = 0; i < static_cast<int>(ItemType::Count); ++i) {
@@ -1303,13 +1321,22 @@ int Game::contentSelfTest() {
                 ItemCategory::Placeable)
                 ++placeables;
         }
-        check(placeables == 1, "exactly one Placeable (the bear trap)");
+        check(placeables == 2,
+              "exactly two Placeables (the bear trap and the campfire)");
         check(craftRowStats(true, itemDef(ItemType::BearTrap)).find("放置") !=
                   std::string::npos,
               "ZH chip: E 放置");
         check(craftRowStats(false, itemDef(ItemType::BearTrap)).find("place") !=
                   std::string::npos,
               "EN chip: E: place");
+        // The campfire carries fuel in `dur`, so its chip must also print the
+        // burn time — the number the player is about to spend.
+        check(craftRowStats(true, itemDef(ItemType::Campfire)).find("燃") !=
+                  std::string::npos,
+              "ZH campfire chip states the burn time (燃 …)");
+        check(craftRowStats(false, itemDef(ItemType::Campfire)).find("burn") !=
+                  std::string::npos,
+              "EN campfire chip states the burn time (burn …)");
         check(craftRowStats(true, itemDef(ItemType::Cloth)).empty(),
               "plain material chip stays empty");
     }
@@ -1319,7 +1346,7 @@ int Game::contentSelfTest() {
                     "content recipes, poultice heal, rope/spear/antiseptic, "
                     "v9 round-trip, craft window pins, building laws, "
                     "workshop repair, clinic cot, infected body types, "
-                    "bear-trap recipe + Placeable chip)\n");
+                    "bear-trap + campfire recipes, two Placeable chips)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

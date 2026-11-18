@@ -275,13 +275,17 @@ void Game::renderGameAndPause(float dt) {
     // current target. Stepping every frame keeps the state a function of the
     // target; the no-post path below simply never reads it (no pool by
     // design), and a dead target only costs idle step-toward-target math.
-    // The TARGET comes from the pure helper (selected torch →
-    // LIGHT_RADIUS_TORCH_NIGHT, else LANTERN_RADIUS_NIGHT — both lerped on
-    // darkness(), day == DAY for either hand) and the radius eases toward it
-    // at LIGHT_R_SMOOTH_STEP per frame so flipping the hotbar never pops the
-    // pool. Purely visual: lightROut_ never reaches the save; < 0 = not
-    // settled yet (first frame snaps).
-    const float lightTarget = lanternTargetRadius(dark, torchHeld(inv_));
+    // The TARGET comes from the pure helper (selected torch OR a burning
+    // campfire at your feet → LIGHT_RADIUS_TORCH_NIGHT, else
+    // LANTERN_RADIUS_NIGHT — both lerped on darkness(), day == DAY for
+    // either hand) and the radius eases toward it at LIGHT_R_SMOOTH_STEP per
+    // frame so flipping the hotbar never pops the pool. The campfire joins
+    // the OR here ONLY: it buys the torch-sized pool without the `lit` mark
+    // (updateEnemies reads burnGate alone), which is the whole point of the
+    // fire — light you don't carry. Purely visual: lightROut_ never reaches
+    // the save; < 0 = not settled yet (first frame snaps).
+    const float lightTarget =
+        lanternTargetRadius(dark, torchHeld(inv_) || litByCampfire());
     if (lightROut_ < 0.f)
         lightROut_ = lightTarget;
     else

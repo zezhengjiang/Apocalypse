@@ -193,6 +193,60 @@ int Game::nightSelfTest() {
               "the chase cap itself stays under the player's sprint");
     }
 
+    // ── 1c-bis. The campfire buys light WITHOUT the torch's mark ──
+    //    `lit` is read at exactly one call site — the updateEnemies argument
+    //    inside updateEnemiesStep — and the campfire deliberately does not
+    //    join it: a fire STANDING on the ground widens the lantern pool
+    //    (game_world_night) but must never hand the horde its night step.
+    //    Drive the REAL member, not the free function, so the wiring itself
+    //    is measured: the same lane twice, with a lit fire at the player's
+    //    feet and without one. A mutation that folds campfire light into
+    //    `lit` speeds the second lane by TORCH_NIGHT_SPEED_MULT and fails
+    //    here; litByCampfire is asserted directly too, so a predicate that
+    //    silently returns false can't hide that mutation from this test.
+    {
+        inBuilding_ = -1; // outdoors: placement is outdoor-only (placeTrap)
+        const auto stepForReal = [&](bool withFire) {
+            groundItems_.clear();
+            player_.x = kPX; // the lane's fixed scene: the fire is placed
+            player_.y = kPY; // where this helper's own coords say the player
+            if (withFire)
+                groundItems_.push_back(
+                    {ItemType::Campfire, kPX - ITEM_BOX * 0.5f,
+                     kPY + drawH * 0.5f - ITEM_BOX * 0.5f,
+                     CAMPFIRE_START_DUR});
+            check(withFire == litByCampfire(),
+                  "litByCampfire: true with a fire at your feet, false without");
+            timeOfDay_ = MC_NIGHT_START_T + 0.025f; // 21:36 — deep night
+            lastBlockR_ = lastBlockC_ = -1; // district() clamps to (0,0):
+                                            // Hazard, so no safe-heal skew
+            state_ = GameState::Game;
+            enemies_.clear();
+            Enemy e;
+            e.id = idSham;
+            e.x = kPX;
+            e.y = 100.f;
+            e.hp = enemyMaxHp(idSham);
+            e.alive = true;
+            e.alerted = true;
+            e.attackCd = 999.f; // no bite: this lane measures SPEED only
+            e.rng = e.id | 1u;
+            enemies_.push_back(e);
+            const float hpBefore = survival_.health;
+            const bool survived = updateEnemiesStep(kDt, false, 0, 0);
+            const float moved = enemies_.empty() ? 0.f : enemies_[0].y - 100.f;
+            check(survived && survival_.health == hpBefore,
+                  "an out-of-reach shambler never lands a bite in the lane");
+            groundItems_.clear();
+            enemies_.clear();
+            return moved;
+        };
+        const float noFire = stepForReal(false);
+        const float litFire = stepForReal(true);
+        check(inRange(litFire, noFire),
+              "a lit campfire never marks you (the sim lane is unchanged)");
+    }
+
     // ── 1a-bis. Gait and weight: the other half of a body's identity ──
     //    Every body now also OWNS an animation cadence and a knockback
     //    weight, both derived from the same id. The pure helpers are pinned
@@ -1263,7 +1317,7 @@ int Game::nightSelfTest() {
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
                     "safe-heal/dusk-hint-window/night-drops/"
                     "survival-economy+dehydration/rest-until-dawn/"
-                    "midnight-horde/bear-trap "
+                    "midnight-horde/bear-trap/campfire-unmarked "
                     "asserted at noon, dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);

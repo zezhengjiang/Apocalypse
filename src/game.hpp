@@ -111,7 +111,8 @@ private:
     void updateCombat(float dt);        // BEFORE updateEnemiesStep (kill lands first)
     void updateSurvivalStep(float dt, const sf::Vector2f& before, bool sprint);
     bool updateEnemiesStep(float dt, bool roomChanged, int rr, int rc); // false ⇒ death frame
-    void updateTraps();                 // bear traps snap on overlapping bodies
+    void updateTraps();                 // placed traps snap on overlapping bodies
+    void updateCampfireBurn(float dt);  // each lit campfire spends fuel at night
     void updatePickup();                // recompute target + hold-E grab
     void updateNPCTalk();               // recompute talk target every frame
     void updateChestTarget();
@@ -125,7 +126,8 @@ private:
     bool useChapelVigil();                // E at the altar: meters -> health
     void updateTriageTarget();            // clinic triage cot under the player
     bool useClinicTriage();               // E at the cot: meters -> wound closed
-    bool placeTrap();                     // E outdoors: set the selected trap
+    bool placeTrap();                     // E outdoors: set the selected Placeable
+    bool litByCampfire() const;           // burning fire within CAMPFIRE_LIGHT_RADIUS
     void updateBuildingTarget();          // door under the player
     void enterBuilding(int idx);          // step inside (generates the interior)
     void exitBuilding();                  // back out at the door
@@ -540,6 +542,11 @@ private:
     // read — dead state, removed in the same batch's self-audit).
     float torchBurnCd_    = 0.f; // -> 0 at the tick boundary (subtracts the
                                  // TICK, keeps the overshoot: no drift
+    // Campfire fuel accumulator — the same counter pattern as torchBurnCd_
+    // (runtime-only; each fire's `dur` on the ground row is the serialized
+    // truth, save v14+). ONE shared Cd_: fires burn in lockstep, and the
+    // tick subtracts rather than resets so no overshoot drifts.
+    float campfireBurnCd_ = 0.f;
     // Eased night factor in [0,1] — smoothstep ramps at 06:00/21:00, night
     // floor with a midnight swell, wrap-around at midnight. Pure, no side
     // effects; the ramp and the overlay palette live together next to the

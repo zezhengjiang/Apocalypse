@@ -46,8 +46,8 @@ PLACEHOLDERS = ["Cloth", "Plank", "MetalParts", "Alcohol", "Bat", "IronPipe",
                 "Knife", "Bandage", "Torch", "Herb", "Poultice",
                 # content batch 2: rope → spear line + the antiseptic heal
                 "Rope", "Spear", "Antiseptic",
-                # combat prep: the placed bear trap
-                "BearTrap"]
+                # combat prep: the placed bear trap + campfire
+                "BearTrap", "Campfire"]
 
 MIN_SIDE = 64        # 2x the 32 px hotbar box: the floor for high-DPI use
 MIN_PARTIAL = 20     # see the note in the report about rectilinear icons

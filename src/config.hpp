@@ -433,6 +433,27 @@ constexpr float TRAP_STUN_SEC = 2.5f;  // pinned long enough to finish or flee
 static_assert(TRAP_DAMAGE > 0.f && TRAP_STUN_SEC > 0.f,
               "a bear trap must actually damage and hold");
 
+// ── Campfires (the second placed tool: light without the mark) ─────────────
+// Crafted from Plank ×1 + Cloth ×1, set outdoors with E like the trap, and
+// never recovered. While a lit fire burns within CAMPFIRE_LIGHT_RADIUS of
+// you at night, your lantern pool takes the TORCH-sized radius — you see
+// further — but the torch's PRICE (the `lit` mark that makes every zombie
+// step × TORCH_NIGHT_SPEED_MULT) stays attached to a HELD torch alone: the
+// flame standing on the ground is not in your hands, so a fire is light you
+// pay for, not a signal you carry. The economy is two-way on purpose: the
+// fire burns fuel only past the dusk floor (burnGate — daylight is free),
+// one fuel point per half-second, whether or not you are standing beside
+// it; it is stationary, outdoor-only, one-place, and competes with the bear
+// trap and the Iron Pipe for the same planks.
+constexpr float CAMPFIRE_BURN_TICK_SEC = 0.5f; // one fuel point per half-second
+constexpr int   CAMPFIRE_START_DUR     = 480;  // 240 s of night ≈ a whole night
+constexpr float CAMPFIRE_LIGHT_RADIUS  = 120.f; // px from the fire's box
+constexpr float CAMPFIRE_OUT_TOAST_SEC = 2.0f;  // 篝火熄灭了 / The campfire burned out
+static_assert(CAMPFIRE_BURN_TICK_SEC > 0.f && CAMPFIRE_START_DUR > 0 &&
+                  CAMPFIRE_LIGHT_RADIUS > 0.f &&
+                  CAMPFIRE_OUT_TOAST_SEC > 0.f,
+              "a campfire must burn for a real time and light a real area");
+
 // ── Attack VFX (tools/generate_effects.py → models/effects/*.png) ──────────────
 // Spawned ONLY by a swing (slash) and a connect (impact + sparks), so a
 // frame with no input costs one integer compare — see fxLive_ in game_fx.cpp.
