@@ -35,6 +35,12 @@ struct Survival {
     float starveTimer = 0.f; // starvation damage (4 s, food = 0)
     float dehydrateTimer = 0.f; // dehydration damage (4 s, thirst = 0)
     float safeTimer   = 0.f; // safe-zone rest heal (2 s, ×NIGHT_SAFE_HEAL_MULT when dark)
+    // Bleeding (brute / elite bites): a stack counter and the drain clock.
+    // Unlike the three timers above this state PERSISTS until treated — it is
+    // the one wound a save must remember (v16 fields). It ticks toward
+    // MC_BLEED_FLOOR_HP, never below, so it can cripple but never kill.
+    int     bleedStacks = 0;   // 0..MC_BLEED_MAX_STACKS
+    float   bleedTimer  = 0.f; // seconds since the last drain tick
 
     bool dead() const { return health <= 0.f; }
 
@@ -89,3 +95,26 @@ enum class VigilResult {
     TooThirsty
 };
 VigilResult keepVigil(Survival& s, bool night);
+
+// ── Bleeding: a heavy bite leaves a wound that keeps costing HP ────────
+// addBleed() is the only way a wound enters the game (Game calls it with
+// bleedStacksFromBites after the enemy step). It is idempotent at the cap: a
+// fourth brute bite cannot make the wound worse, and the drain clock keeps
+// its phase instead of restarting (so the wound cannot be stalled by adding
+// more stacks). stopBleeding() is the cure and reports whether it changed
+// anything, so a bandage at full HP with no wound is not silently eaten.
+void addBleed(Survival& s, int stacks);
+bool stopBleeding(Survival& s);
+
+// Clinic triage: both survival meters pay to close the wound without an
+// item. All-or-nothing BEFORE any meter moves — no bleeding, too hungry or
+// too thirsty all leave Survival untouched. On success the wound is closed
+// and TRIAGE_HEAL HP come back (capped at max). This is the clinic's second
+// verb and the only reason a player with no dressings can stop the drain.
+enum class TriageResult {
+    Ok,
+    NotBleeding,
+    TooHungry,
+    TooThirsty
+};
+TriageResult treatBleeding(Survival& s);

@@ -1195,6 +1195,58 @@ int Game::contentSelfTest() {
               "the chapel altar is clear of loot, walls and the exit in every layout");
     }
 
+    // ── Clinic triage cot: the clinic's second verb ─────────────────────
+    // Same clearance law as the altar: only clinics have a cot, every plan
+    // has one, and it never sits inside a wall, a chest or the exit lane.
+    {
+        const auto hit = [](float ax, float ay, float aw, float ah,
+                            const sf::FloatRect& r) {
+            return ax < r.position.x + r.size.x && ax + aw > r.position.x &&
+                   ay < r.position.y + r.size.y && ay + ah > r.position.y;
+        };
+        const sf::FloatRect exitLane({340.f, 560.f}, {120.f, 224.f});
+        bool cotOk = true;
+        for (int k = 0; k < BK_COUNT; ++k)
+            for (int layout = 0; layout < BK_LAYOUTS; ++layout) {
+                float cx = 0.f, cy = 0.f;
+                const bool has = buildingClinicTriageSpot(k, layout, cx, cy);
+                if (k != BK_CLINIC) {
+                    if (has)
+                        cotOk = false;
+                    continue;
+                }
+                if (!has) {
+                    cotOk = false;
+                    continue;
+                }
+                const float x = cx - TRIAGE_COT_HALF;
+                const float y = cy - TRIAGE_COT_HALF;
+                const float w = TRIAGE_COT_HALF * 2.f;
+                const float h = TRIAGE_COT_HALF * 2.f;
+                if (x < 60.f || y < 60.f || x + w > INTERIOR_PX - 60.f ||
+                    y + h > INTERIOR_PX - 60.f)
+                    cotOk = false;
+                if (hit(x, y, w, h, exitLane))
+                    cotOk = false;
+                std::vector<sf::FloatRect> walls;
+                buildInteriorWalls(BK_CLINIC, layout, walls);
+                for (const sf::FloatRect& wall : walls)
+                    if (hit(x, y, w, h, wall))
+                        cotOk = false;
+                Building clinic;
+                clinic.kind = BK_CLINIC;
+                clinic.layout = layout;
+                clinic.condition = BCOND_STOCKED; // all four spots exist
+                generateBuildingInterior(clinic, 4);
+                for (const Chest& c : clinic.chests)
+                    if (hit(x, y, w, h,
+                            sf::FloatRect({c.x, c.y}, {ITEM_BOX, ITEM_BOX})))
+                        cotOk = false;
+            }
+        check(cotOk,
+              "the clinic cot is clinic-only, in every layout, and clear of loot/walls/exit");
+    }
+
     // ── Infected body types in the generated world ──────────────────────
     // The variant is derived from the serialized id, so generation is the
     // only place the world (not a hand-built test fixture) can prove all
@@ -1225,7 +1277,7 @@ int Game::contentSelfTest() {
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
                     "v9 round-trip, craft window pins, building laws, "
-                    "workshop repair, infected body types)\n");
+                    "workshop repair, clinic cot, infected body types)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

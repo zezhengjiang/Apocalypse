@@ -283,6 +283,7 @@ void Game::updateGame(float dt) {
     updateShopTarget();      // …and the shop barter counter (inside only)
     updateSalvageTarget();   // …and the warehouse salvage press (inside only)
     updateVigilTarget();     // …and the chapel vigil altar (inside only)
+    updateTriageTarget();    // …and the clinic triage cot (inside only)
     updateBuildingTarget(); // …and the door under the player (outside only)
     updateHudTimers(dt);
     updateCamera(dt);

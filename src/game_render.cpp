@@ -1101,4 +1101,66 @@ void Game::drawInterior(sf::RenderTarget& target) {
             target.draw(ct.text);
         }
     }
+
+    // The clinic triage cot is the clinic's second verb (see treatBleeding):
+    // a low treatment bed with a red cross. It is furniture, not stock, so
+    // every condition keeps it. The hint prints whether there is a wound to
+    // close and the exact meter price; a refusal costs nothing.
+    float cx = 0.f, cy = 0.f;
+    if (buildingClinicTriageSpot(kind, layout, cx, cy)) {
+        const bool bleeding = survival_.bleedStacks > 0;
+        const sf::Color edge = triageNear_ ? sf::Color(150, 236, 214, 235)
+                                           : sf::Color(44, 58, 58, 230);
+        sf::RectangleShape frame({48.f, 20.f});
+        frame.setPosition({cx - 24.f, cy - 8.f});
+        frame.setFillColor(sf::Color(64, 76, 78));
+        frame.setOutlineColor(edge);
+        frame.setOutlineThickness(2.f);
+        target.draw(frame);
+        sf::RectangleShape mattress({40.f, 12.f});
+        mattress.setPosition({cx - 20.f, cy - 6.f});
+        mattress.setFillColor(sf::Color(206, 222, 218));
+        target.draw(mattress);
+        sf::RectangleShape pillow({10.f, 8.f});
+        pillow.setPosition({cx - 17.f, cy - 4.f});
+        pillow.setFillColor(sf::Color(238, 242, 238));
+        target.draw(pillow);
+        // Red cross on the foot of the cot: the room's medical marker.
+        sf::RectangleShape crossV({4.f, 12.f});
+        crossV.setPosition({cx + 8.f, cy - 5.f});
+        crossV.setFillColor(sf::Color(198, 54, 48));
+        target.draw(crossV);
+        sf::RectangleShape crossH({12.f, 4.f});
+        crossH.setPosition({cx + 4.f, cy - 1.f});
+        crossH.setFillColor(sf::Color(198, 54, 48));
+        target.draw(crossH);
+        if (triageNear_ && uiFontOk_) {
+            const int costH = static_cast<int>(TRIAGE_HUNGER_COST);
+            const int costT = static_cast<int>(TRIAGE_THIRST_COST);
+            const int heal = static_cast<int>(TRIAGE_HEAL);
+            const std::string hint =
+                bleeding
+                    ? (lang_ == Lang::ZH
+                           ? std::string("E 处理伤口 · -") +
+                                 std::to_string(costH) + " 饥饿/-" +
+                                 std::to_string(costT) + " 口渴 → 止血 +" +
+                                 std::to_string(heal) + " 生命"
+                           : std::string("E: treat wound · -") +
+                                 std::to_string(costH) + " hunger/-" +
+                                 std::to_string(costT) + " thirst → close +" +
+                                 std::to_string(heal) + " HP")
+                    : (lang_ == Lang::ZH
+                           ? "E 处理伤口（当前没有流血）"
+                           : "E: treat wound (no bleeding now)");
+            CachedText ct = cachedText(uiFont_, hint, 14);
+            ct.text.setFillColor(bleeding ? sf::Color(150, 236, 214, 235)
+                                          : sf::Color(150, 170, 168, 220));
+            const float hw = ct.bounds.size.x;
+            const float tx =
+                std::clamp(cx - hw * 0.5f - ct.bounds.position.x, 16.f,
+                           INTERIOR_PX - hw - 16.f);
+            placeText(ct, tx, cy + 34.f);
+            target.draw(ct.text);
+        }
+    }
 }

@@ -49,6 +49,22 @@ constexpr float MC_STARVE_FLOOR_HP = 1.f;   // Normal difficulty: stops at 1 HP
 // the same floor. Both empty → both rules tick. Neither alone can kill.
 constexpr float MC_DEHYDRATE_INTERVAL = 4.f;
 constexpr float MC_DEHYDRATE_FLOOR_HP = 1.f;
+// ── Bleeding (the first persistent wound) ────────────────────────────────
+// A brute's bite leaves one bleeding stack, an elite's two (cap 3). Each
+// stack drains 1 HP every MC_BLEED_TICK_SEC, stopping at MC_BLEED_FLOOR_HP
+// exactly like starvation and dehydration: a wound never kills on its own,
+// but it out-runs natural regeneration and leaves you one bite from death.
+// Bandage / Antiseptic / Medkit close it in the field; the clinic cot is the
+// no-supply fallback and the clinic's second verb (see treatBleeding).
+constexpr int   MC_BLEED_MAX_STACKS  = 3;
+constexpr float MC_BLEED_TICK_SEC    = 8.f;
+constexpr float MC_BLEED_HP_PER_TICK = 1.f;
+constexpr float MC_BLEED_FLOOR_HP    = 1.f;
+// Clinic triage: both survival meters pay for closing the wound without
+// spending a dressing item. Atomic like the vigil: a refusal costs nothing.
+constexpr float TRIAGE_HUNGER_COST = 4.f;
+constexpr float TRIAGE_THIRST_COST = 4.f;
+constexpr float TRIAGE_HEAL        = 2.f;
 constexpr float MC_SPRINT_FOOD_MIN = 7.f;   // sprint needs food > 6
 // ── Sleep (R in a Safe district at night) ────────────────────────────────
 // Skips the rest of the night to 06:00: the dangerous hours pass without
@@ -324,6 +340,10 @@ constexpr float ENEMY_BRUTE_SPEED_MULT  = 0.80f;
 constexpr float ENEMY_BRUTE_HP_MULT     = 2.20f; // 44 HP: a real commitment
 constexpr float ENEMY_BRUTE_DAMAGE_MULT = 1.50f;
 constexpr float ENEMY_BRUTE_SCALE       = 1.15f; // bulky, below the elite 1.4
+// A heavy bite opens a wound: the brute leaves one bleeding stack, the elite
+// two. Shamblers and runners never do. See MC_BLEED_* in the survival block.
+constexpr int   ENEMY_BRUTE_BLEED_STACKS = 1;
+constexpr int   ENEMY_ELITE_BLEED_STACKS = 2;
 constexpr float ENEMY_CHASE_SPEED_CAP   = MOVE_SPEED * MC_SPRINT_FACTOR * 0.98f;
 // Identity is more than a stat block: each body also owns a GAIT and a
 // WEIGHT. The gait multiplies the walk-cycle CADENCE only (never the chase

@@ -239,6 +239,11 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 // rule again — a refusal is an answer, not a fall-through.
                 useChapelVigil();
                 return;
+            } else if (triageNear_) {
+                // A clinic cot: E treats a bleeding wound for meters. The
+                // clinic's second verb, same refusal rule as the others.
+                useClinicTriage();
+                return;
             } else if (buildingIdx_ >= 0) {
                 // A door under the player: step inside. Below the fast verbs
                 // (loot, containers, survivors) for the same reason they rank

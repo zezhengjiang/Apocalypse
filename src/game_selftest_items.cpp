@@ -538,6 +538,69 @@ int Game::itemsSelfTest() {
                   "torch refused by E (Material — hand-off is the craft panel; count intact)");
         }
 
+        // (e2) Wounds: the dressing table + the full-HP exception.
+        //      Only the three real dressings close a wound; a poultice heals
+        //      but leaves it, which is what keeps the clinic cot relevant.
+        {
+            check(itemStopsBleeding(ItemType::Bandage) &&
+                      itemStopsBleeding(ItemType::Antiseptic) &&
+                      itemStopsBleeding(ItemType::Medkit),
+                  "bandage, antiseptic and medkit close a wound");
+            check(!itemStopsBleeding(ItemType::Poultice) &&
+                      !itemStopsBleeding(ItemType::Bread) &&
+                      !itemStopsBleeding(ItemType::Cloth),
+                  "poultice / food / materials do NOT close a wound");
+
+            // A wound at FULL health still needs the dressing: the item is
+            // consumed even though no HP can be restored.
+            Survival full{};
+            full.health = MC_HP_MAX;
+            addBleed(full, 1);
+            inv_ = Inventory{};
+            inv_.add(ItemType::Bandage, -1);
+            inv_.selected = 0;
+            const bool curedAtFull = useSelected(inv_, full);
+            check(curedAtFull && full.bleedStacks == 0 &&
+                      full.health == MC_HP_MAX && inv_.slots[0].count == 0,
+                  "bandage at full HP still closes a wound (count spent)");
+
+            // …and the same press with NO wound is refused, so a bandage is
+            // never silently burned at full health.
+            Survival clean{};
+            clean.health = MC_HP_MAX;
+            inv_ = Inventory{};
+            inv_.add(ItemType::Bandage, -1);
+            inv_.selected = 0;
+            check(!useSelected(inv_, clean) && inv_.slots[0].count == 1,
+                  "bandage at full HP without a wound is refused");
+
+            // Poultice heals but does not close: the wound survives.
+            Survival poul{};
+            poul.health = 3.f;
+            addBleed(poul, 1);
+            inv_ = Inventory{};
+            inv_.add(ItemType::Poultice, -1);
+            inv_.selected = 0;
+            const bool pUsed = useSelected(inv_, poul);
+            check(pUsed &&
+                      poul.health == 3.f + itemDef(ItemType::Poultice).heal &&
+                      poul.bleedStacks == 1,
+                  "poultice heals but leaves the wound open");
+
+            // Antiseptic and medkit close it too (same table, one check).
+            for (ItemType t : {ItemType::Antiseptic, ItemType::Medkit}) {
+                Survival w{};
+                w.health = 1.f;
+                addBleed(w, MC_BLEED_MAX_STACKS);
+                inv_ = Inventory{};
+                inv_.add(t, -1);
+                inv_.selected = 0;
+                check(useSelected(inv_, w) && w.bleedStacks == 0 &&
+                          w.health > 1.f,
+                      "antiseptic / medkit heal and close a wound");
+            }
+        }
+
         // (f) SAVE v6: a crafted result in the slot round-trips.
         inv_ = Inventory{};
         inv_.add(ItemType::Bandage, -1);
@@ -617,11 +680,15 @@ int Game::itemsSelfTest() {
                             if (si >= HOTBAR_SLOTS)
                                 continue; // v11 backpack rows
                         }
-                        // v15 appends the dehydration accumulator to the
-                        // survival line; a real v6 body ended at <safe>.
+                        // v16 appends the bleeding pair; v15 the dehydration
+                        // accumulator. A real v6 body ended at <safe>, so peel
+                        // all three, newest first (the same order save.cpp
+                        // grows them in).
                         if (ln.rfind("survival ", 0) == 0) {
-                            const auto sp = ln.rfind(' ');
-                            ln = ln.substr(0, sp);
+                            for (int peel = 0; peel < 3; ++peel) {
+                                const auto sp = ln.rfind(' ');
+                                ln = ln.substr(0, sp);
+                            }
                         }
                         out2 += ln + "\n";
                     }

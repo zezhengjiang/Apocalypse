@@ -144,6 +144,8 @@ int Game::slotsSelfTest() {
     survival_.hunger.level = 13.f;
     survival_.hunger.saturation = 4.25f;
     survival_.dehydrateTimer = 2.75f; // v15 field: must ride the file
+    survival_.bleedStacks = 2;        // v16 wound pair: must ride the file
+    survival_.bleedTimer = 5.25f;
     inv_.add(ItemType::Water, -1);
     inv_.selected = 3;
     toast_ = "测试 slot round-trip";
@@ -161,6 +163,8 @@ int Game::slotsSelfTest() {
     player_.x = -1.f; // scramble: only the file can restore these
     survival_.health = 1.f;
     survival_.dehydrateTimer = 0.f; // would pass a lazy test if not scrambled
+    survival_.bleedStacks = 0;
+    survival_.bleedTimer = 0.f;
     inv_ = Inventory{};
     toast_ = "scrambled";
     days_ = 7;
@@ -178,6 +182,8 @@ int Game::slotsSelfTest() {
               "hunger round-trip");
         check(survival_.dehydrateTimer == 2.75f,
               "dehydration accumulator round-trip (v15 field)");
+        check(survival_.bleedStacks == 2 && survival_.bleedTimer == 5.25f,
+              "bleed stacks + drain clock round-trip (v16 fields)");
         check(inv_.selected == 3 &&
                   inv_.slots[0].type == ItemType::Water &&
                   inv_.slots[0].count == 1,
@@ -295,6 +301,16 @@ int Game::slotsSelfTest() {
                                   type, static_cast<double>(x),
                                   static_cast<double>(y));
                     l = buf;
+                }
+                // v16 appends the bleeding pair to the survival line; a v≤15
+                // body ended at <dehydrate>. Peel the two new fields FIRST,
+                // then the v15 rule below peels what is left (<dehydrate> for
+                // a v≤14 body). Same structural-trim rule as every growth.
+                if (toVersion < 16 && l.rfind("survival ", 0) == 0) {
+                    auto sp = l.rfind(' ');
+                    l = l.substr(0, sp); // bleedTimer
+                    sp = l.rfind(' ');
+                    l = l.substr(0, sp); // bleedStacks
                 }
                 // v15 appends the dehydration accumulator to the survival
                 // line; a v≤14 body ended at <safe>, so peel the last field.
@@ -670,6 +686,26 @@ int Game::slotsSelfTest() {
                   "v14→v15: dehydration timer defaults to 0, payload intact");
         }
 
+        // v15 → v16: the survival line predates the bleeding pair. The same
+        // body stamped v15 must load with no wound and every other value —
+        // including the v15 dehydration accumulator — intact. A real v15 save
+        // had no bleeding to inherit, so 0/0 is the only honest default.
+        {
+            const std::filesystem::path v15Path = upgDir / "old_v15.apoc";
+            {
+                std::ofstream o(v15Path, std::ios::binary | std::ios::trunc);
+                o << strip(15);
+            }
+            SaveState v15s;
+            check(saveRead(v15Path, v15s),
+                  "v15 file parses under the current SAVE_VERSION");
+            check(v15s.survival.bleedStacks == 0 &&
+                      v15s.survival.bleedTimer == 0.f &&
+                      v15s.survival.dehydrateTimer == 2.75f &&
+                      v15s.survival.health == 7.5f,
+                  "v15→v16: wound defaults to none/0, v15 payload intact");
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -691,7 +727,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v1..v15 upgrades + item-type value gate, "
+                    "v1..v16 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

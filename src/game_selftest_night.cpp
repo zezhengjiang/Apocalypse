@@ -275,6 +275,81 @@ int Game::nightSelfTest() {
               "a connect on a shambler is exactly the old ENEMY_KNOCKBACK");
     }
 
+    // ── 1a-ter. Heavy bites wound: the bridge into Survival ────────────
+    //    Only brutes and elites open a bleeding stack; the mark is per-frame
+    //    (cleared for every enemy before the range skip) so a body cannot
+    //    re-open the same wound while standing still. bleedStacksFromBites
+    //    is the exact transition Game calls after the enemy step.
+    {
+        check(enemyBleedStacks(idSham) == 0 && enemyBleedStacks(idRun) == 0 &&
+                  enemyBleedStacks(idBrute) == ENEMY_BRUTE_BLEED_STACKS &&
+                  enemyBleedStacks(ELITE_ID_BIT | idSham) ==
+                      ENEMY_ELITE_BLEED_STACKS,
+              "only brutes and elites open bleeding wounds");
+
+        const auto biteMarks = [&](unsigned id) {
+            std::vector<Enemy> foes(1);
+            Enemy& e = foes[0];
+            e.id = id;
+            e.x = kPX;
+            e.y = kPY - drawH + 10.f; // touching from frame 0
+            e.hp = ENEMY_HP * 100.f;
+            e.alive = true;
+            e.alerted = true;
+            e.attackCd = 0.f;
+            e.rng = e.id | 1u;
+            for (int i = 0; i < 120; ++i) {
+                const float dmg = updateEnemies(
+                    foes, kPX, kPY, halfW, drawH, kDt,
+                    /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+                if (dmg > 0.f) {
+                    // EVERY landed bite sets the mark; the variant table is
+                    // what decides whether the mark becomes a wound. A bite
+                    // that failed to mark returns -2 and fails loudly.
+                    return foes[0].bitThisFrame ? bleedStacksFromBites(foes)
+                                                : -2;
+                }
+            }
+            return -1; // never connected: the caller's check fails
+        };
+        check(biteMarks(idSham) == 0 && biteMarks(idRun) == 0 &&
+                  biteMarks(idBrute) == ENEMY_BRUTE_BLEED_STACKS &&
+                  biteMarks(ELITE_ID_BIT | idSham) ==
+                      ENEMY_ELITE_BLEED_STACKS,
+              "every bite marks, but only brutes/elites leave a wound");
+
+        std::vector<Enemy> mixed(4);
+        mixed[0].id = idBrute;
+        mixed[0].alive = true;
+        mixed[0].bitThisFrame = true;
+        mixed[1].id = ELITE_ID_BIT | idSham;
+        mixed[1].alive = true;
+        mixed[1].bitThisFrame = true;
+        mixed[2].id = idBrute;
+        mixed[2].alive = true;
+        mixed[2].bitThisFrame = false; // a brute that did NOT bite
+        mixed[3].id = idBrute;
+        mixed[3].alive = false;
+        mixed[3].bitThisFrame = true; // a corpse's stale mark
+        check(bleedStacksFromBites(mixed) ==
+                  ENEMY_BRUTE_BLEED_STACKS + ENEMY_ELITE_BLEED_STACKS,
+              "bleedStacksFromBites sums only living, marked bodies");
+
+        // A stale mark must not survive a frame: the clear runs BEFORE the
+        // range skip, so a brute that bit last frame and then walked out of
+        // SIM_RANGE cannot keep re-opening the same wound every frame.
+        std::vector<Enemy> stale(1);
+        stale[0].id = idBrute;
+        stale[0].alive = true;
+        stale[0].bitThisFrame = true;
+        stale[0].x = kPX + 5000.f; // far outside the simulation range
+        stale[0].y = kPY;
+        updateEnemies(stale, kPX, kPY, halfW, drawH, kDt,
+                      /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+        check(!stale[0].bitThisFrame && bleedStacksFromBites(stale) == 0,
+              "a bite mark is cleared every frame, even out of sim range");
+    }
+
     // ── 1b. The torch's price: `lit` multiplies the chase, gated on night ──
     //    The light used to be free. Now holding it at midnight is measurably
     //    worse than shuttering it — and at NOON it changes nothing (the ×1.0
@@ -751,6 +826,90 @@ int Game::nightSelfTest() {
             check(ok.health == 10.f,
                   "thirst > 0 never triggers dehydration damage");
         }
+    }
+
+    // ── 7b. Bleeding: the heavy bite's persistent wound ──────────────────
+    // A brute opens one stack, an elite two, cap three. Each stack costs
+    // HP on a timer toward the same 1-HP floor the starvation mirrors use,
+    // so a wound alone never kills — it erases regen and leaves the next
+    // bite lethal. Dressings clear it; the clinic cot does it for meters.
+    {
+        Survival s{};
+        s.health = 20.f;
+        addBleed(s, ENEMY_BRUTE_BLEED_STACKS);
+        check(s.bleedStacks == 1 && s.bleedTimer == 0.f,
+              "a brute bite opens one bleeding stack");
+        addBleed(s, ENEMY_ELITE_BLEED_STACKS);
+        check(s.bleedStacks == MC_BLEED_MAX_STACKS,
+              "an elite bite adds two, capped at three");
+        addBleed(s, 2);
+        check(s.bleedStacks == MC_BLEED_MAX_STACKS,
+              "more bites cannot push the wound past the cap");
+
+        // Drain arithmetic, isolated from regen: hunger 10 + thirst 10 means
+        // no regen path and no starvation path can touch health here.
+        Survival d{};
+        d.health = 20.f;
+        d.hunger.level = 10.f;
+        d.thirst.level = 10.f;
+        addBleed(d, 2);
+        updateSurvival(d, 0.f, MC_BLEED_TICK_SEC);
+        check(d.health == 20.f - 2.f * MC_BLEED_HP_PER_TICK,
+              "bleeding drains stack-count HP per tick");
+        d.health = MC_BLEED_FLOOR_HP + 1.f;
+        updateSurvival(d, 0.f, MC_BLEED_TICK_SEC);
+        check(d.health == MC_BLEED_FLOOR_HP && !d.dead(),
+              "bleeding stops at the floor and never kills on its own");
+
+        Survival c{};
+        c.health = 20.f;
+        addBleed(c, 1);
+        c.bleedTimer = 3.f;
+        check(stopBleeding(c) && c.bleedStacks == 0 && c.bleedTimer == 0.f,
+              "stopBleeding closes the wound and resets the clock");
+        check(!stopBleeding(c), "stopBleeding reports a no-op on a closed wound");
+
+        // Triage: exact price, exact heal, atomic refusals.
+        Survival t{};
+        t.health = 10.f;
+        t.hunger.level = 20.f;
+        t.thirst.level = 20.f;
+        addBleed(t, 2);
+        check(treatBleeding(t) == TriageResult::Ok &&
+                  t.bleedStacks == 0 &&
+                  t.health == 10.f + TRIAGE_HEAL &&
+                  t.hunger.level == 20.f - TRIAGE_HUNGER_COST &&
+                  t.thirst.level == 20.f - TRIAGE_THIRST_COST,
+              "triage pays both meters, closes the wound and heals");
+
+        Survival nb{};
+        nb.health = 10.f;
+        nb.hunger.level = 20.f;
+        nb.thirst.level = 20.f;
+        check(treatBleeding(nb) == TriageResult::NotBleeding &&
+                  nb.health == 10.f && nb.hunger.level == 20.f &&
+                  nb.thirst.level == 20.f,
+              "triage refuses an unwounded body and spends nothing");
+
+        Survival noH{};
+        noH.health = 10.f;
+        noH.hunger.level = TRIAGE_HUNGER_COST - 1.f;
+        noH.thirst.level = 20.f;
+        addBleed(noH, 1);
+        check(treatBleeding(noH) == TriageResult::TooHungry &&
+                  noH.bleedStacks == 1 && noH.health == 10.f &&
+                  noH.thirst.level == 20.f,
+              "too hungry: wound, thirst and HP all untouched");
+
+        Survival noT{};
+        noT.health = 10.f;
+        noT.hunger.level = 20.f;
+        noT.thirst.level = TRIAGE_THIRST_COST - 1.f;
+        addBleed(noT, 1);
+        check(treatBleeding(noT) == TriageResult::TooThirsty &&
+                  noT.bleedStacks == 1 && noT.health == 10.f &&
+                  noT.hunger.level == 20.f,
+              "too thirsty: wound, hunger and HP all untouched");
     }
 
     // ── 8. Rest until dawn (R): the pacing valve ──────────────────────────

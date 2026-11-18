@@ -325,6 +325,79 @@ bool Game::useChapelVigil() {
     return true;
 }
 
+// ── Clinic triage: target + cot action ─────────────────────────────────
+// The same reach square as every other station. Only a clinic has a cot;
+// condition never removes it (the cot is furniture, not stock).
+void Game::updateTriageTarget() {
+    triageNear_ = false;
+    if (inBuilding_ < 0 || inBuilding_ >= static_cast<int>(buildings_.size()))
+        return;
+    const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
+    float cx = 0.f, cy = 0.f;
+    if (!buildingClinicTriageSpot(bd.kind, bd.layout, cx, cy))
+        return;
+    const float l = player_.x - sprites_.halfWidth();
+    const float r = player_.x + sprites_.halfWidth();
+    const float t = player_.y;
+    const float b = player_.y + sprites_.drawHeight();
+    const float bl = cx - TRIAGE_COT_HALF - ITEM_PICKUP_TOL;
+    const float bt = cy - TRIAGE_COT_HALF - ITEM_PICKUP_TOL;
+    const float br = cx + TRIAGE_COT_HALF + ITEM_PICKUP_TOL;
+    const float bb = cy + TRIAGE_COT_HALF + ITEM_PICKUP_TOL;
+    triageNear_ = l < br && r > bl && t < bb && b > bt;
+}
+
+// E at the cot. The cost is printed in exact meter points, so the charge is
+// the same number the hint advertises. A refusal still consumes the keypress
+// (same rule as the other stations) and spends nothing.
+bool Game::useClinicTriage() {
+    if (!triageNear_)
+        return false;
+    const int costH = static_cast<int>(TRIAGE_HUNGER_COST);
+    const int costT = static_cast<int>(TRIAGE_THIRST_COST);
+    switch (treatBleeding(survival_)) {
+        case TriageResult::Ok:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("诊所处理伤口：止血 +") +
+                               std::to_string(static_cast<int>(TRIAGE_HEAL)) +
+                               " 生命（饥饿 -" + std::to_string(costH) +
+                               " / 口渴 -" + std::to_string(costT) + "）"
+                         : std::string("Triage: wound closed, +") +
+                               std::to_string(static_cast<int>(TRIAGE_HEAL)) +
+                               " HP (hunger -" + std::to_string(costH) +
+                               ", thirst -" + std::to_string(costT) + ")";
+            toastTimer_ = 2.0f;
+            audio_.play(Sfx::Confirm, 1.f);
+            break;
+        case TriageResult::NotBleeding:
+            toast_ = lang_ == Lang::ZH
+                         ? "没有流血的伤口"
+                         : "No open wound to treat";
+            toastTimer_ = 1.6f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case TriageResult::TooHungry:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("太饿了，无法处理伤口（需要 ") +
+                               std::to_string(costH) + " 饥饿）"
+                         : std::string("Too hungry for triage (need ") +
+                               std::to_string(costH) + " hunger)";
+            toastTimer_ = 1.6f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+        case TriageResult::TooThirsty:
+            toast_ = lang_ == Lang::ZH
+                         ? std::string("太渴了，无法处理伤口（需要 ") +
+                               std::to_string(costT) + " 口渴）"
+                         : std::string("Too thirsty for triage (need ") +
+                               std::to_string(costT) + " thirst)";
+            toastTimer_ = 1.6f;
+            audio_.play(Sfx::Fail, 1.f);
+            break;
+    }
+    return true;
+}
+
 // ── Interior walls: BK_LAYOUTS authored plans per archetype ────────────────
 // Every room keeps the same perimeter and bottom-centre exit, so the controls
 // never change between buildings; what changes is the furniture inside. Each
@@ -533,6 +606,7 @@ void Game::enterBuilding(int idx) {
     shopNear_ = false;
     salvageNear_ = false;
     vigilNear_ = false;
+    triageNear_ = false;
     audio_.play(Sfx::Confirm, 1.f);
     const std::string name = lang_ == Lang::ZH
                                  ? buildingNameZh(bd.kind)
@@ -569,6 +643,7 @@ void Game::exitBuilding() {
     shopNear_ = false;
     salvageNear_ = false;
     vigilNear_ = false;
+    triageNear_ = false;
     audio_.play(Sfx::MenuMove, 1.f);
     toast_ = lang_ == Lang::ZH ? "出来了" : "Back outside";
     toastTimer_ = 1.2f;

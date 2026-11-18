@@ -182,6 +182,13 @@ const ItemDef& itemDef(ItemType t) {
     return kItemDefs[static_cast<int>(t)];
 }
 
+bool itemStopsBleeding(ItemType t) {
+    // The three dressings that close a wound. Poultice heals but is not a
+    // closure; food/drink/materials/weapons obviously never are.
+    return t == ItemType::Bandage || t == ItemType::Antiseptic ||
+           t == ItemType::Medkit;
+}
+
 bool Inventory::add(ItemType t, int durability) {
     const ItemDef& d = itemDef(t);
     if (durability < 0)
@@ -256,10 +263,13 @@ bool useSelected(Inventory& inv, Survival& s) {
         return false;
 
     // MC rule: check EVERY target meter first — an item that can't apply
-    // anything (all its meters full) is not consumed at all.
+    // anything (all its meters full) is not consumed at all. A wound
+    // dressing is the exception: with HP already full it still has the wound
+    // to close, so that item stays usable while bleeding.
+    const bool curesBleed = itemStopsBleeding(st.type) && s.bleedStacks > 0;
     const bool foodFull  = d.hungerRestore > 0.f && s.hunger.level >= MC_FOOD_MAX;
     const bool waterFull = d.thirstRestore > 0.f && s.thirst.level >= MC_FOOD_MAX;
-    const bool hpFull    = d.heal > 0.f && s.health >= MC_HP_MAX;
+    const bool hpFull    = d.heal > 0.f && s.health >= MC_HP_MAX && !curesBleed;
     if (foodFull || waterFull || hpFull)
         return false;
 
@@ -275,6 +285,12 @@ bool useSelected(Inventory& inv, Survival& s) {
     }
     if (d.heal > 0.f)
         s.health = std::min(MC_HP_MAX, s.health + d.heal);
+
+    // A dressing closes the wound as part of its use (poultice does not — see
+    // itemStopsBleeding). stopBleeding is called after the heal so a bandage
+    // that fills the last missing HP still cures the bleed in one press.
+    if (curesBleed)
+        stopBleeding(s);
 
     --st.count;
     return true;
@@ -495,6 +511,26 @@ bool buildingChapelAltarSpot(int kind, int layout, float& x, float& y) {
     } else {
         x = 400.f; // centred before the main altar
         y = 150.f;
+    }
+    return true;
+}
+
+// The triage cot sits on open floor in every clinic plan, away from the exam
+// walls, the chest spots and the exit corridor (the content test pins all
+// four). The cot is where a wound is closed for meters when the bag has no
+// dressings left.
+bool buildingClinicTriageSpot(int kind, int layout, float& x, float& y) {
+    if (kind != BK_CLINIC)
+        return false;
+    if (layout == 2) {
+        x = 300.f; // in the open ward, below the left partition
+        y = 300.f;
+    } else if (layout == 1) {
+        x = 400.f; // on the central treatment spine
+        y = 480.f;
+    } else {
+        x = 400.f; // between the two supply counters
+        y = 460.f;
     }
     return true;
 }

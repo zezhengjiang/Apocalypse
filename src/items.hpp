@@ -257,6 +257,7 @@ constexpr float WORKBENCH_HALF = 22.f;     // workshop repair station half-size
 constexpr float SHOP_COUNTER_HALF = 24.f;  // shop barter counter half-size
 constexpr float SALVAGE_PRESS_HALF = 24.f; // warehouse salvage press half-size
 constexpr float CHAPEL_ALTAR_HALF = 24.f;  // chapel vigil altar half-size
+constexpr float TRIAGE_COT_HALF   = 24.f;  // clinic triage cot half-size
 
 // ── Building archetypes ────────────────────────────────────────────────
 // Six readings, not three colour swaps. Each kind owns an exterior silhouette
@@ -360,9 +361,18 @@ bool blockedByBuildings(const std::vector<Building>& buildings,
                         float l, float t, float r, float b,
                         float cl, float ct, float cr, float cb);
 
+// ── Wound dressings ─────────────────────────────────────────────────────
+// Which consumables CLOSE a bleeding wound when used: a bandage, an
+// antiseptic and the field medkit. A poultice only heals (herbal salve, not
+// a closure), which keeps its cheap-herb identity and leaves the wound for
+// the clinic. Pure, so the item harness can pin the table.
+bool itemStopsBleeding(ItemType t);
+
 // Consume one from the selected stack and apply its effect. MC rule: an
 // item whose meter is already FULL cannot be used (nothing changes, no
-// count is spent — same as "can't eat at full hunger" in vanilla).
+// count is spent — same as "can't eat at full hunger" in vanilla). A wound
+// dressing is the exception: at full HP with an open wound it still has a
+// job, so the bleed state is part of the can-apply gate.
 // Step B: NON-Consumables return false with NOTHING spent — the E handler's
 // existing else-branch plays the generic Fail toast ("无法使用 / Can't use
 // that"), so a material can never be eaten (crafting is its only use) and
@@ -462,6 +472,13 @@ bool buildingSalvageSpot(int kind, int layout, float& x, float& y);
 // station exists in every condition — a stone altar survives the fire — and
 // in every authored plan, clear of loot, walls and the exit lane.
 bool buildingChapelAltarSpot(int kind, int layout, float& x, float& y);
+
+// ── Clinic triage cot (the clinic's second verb) ────────────────────────
+// The clinic bed row is where a bleeding wound can be closed without
+// spending a dressing: both survival meters pay for the treatment (see
+// treatBleeding in survival.hpp). Only BK_CLINIC has a cot, in every plan,
+// clear of loot, walls and the exit lane. Other archetypes return false.
+bool buildingClinicTriageSpot(int kind, int layout, float& x, float& y);
 
 // True ⇔ the SELECTED hotbar slot holds a torch (the 3e lantern pick and
 // task 4's burn gate). A free function, not a Game member: both the render

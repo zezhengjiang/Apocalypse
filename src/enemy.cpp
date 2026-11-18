@@ -161,6 +161,11 @@ float updateEnemies(std::vector<Enemy>& enemies,
                     float halfW, float drawH, float dt,
                     bool roomChanged, int roomR, int roomC,
                     float night, float danger, bool lit) {
+    // Runtime bite marks last exactly one frame. Clear EVERY enemy before
+    // the SIM_RANGE skip: a body that walked out of range must not keep last
+    // frame's mark alive and re-open the same wound every frame.
+    for (Enemy& e : enemies)
+        e.bitThisFrame = false;
     // ── Room-entry alerting — runs FIRST, before the per-enemy SIM_RANGE
     //    skip below, so the release reaches EVERY zombie (an alerted zombie
     //    is always in the player's room ≈ ≤1131 px away and never hits that
@@ -392,6 +397,7 @@ float updateEnemies(std::vector<Enemy>& enemies,
             damage += ENEMY_DAMAGE * enemyDamageMul(e.id);
             e.attackCd = ENEMY_ATTACK_CD;
             e.bitOnce = true; // mercy window is spent — cadence from here
+            e.bitThisFrame = true; // Game turns this into a bleeding wound
         }
     }
     return damage;

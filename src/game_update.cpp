@@ -474,6 +474,11 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
         audio_.play(Sfx::Hurt, 1.f); // the player must always notice a bite
         addShake(SHAKE_HURT_MAG, SHAKE_HURT_TIME); // the world jolts
     }
+    // A heavy bite leaves a wound. The enemy step only MARKS the bodies that
+    // actually connected (bitThisFrame); bleedStacksFromBites is the single
+    // rule that turns those marks into Survival input, so a brute's orange
+    // body and the HUD's blood tag can never disagree.
+    addBleed(survival_, bleedStacksFromBites(enemies_));
 
     if (district(lastBlockR_, lastBlockC_).tag == DistrictTag::Safe)
         // darkness() goes in explicitly: the night speed-up of the rest timer

@@ -215,6 +215,23 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
         }
     }
 
+    // Bleeding tag: the one PERSISTENT wound, shown beside the HP row with
+    // its stack count. It is deliberately not a fourth bar — a wound is a
+    // status, not a resource — but it must be visible before the drain
+    // silences regeneration.
+    if (p.stats && p.stats->bleedStacks > 0 && p.fontOk) {
+        char tag[32];
+        if (zh)
+            std::snprintf(tag, sizeof tag, "流血 ×%d", p.stats->bleedStacks);
+        else
+            std::snprintf(tag, sizeof tag, "Bleeding ×%d",
+                          p.stats->bleedStacks);
+        CachedText ct = cachedText(font, std::string_view(tag), 13);
+        ct.text.setFillColor(A(sf::Color(224, 74, 66)));
+        placeText(ct, MARGIN_L + LABEL_W + BAR_W + 42.f, MARGIN_T - 2.f);
+        window.draw(ct.text);
+    }
+
     // ── Day row (the HUD's 4th row): hairline rule under the bars, the
     //    survival-day counter on the label column, and the 24h clock
     //    right-aligned on the bar column. Same gold accent and the same

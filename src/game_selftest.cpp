@@ -63,6 +63,9 @@ int Game::saveSelfTest() {
     survival_.health = 7.5f;
     survival_.hunger.level = 13.f;
     survival_.hunger.saturation = 4.25f;
+    // v16 wound fields: a real, mid-drain wound so a lost pair cannot pass.
+    survival_.bleedStacks = 2;
+    survival_.bleedTimer = 3.5f;
     inv_.add(ItemType::Water, -1);
     inv_.selected = 3;
     held_ = {ItemType::Plank, 5, 0}; // session UI: NOT in any slot (the
@@ -114,6 +117,8 @@ int Game::saveSelfTest() {
     //    directly instead.)
     player_.x = -1.f;
     survival_.health = 1.f;
+    survival_.bleedStacks = 0;   // scrambled opposite of the saved wound
+    survival_.bleedTimer = 0.f;
     inv_ = Inventory{};
     toast_ = "scrambled";
     days_ = 7;
@@ -135,6 +140,10 @@ int Game::saveSelfTest() {
             fail("hunger.level did not round-trip");
         if (survival_.hunger.saturation != 4.25f)
             fail("hunger.saturation did not round-trip");
+        if (survival_.bleedStacks != 2)
+            fail("survival.bleedStacks did not round-trip");
+        if (survival_.bleedTimer != 3.5f)
+            fail("survival.bleedTimer did not round-trip");
         if (inv_.selected != 3)
             fail("inv.selected did not round-trip");
         // inv_.add(Water) is a mutation too — it must survive as well.

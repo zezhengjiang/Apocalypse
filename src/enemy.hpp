@@ -80,6 +80,13 @@ struct Enemy {
     // like a freshly spawned one — never affects the 0.6 s repeat cadence.
     bool     bitOnce = false;
 
+    // Did this zombie land a bite THIS frame? Cleared for every enemy at the
+    // top of updateEnemies and set only when contact damage is actually
+    // applied. Runtime-only like the two flags above: it is the bridge that
+    // lets Game turn a brute/elite bite into a bleeding wound without
+    // changing updateEnemies' float return (and every existing harness).
+    bool     bitThisFrame = false;
+
     Dir      dir   = Dir::Down;   // same animation state model as Player
     Frame    frame = Frame::Idle;
     float    animTimer = 0.f;
@@ -185,6 +192,29 @@ inline float enemyKnockbackMul(unsigned id) {
         case EnemyVariant::Brute:  return ENEMY_BRUTE_KNOCKBACK_MULT;
         default:                   return 1.f;
     }
+}
+
+// How many bleeding stacks one landed bite leaves. Only the heavy bodies
+// wound: a brute opens one, the elite two, the other two never do. An elite
+// reports Shambler through enemyVariant(), so the elite check MUST come
+// first, exactly like the stat helpers.
+inline int enemyBleedStacks(unsigned id) {
+    if (isEliteId(id))
+        return ENEMY_ELITE_BLEED_STACKS;
+    return enemyVariant(id) == EnemyVariant::Brute ? ENEMY_BRUTE_BLEED_STACKS
+                                                   : 0;
+}
+
+// Sum the wounds opened this frame. The enemy step marks `bitThisFrame` on
+// every body that actually applied contact damage; this is the one place
+// that turns those marks into Survival input, so the product path and the
+// harness read the same rule.
+inline int bleedStacksFromBites(const std::vector<Enemy>& enemies) {
+    int n = 0;
+    for (const Enemy& e : enemies)
+        if (e.alive && e.bitThisFrame)
+            n += enemyBleedStacks(e.id);
+    return n;
 }
 
 inline float enemyDamageMul(unsigned id) {

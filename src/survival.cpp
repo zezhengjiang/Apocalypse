@@ -109,6 +109,64 @@ void updateSurvival(Survival& s, float sprintMeters, float dt) {
     } else {
         s.dehydrateTimer = 0.f;
     }
+
+    // ── Bleeding: a heavy bite's wound keeps costing HP until treated. The
+    //    drain scales with the stack count and stops at the same floor the
+    //    two starvation mirrors use, so a wound alone never kills — it just
+    //    erases regeneration and leaves the next bite lethal. The clock is
+    //    kept OUTSIDE the health check: at the floor the timer still runs,
+    //    so healing above it resumes the drain immediately rather than
+    //    refunding a full interval. Curing clears both fields (stopBleeding).
+    if (s.bleedStacks > 0) {
+        s.bleedTimer += dt;
+        while (s.bleedTimer >= MC_BLEED_TICK_SEC) {
+            s.bleedTimer -= MC_BLEED_TICK_SEC;
+            if (s.health > MC_BLEED_FLOOR_HP) {
+                const float drop = MC_BLEED_HP_PER_TICK *
+                                   static_cast<float>(s.bleedStacks);
+                s.health = std::max(MC_BLEED_FLOOR_HP, s.health - drop);
+            }
+        }
+    } else {
+        s.bleedTimer = 0.f;
+    }
+}
+
+void addBleed(Survival& s, int stacks) {
+    if (stacks <= 0 || s.bleedStacks >= MC_BLEED_MAX_STACKS)
+        return; // nothing to add, or the wound is already at the cap
+    // Cap, don't reset the clock: a fourth bite must not postpone the next
+    // tick, or a brute could keep a 3-stack wound from ever draining.
+    s.bleedStacks = std::min(MC_BLEED_MAX_STACKS, s.bleedStacks + stacks);
+}
+
+bool stopBleeding(Survival& s) {
+    if (s.bleedStacks <= 0)
+        return false; // no wound: a bandage must not be silently spent
+    s.bleedStacks = 0;
+    s.bleedTimer = 0.f;
+    return true;
+}
+
+TriageResult treatBleeding(Survival& s) {
+    if (s.bleedStacks <= 0)
+        return TriageResult::NotBleeding;
+    // All-or-nothing checks BEFORE any meter moves, exactly like keepVigil.
+    if (s.hunger.level < TRIAGE_HUNGER_COST)
+        return TriageResult::TooHungry;
+    if (s.thirst.level < TRIAGE_THIRST_COST)
+        return TriageResult::TooThirsty;
+
+    // Direct meter spend (the price is printed in points), with saturation
+    // clamped under the new ceiling like every other spend path.
+    s.hunger.level = std::max(0.f, s.hunger.level - TRIAGE_HUNGER_COST);
+    s.hunger.saturation = std::min(s.hunger.saturation, s.hunger.level);
+    s.thirst.level = std::max(0.f, s.thirst.level - TRIAGE_THIRST_COST);
+    s.thirst.saturation = std::min(s.thirst.saturation, s.thirst.level);
+
+    stopBleeding(s);
+    s.health = std::min(MC_HP_MAX, s.health + TRIAGE_HEAL);
+    return TriageResult::Ok;
 }
 
 VigilResult keepVigil(Survival& s, bool night) {

@@ -75,6 +75,10 @@
 //        thirst meter's starvation-mirror accumulator). v≤14 files load with
 //        0 — a fresh 4 s cycle, the only honest default for a rule those
 //        builds did not have.
+//   v16 — the survival line appends `bleedStacks` and `bleedTimer` (the
+//        brute/elite wound). v≤15 files load with 0 stacks and 0 drain —
+//        no wound, the only honest default for a rule those builds did not
+//        have (the old gameplay had no bleeding to inherit).
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -114,14 +118,16 @@
 //
 // The player is stored FLAT rather than as `Player` because Player::moving
 // is input-derived and must never ride along in a save (updateGame
-// recomputes it from the keys every frame). Everything else maps 1:1 onto
-// its runtime type: Survival, Inventory, GroundItem and Enemy contain
-// exactly the fields the format persists — nothing more.
+// recomputes it from the keys every frame). Survival, Inventory and
+// GroundItem map 1:1 onto the format. Enemy does NOT: `alerted`, `bitOnce`
+// and `bitThisFrame` are runtime-only flags, so a load rebuilds the body but
+// resets its alert to "asleep" and hands it a fresh first-contact mercy
+// window — the same treatment a freshly spawned zombie gets.
 // Format version written by this build. Readers accept every version from
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 15;
+inline constexpr int SAVE_VERSION = 16;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──
