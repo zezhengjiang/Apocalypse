@@ -776,10 +776,185 @@ int Game::itemsSelfTest() {
         audio_.setMuted(false); // leave the device as the tests found it
     }
 
+    // ── 10. Bear trap: craft, placement, pickup exclusion, save, trigger ──
+    {
+        const Recipe* trapR = nullptr;
+        for (int i = 0; i < recipeCount(); ++i)
+            if (recipeAt(i).out == ItemType::BearTrap)
+                trapR = &recipeAt(i);
+        bool inputsOk = trapR != nullptr;
+        if (trapR) {
+            int mp = -1, pl = -1;
+            for (const RecipeInput& in : trapR->in) {
+                if (in.type == ItemType::MetalParts)
+                    mp = in.count;
+                else if (in.type == ItemType::Plank)
+                    pl = in.count;
+                else
+                    inputsOk = false;
+            }
+            inputsOk = inputsOk && mp == 2 && pl == 1 && trapR->outCount == 1;
+        }
+        check(inputsOk, "craft: MetalParts ×2 + Plank ×1 → BearTrap ×1");
+
+        inv_ = Inventory{};
+        for (int i = 0; i < 2; ++i) inv_.add(ItemType::MetalParts, -1);
+        inv_.add(ItemType::Plank, -1);
+        check(trapR && canCraftRecipe(inv_, *trapR) &&
+                  craftRecipe(inv_, *trapR) &&
+                  have(inv_, ItemType::BearTrap) == 1 &&
+                  have(inv_, ItemType::MetalParts) == 0 &&
+                  have(inv_, ItemType::Plank) == 0,
+              "the craft consumes exactly the listed inputs");
+        check(itemPlaceable(ItemType::BearTrap) &&
+                  !itemPlaceable(ItemType::Medkit) &&
+                  !itemPlaceable(ItemType::Bat),
+              "only the trap is a Placeable");
+        const std::string zhChip =
+            craftRowStats(true, itemDef(ItemType::BearTrap));
+        const std::string enChip =
+            craftRowStats(false, itemDef(ItemType::BearTrap));
+        check(zhChip != enChip && enChip.find("place") != std::string::npos &&
+                  zhChip.find("放置") != std::string::npos,
+              "the held-item chip says E places it (not 'use')");
+
+        const auto trapSlotIn = [&]() {
+            int s = -1;
+            for (int i = 0; i < INV_SLOTS; ++i)
+                if (inv_.slots[static_cast<std::size_t>(i)].type ==
+                        ItemType::BearTrap &&
+                    inv_.slots[static_cast<std::size_t>(i)].count > 0)
+                    s = i;
+            return s;
+        };
+
+        // Outdoors: E sets one at the player's centre and spends exactly one.
+        clearAllSaves();
+        groundItems_.clear();
+        inv_ = Inventory{};
+        inv_.add(ItemType::BearTrap, -1);
+        inv_.add(ItemType::BearTrap, -1);
+        const int seaSlot = trapSlotIn();
+        inv_.selected = seaSlot;
+        inBuilding_ = -1;
+        player_.x = 400.f;
+        player_.y = 400.f;
+        const float wantCy = player_.y + sprites_.drawHeight() * 0.5f;
+        check(seaSlot >= 0 && placeTrap() && groundItems_.size() == 1 &&
+                  groundItems_[0].type == ItemType::BearTrap &&
+                  groundItems_[0].x == player_.x - ITEM_BOX * 0.5f &&
+                  groundItems_[0].y == wantCy - ITEM_BOX * 0.5f &&
+                  inv_.slots[static_cast<std::size_t>(seaSlot)].count == 1,
+              "outdoors E places one trap at your feet and spends one");
+
+        // The placed trap round-trips through the ordinary gitem row (v17).
+        if (writeNewSlot()) {
+            const std::string p = listSaves().front().slotPath;
+            SaveState s;
+            check(saveRead(p, s) && s.groundItems.size() == 1 &&
+                      s.groundItems[0].type == ItemType::BearTrap,
+                  "v17: an armed trap persists as a normal ground row");
+        } else {
+            check(false, "v17 trap slot written");
+        }
+        clearAllSaves();
+
+        // Indoors: refused, and the refusal costs NOTHING.
+        groundItems_.clear();
+        inBuilding_ = 0;
+        toastTimer_ = 0.f;
+        const bool refused = placeTrap();
+        check(refused && groundItems_.empty() &&
+                  have(inv_, ItemType::BearTrap) == 1 && toastTimer_ > 0.f,
+              "indoors: E refuses to place and spends nothing");
+        inBuilding_ = -1;
+
+        // A non-placeable never reaches the placement path.
+        groundItems_.clear();
+        inv_ = Inventory{};
+        inv_.add(ItemType::Medkit, -1);
+        inv_.selected = 0;
+        check(!placeTrap() && groundItems_.empty() &&
+                  have(inv_, ItemType::Medkit) == 1,
+              "a consumable in hand is not silently dropped on the floor");
+
+        // Pickup: the armed trap is skipped, the bread beside it is taken.
+        {
+            std::vector<GroundItem> pile;
+            const float gx = player_.x - ITEM_BOX * 0.5f;
+            const float gy = player_.y + sprites_.drawHeight() * 0.5f -
+                             ITEM_BOX * 0.5f;
+            pile.push_back({ItemType::BearTrap, gx, gy, 0});
+            pile.push_back({ItemType::Bread, gx, gy, 0});
+            check(groundPickupIndex(pile, player_.x, player_.y,
+                                    sprites_.halfWidth(),
+                                    sprites_.drawHeight()) == 1,
+                  "pickup skips the armed trap and targets the loot beside it");
+            pile.pop_back();
+            check(groundPickupIndex(pile, player_.x, player_.y,
+                                    sprites_.halfWidth(),
+                                    sprites_.drawHeight()) == -1,
+                  "a lone armed trap is never a pickup target");
+        }
+
+        // Trigger through the REAL Game path: wound + pin + consume.
+        groundItems_.clear();
+        enemies_.clear();
+        {
+            Enemy e;
+            e.id = 7;
+            e.x = 400.f;
+            e.y = 400.f;
+            e.hp = enemyMaxHp(e.id);
+            e.alive = true;
+            const float before = e.hp;
+            enemies_.push_back(e);
+            groundItems_.push_back(
+                {ItemType::BearTrap,
+                 e.x - ITEM_BOX * 0.5f,
+                 e.y + sprites_.drawHeight() * 0.5f - ITEM_BOX * 0.5f, 0});
+            updateTraps();
+            int trapsLeft = 0;
+            for (const GroundItem& g : groundItems_)
+                if (g.type == ItemType::BearTrap) ++trapsLeft;
+            check(enemies_[0].hp == before - TRAP_DAMAGE &&
+                      enemies_[0].stunTimer == TRAP_STUN_SEC &&
+                      enemies_[0].alive && trapsLeft == 0,
+                  "updateTraps: wounds, pins and consumes the trap");
+        }
+        {
+            // A body already at 1 HP dies on the jaws and pays corpse loot —
+            // the same spawnCorpseLoot path a swing kill uses.
+            groundItems_.clear();
+            enemies_.clear();
+            Enemy e;
+            e.id = 7;
+            e.x = 400.f;
+            e.y = 400.f;
+            e.hp = 1.f;
+            e.alive = true;
+            enemies_.push_back(e);
+            groundItems_.push_back(
+                {ItemType::BearTrap,
+                 e.x - ITEM_BOX * 0.5f,
+                 e.y + sprites_.drawHeight() * 0.5f - ITEM_BOX * 0.5f, 0});
+            updateTraps();
+            int trapsLeft = 0;
+            for (const GroundItem& g : groundItems_)
+                if (g.type == ItemType::BearTrap) ++trapsLeft;
+            check(!enemies_[0].alive && trapsLeft == 0,
+                  "a wounded body can be killed by the trap (corpse path)");
+        }
+        groundItems_.clear();
+        enemies_.clear();
+        clearAllSaves();
+    }
+
     if (fails == 0)
         std::printf("[items] PASS (determinism, flavour placement, Safe rule, "
                     "spawn kit, E-gate, weapons, craft+modal: consume/"
-                    "produce/atomic-refuse/wiring, v6->v7 fuel upgrade)\n");
+                    "produce/atomic-refuse/wiring, v6->v7 fuel upgrade, "
+                    "bear-trap craft/place/pickup/save/trigger)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
     window_.close();

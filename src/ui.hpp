@@ -352,6 +352,10 @@ inline std::string craftRowStats(bool zh, const ItemDef& d) {
             return (zh ? "解渴 " : "water ") + fmtNum(d.thirstRestore);
         return {};
     }
+    // Placeables are SET DOWN, not consumed: the chip has to say so, because
+    // E is also "use" for every consumable in the hotbar.
+    if (d.category == ItemCategory::Placeable)
+        return zh ? "E 放置" : "E: place";
     // Material: the torch's durability is FUEL (1 dur = TORCH_BURN_TICK_SEC
     // of burning), the only material with a number worth printing.
     if (d.durability > 0)

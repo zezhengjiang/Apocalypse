@@ -56,6 +56,9 @@ int maxTypeFor(int version) {
     if (version <= 9) {
         return static_cast<int>(ItemType::Antiseptic); // content batch 2 (v9)
     }
+    if (version <= 16) {
+        return static_cast<int>(ItemType::Antiseptic); // v10..16 predate the trap
+    }
     return static_cast<int>(ItemType::Count) - 1; // next step appends here
 }
 

@@ -1273,11 +1273,53 @@ int Game::contentSelfTest() {
         check(hpOk, "every generated body spawns at its own max HP");
     }
 
+    // ── Recipe floor: every harness recipe actually exists, including the
+    //    bear trap line appended this batch ──
+    {
+        bool trapSeen = false;
+        for (int i = 0; i < recipeCount(); ++i) {
+            const Recipe& r = recipeAt(i);
+            if (r.out == ItemType::BearTrap) {
+                trapSeen = true;
+                int mp = 0, pl = 0;
+                for (const RecipeInput& in : r.in) {
+                    if (in.type == ItemType::MetalParts)
+                        mp = in.count;
+                    else if (in.type == ItemType::Plank)
+                        pl = in.count;
+                }
+                check(mp == 2 && pl == 1 && r.outCount == 1,
+                      "recipe table: MetalParts ×2 + Plank ×1 → BearTrap ×1");
+            }
+        }
+        check(trapSeen, "the bear trap recipe is registered");
+    }
+
+    // ── Placeable accounting: exactly one type, exactly one chip ──
+    {
+        int placeables = 0;
+        for (int i = 0; i < static_cast<int>(ItemType::Count); ++i) {
+            if (itemDef(static_cast<ItemType>(i)).category ==
+                ItemCategory::Placeable)
+                ++placeables;
+        }
+        check(placeables == 1, "exactly one Placeable (the bear trap)");
+        check(craftRowStats(true, itemDef(ItemType::BearTrap)).find("放置") !=
+                  std::string::npos,
+              "ZH chip: E 放置");
+        check(craftRowStats(false, itemDef(ItemType::BearTrap)).find("place") !=
+                  std::string::npos,
+              "EN chip: E: place");
+        check(craftRowStats(true, itemDef(ItemType::Cloth)).empty(),
+              "plain material chip stays empty");
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
                     "v9 round-trip, craft window pins, building laws, "
-                    "workshop repair, clinic cot, infected body types)\n");
+                    "workshop repair, clinic cot, infected body types, "
+                    "bear-trap recipe + Placeable chip)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

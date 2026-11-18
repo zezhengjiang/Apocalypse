@@ -251,6 +251,22 @@ float updateEnemies(std::vector<Enemy>& enemies,
         if (d2 > SIM_RANGE * SIM_RANGE)
             continue; // frozen far away: one squared-distance check, done
 
+        // ── Bear-trap hold. A snapped body neither chases nor bites while
+        //    the jaws are closed; it idles on the trap and takes hits. The
+        //    hold is runtime-only (stunTimer is never serialized), so a load
+        //    frees the body exactly like a fresh spawn. Decrementing BEFORE
+        //    the early-out means the frame the timer reaches 0 still idles —
+        //    the body resumes on the NEXT frame, which keeps the pinned
+        //    duration deterministic instead of dt-dependent. ──
+        if (e.stunTimer > 0.f) {
+            e.stunTimer = std::max(0.f, e.stunTimer - dt);
+            e.moving = false;
+            e.frame = Frame::Idle;
+            e.animTimer = 0.f;
+            e.hitFlash = std::max(0.f, e.hitFlash - dt);
+            continue;
+        }
+
         // Per-body step. The cap is >= the shambler's unscaled worst case,
         // so for a shambler this is exactly the pre-variant expression; it
         // only starts biting for runners at night/danger/torch extremes.
@@ -403,6 +419,112 @@ float updateEnemies(std::vector<Enemy>& enemies,
     return damage;
 }
 
+// ── The one corpse-loot rule ────────────────────────────────────────────
+// Extracted from playerAttack so a bear-trap kill produces exactly the same
+// drops as a swing kill: the night material table, the body-type column and
+// the elite bundle cannot drift between the two damage sources. Caller has
+// already set e.alive = false.
+void spawnCorpseLoot(const Enemy& e, std::vector<GroundItem>& drops,
+                     float night, float drawH) {
+    // ── Corpse loot ──
+    // Day keeps the original table byte-for-byte: 3 in 4 drop, from
+    // bread/water/can only — run this at night=0 and the roll and the
+    // three types are the ones this function always had.
+    //
+    // Night pays for the risk: it ALWAYS drops (no bare corpse — the
+    // empty roll is exactly what makes night combat a bad trade) and
+    // it drops a CRAFTING material from the five the recipes actually
+    // consume, so the loop closes: loot by day to eat, fight by night
+    // to stock Bandage/Torch/Rope/Spear/Antiseptic.
+    //
+    // The clock picks WHICH column, and inside a column the item is
+    // still a pure function of the enemy id — so a given corpse dies
+    // the same way twice and every run sees the same corpse loot.
+    // Determinism rule 1 (world GENERATION never reads the clock: a
+    // map is the same map at any hour) is untouched: this is the
+    // swing, not the placement, and a swing that happened at night
+    // already paid for the hour in blood.
+    const std::uint32_t roll = hash32(e.id ^ 0xD3A7u) % 4u;
+    ItemType t;
+    if (isEliteId(e.id)) {
+        // ── Elite corpse: the horde's payoff ──
+        // Two night materials PLUS a medkit, so the fight is the best
+        // supply run in the game and still asks for it: elites only
+        // exist on days 10/20/30/40, and only in the room you were
+        // standing in at midnight. Materials come from the same five
+        // the recipes consume; the medkit is the bundle's anchor
+        // (world chests roll it only on the General table's 10% tail,
+        // and Safe districts swap it for Water), so one guaranteed
+        // kit is a real reason to fight rather than shelter.
+        static const ItemType kNightMat[] = {
+            ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
+            ItemType::Alcohol, ItemType::Herb};
+        const ItemType m1 = kNightMat[hash32(e.id ^ 0x41C7u) % 5u];
+        const ItemType m2 = kNightMat[hash32(e.id ^ 0x77E1u) % 5u];
+        drops.push_back({m1, e.x - ITEM_BOX * 0.5f,
+                         e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+        drops.push_back({m2, e.x - ITEM_BOX * 0.5f + 30.f,
+                         e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+        drops.push_back({ItemType::Medkit, e.x - ITEM_BOX * 0.5f - 30.f,
+                         e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+        return;
+    }
+    if (night > TORCH_BURN_DARK_MIN) { // past dusk's floor: night
+        // The body decides the column. A runner carried a light kit
+        // (cloth, herb, alcohol — what a fast courier grabs); a brute
+        // dragged heavy scrap (metal, planks, more alcohol). The
+        // shambler keeps the ORIGINAL five-way table bit-for-bit
+        // (same hash, same modulus), so the baseline corpse loot is
+        // untouched by the variant pass. Still pure in the enemy id:
+        // the same corpse dies the same way twice.
+        static const ItemType kNightMat[] = {
+            ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
+            ItemType::Alcohol, ItemType::Herb};
+        switch (enemyVariant(e.id)) {
+            case EnemyVariant::Runner: {
+                static const ItemType kRunnerMat[] = {
+                    ItemType::Cloth, ItemType::Herb,
+                    ItemType::Alcohol};
+                t = kRunnerMat[hash32(e.id ^ 0x41C7u) % 3u];
+                break;
+            }
+            case EnemyVariant::Brute: {
+                static const ItemType kBruteMat[] = {
+                    ItemType::MetalParts, ItemType::Plank,
+                    ItemType::Alcohol};
+                t = kBruteMat[hash32(e.id ^ 0x41C7u) % 3u];
+                break;
+            }
+            default:
+                t = kNightMat[hash32(e.id ^ 0x41C7u) % 5u];
+                break;
+        }
+    } else if (roll != 0) {
+        t = roll == 1 ? ItemType::Bread
+                     : roll == 2 ? ItemType::Water
+                                 : ItemType::CannedFood;
+    } else {
+        return; // day roll came up empty — bare corpse, as always
+    }
+    drops.push_back({t, e.x - ITEM_BOX * 0.5f,
+                     e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+}
+
+bool trapSnaps(const GroundItem& trap, Enemy& e, float halfW, float drawH) {
+    if (trap.type != ItemType::BearTrap || !e.alive)
+        return false;
+    const float tl = trap.x, tt = trap.y;
+    const float tr = trap.x + ITEM_BOX, tb = trap.y + ITEM_BOX;
+    const float el = e.x - halfW, er = e.x + halfW;
+    const float et = e.y, eb = e.y + drawH;
+    if (!(tl < er && tr > el && tt < eb && tb > et))
+        return false;
+    e.hp -= TRAP_DAMAGE;
+    e.hitFlash = ENEMY_HIT_FLASH;
+    e.stunTimer = TRAP_STUN_SEC;
+    return true;
+}
+
 int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
                  float playerX, float playerY, Dir facing,
                  float drawH, float night,
@@ -475,88 +597,7 @@ int playerAttack(std::vector<Enemy>& enemies, std::vector<GroundItem>& drops,
         }
         if (e.hp <= 0.f) {
             e.alive = false;
-            // ── Corpse loot ──
-            // Day keeps the original table byte-for-byte: 3 in 4 drop, from
-            // bread/water/can only — run this at night=0 and the roll and the
-            // three types are the ones this function always had.
-            //
-            // Night pays for the risk: it ALWAYS drops (no bare corpse — the
-            // empty roll is exactly what makes night combat a bad trade) and
-            // it drops a CRAFTING material from the five the recipes actually
-            // consume, so the loop closes: loot by day to eat, fight by night
-            // to stock Bandage/Torch/Rope/Spear/Antiseptic.
-            //
-            // The clock picks WHICH column, and inside a column the item is
-            // still a pure function of the enemy id — so a given corpse dies
-            // the same way twice and every run sees the same corpse loot.
-            // Determinism rule 1 (world GENERATION never reads the clock: a
-            // map is the same map at any hour) is untouched: this is the
-            // swing, not the placement, and a swing that happened at night
-            // already paid for the hour in blood.
-            const std::uint32_t roll = hash32(e.id ^ 0xD3A7u) % 4u;
-            ItemType t;
-            if (isEliteId(e.id)) {
-                // ── Elite corpse: the horde's payoff ──
-                // Two night materials PLUS a medkit, so the fight is the best
-                // supply run in the game and still asks for it: elites only
-                // exist on days 10/20/30/40, and only in the room you were
-                // standing in at midnight. Materials come from the same five
-                // the recipes consume; the medkit is the bundle's anchor
-                // (world chests roll it only on the General table's 10% tail,
-                // and Safe districts swap it for Water), so one guaranteed
-                // kit is a real reason to fight rather than shelter.
-                static const ItemType kNightMat[] = {
-                    ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
-                    ItemType::Alcohol, ItemType::Herb};
-                const ItemType m1 = kNightMat[hash32(e.id ^ 0x41C7u) % 5u];
-                const ItemType m2 = kNightMat[hash32(e.id ^ 0x77E1u) % 5u];
-                drops.push_back({m1, e.x - ITEM_BOX * 0.5f,
-                                 e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
-                drops.push_back({m2, e.x - ITEM_BOX * 0.5f + 30.f,
-                                 e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
-                drops.push_back({ItemType::Medkit, e.x - ITEM_BOX * 0.5f - 30.f,
-                                 e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
-                continue;
-            }
-            if (night > TORCH_BURN_DARK_MIN) { // past dusk's floor: night
-                // The body decides the column. A runner carried a light kit
-                // (cloth, herb, alcohol — what a fast courier grabs); a brute
-                // dragged heavy scrap (metal, planks, more alcohol). The
-                // shambler keeps the ORIGINAL five-way table bit-for-bit
-                // (same hash, same modulus), so the baseline corpse loot is
-                // untouched by the variant pass. Still pure in the enemy id:
-                // the same corpse dies the same way twice.
-                static const ItemType kNightMat[] = {
-                    ItemType::Cloth, ItemType::Plank, ItemType::MetalParts,
-                    ItemType::Alcohol, ItemType::Herb};
-                switch (enemyVariant(e.id)) {
-                    case EnemyVariant::Runner: {
-                        static const ItemType kRunnerMat[] = {
-                            ItemType::Cloth, ItemType::Herb,
-                            ItemType::Alcohol};
-                        t = kRunnerMat[hash32(e.id ^ 0x41C7u) % 3u];
-                        break;
-                    }
-                    case EnemyVariant::Brute: {
-                        static const ItemType kBruteMat[] = {
-                            ItemType::MetalParts, ItemType::Plank,
-                            ItemType::Alcohol};
-                        t = kBruteMat[hash32(e.id ^ 0x41C7u) % 3u];
-                        break;
-                    }
-                    default:
-                        t = kNightMat[hash32(e.id ^ 0x41C7u) % 5u];
-                        break;
-                }
-            } else if (roll != 0) {
-                t = roll == 1 ? ItemType::Bread
-                             : roll == 2 ? ItemType::Water
-                                         : ItemType::CannedFood;
-            } else {
-                continue; // day roll came up empty — bare corpse, as always
-            }
-            drops.push_back({t, e.x - ITEM_BOX * 0.5f,
-                             e.y + drawH * 0.5f - ITEM_BOX * 0.5f});
+            spawnCorpseLoot(e, drops, night, drawH);
         }
     }
     return hits;

@@ -79,6 +79,11 @@
 //        brute/elite wound). v≤15 files load with 0 stacks and 0 drain —
 //        no wound, the only honest default for a rule those builds did not
 //        have (the old gameplay had no bleeding to inherit).
+//   v17 — no line changes: the bear trap (ItemType 18) is a normal item and
+//        a normal ground row, so `gitem 18 …` round-trips through the v14
+//        shape. The version exists to raise the VALUE GATE: a v≤16 slot may
+//        not carry type 18, because those builds would have loaded it as
+//        nothing (or read past the table).
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -127,7 +132,7 @@
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 16;
+inline constexpr int SAVE_VERSION = 17;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──

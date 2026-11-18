@@ -420,6 +420,19 @@ constexpr float SHAKE_HORDE_MAG       = 8.0f;
 constexpr float SHAKE_HORDE_TIME      = 0.45f;
 constexpr float ENEMY_KNOCKBACK       = 14.f;   // px pushed away per connect
 
+// ── Bear traps (a placed, disposable control tool) ──────────────────────
+// Crafted from night materials (Metal Parts ×2 + Plank ×1), placed at the
+// player's feet OUTDOORS with E, and armed immediately. A trap snaps on the
+// first infected body that overlaps it: it wounds the body, pins it for
+// TRAP_STUN_SEC (no chase, no bite) and is consumed. The damage is deliberately
+// non-lethal against a full shambler (20 HP) so the trap is CONTROL, not a
+// free kill; a wounded body can still die on the jaws. Traps are not loot:
+// walking over an armed trap never picks it up.
+constexpr float TRAP_DAMAGE   = 18.f;  // runner (14 HP) dies; shambler lives at 2
+constexpr float TRAP_STUN_SEC = 2.5f;  // pinned long enough to finish or flee
+static_assert(TRAP_DAMAGE > 0.f && TRAP_STUN_SEC > 0.f,
+              "a bear trap must actually damage and hold");
+
 // ── Attack VFX (tools/generate_effects.py → models/effects/*.png) ──────────────
 // Spawned ONLY by a swing (slash) and a connect (impact + sparks), so a
 // frame with no input costs one integer compare — see fxLive_ in game_fx.cpp.

@@ -443,12 +443,96 @@ void Game::updateSurvivalStep(float dt, const sf::Vector2f& before, bool sprint)
     updateSurvival(survival_, sprintMeters, dt);
 }
 
+// ── Place trap: the field verb for a Placeable ──────────────────────────
+// E on a Placeable sets it at the player's centre and spends one from the
+// stack. OUTDOORS ONLY: interiors are a separate coordinate space, so an
+// interior drop would land at (≈400,400) of some unrelated world room — the
+// refusal is a correctness gate, not a balance choice. An armed trap is a
+// GroundItem like any other (it saves through the existing `gitem` line),
+// but pickup ignores Placeables so it cannot be vacuumed back up.
+bool Game::placeTrap() {
+    if (inv_.selected < 0 || inv_.selected >= HOTBAR_SLOTS)
+        return false;
+    ItemStack& st = inv_.slots[static_cast<std::size_t>(inv_.selected)];
+    if (st.count <= 0 || !itemPlaceable(st.type))
+        return false;
+    if (inBuilding_ >= 0) {
+        toast_ = lang_ == Lang::ZH ? "室内无法布置陷阱"
+                                   : "Can't set a trap indoors";
+        toastTimer_ = 1.4f;
+        audio_.play(Sfx::Fail, 1.f);
+        return true; // the keypress was an answer; nothing was spent
+    }
+    const float cx = player_.x;
+    const float cy = player_.y + sprites_.drawHeight() * 0.5f;
+    groundItems_.push_back({st.type, cx - ITEM_BOX * 0.5f,
+                            cy - ITEM_BOX * 0.5f, 0});
+    --st.count;
+    if (st.count <= 0)
+        st = ItemStack{}; // armed copy lives on the floor, slot is free
+    toast_ = lang_ == Lang::ZH ? "捕兽夹已布下（一次性）"
+                               : "Trap armed (one use)";
+    toastTimer_ = 1.4f;
+    audio_.play(Sfx::Confirm, 1.f);
+    return true;
+}
+
+// ── Bear traps: snap, wound, pin, consume ───────────────────────────────
+// A placed trap is an ordinary GroundItem (save `gitem` line), so the format
+// needs no new row. Scanning is by INDEX, not iterator: spawnCorpseLoot may
+// push drops into the same vector, and an index survives that reallocation
+// while an iterator would not. One trap eats at most one body; the erase
+// happens after the enemy loop so the trap reference stays valid while it
+// acts.
+void Game::updateTraps() {
+    const float halfW = sprites_.halfWidth();
+    const float drawH = sprites_.drawHeight();
+    for (std::size_t i = 0; i < groundItems_.size();) {
+        if (groundItems_[i].type != ItemType::BearTrap) {
+            ++i;
+            continue;
+        }
+        bool snapped = false;
+        bool killed = false;
+        for (Enemy& e : enemies_) {
+            if (!e.alive || !trapSnaps(groundItems_[i], e, halfW, drawH))
+                continue;
+            snapped = true;
+            if (e.hp <= 0.f) {
+                e.alive = false;
+                // Same rule as a swing kill: the corpse pays exactly what it
+                // would have paid the player. Drops land in groundItems_ (the
+                // same vector we are indexing), which is why the erase below
+                // is index-based.
+                spawnCorpseLoot(e, groundItems_, darkness(), drawH);
+                killed = true;
+            }
+            break;
+        }
+        if (!snapped) {
+            ++i;
+            continue;
+        }
+        groundItems_.erase(
+            groundItems_.begin() + static_cast<std::ptrdiff_t>(i));
+        audio_.play(killed ? Sfx::Kill : Sfx::Hit, 1.f);
+        toast_ = lang_ == Lang::ZH ? "捕兽夹咬住了感染者"
+                                   : "The trap snapped shut";
+        toastTimer_ = 1.2f;
+    }
+}
+
 bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
     // Interiors are their own map: the district's zombies stay outside (they
     // have no interior to path through, and a horde phasing through a wall
     // would be worse than no threat at all).
     if (inBuilding_ >= 0)
         return true;
+    // Traps resolve BEFORE the AI: a body that walks onto a trap this frame
+    // is pinned before it can chase or bite, and a lethal snap removes it
+    // from the update entirely. Placement is outdoor-only (see placeTrap),
+    // so a trap can never exist on the interior map.
+    updateTraps();
     // ── Enemy AI: alert/chase/wander/attack (Safe-district players are
     //    immune — updateEnemies itself enforces that and the haven no-entry
     //    rule). Damage feeds survival_ BEFORE the death check below. ──
@@ -507,13 +591,8 @@ void Game::updatePickup() {
     // ── Pickup target: first ground item under the player, recomputed
     //    EVERY frame (the highlight must follow the player instantly, and
     //    stored indexes go stale the moment an item is erased). ──
-    pickupIdx_ = -1;
-    for (int i = 0; i < static_cast<int>(groundItems_.size()); ++i)
-        if (pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
-                          sprites_.drawHeight(), groundItems_[i])) {
-            pickupIdx_ = i;
-            break;
-        }
+    pickupIdx_ = groundPickupIndex(groundItems_, player_.x, player_.y,
+                                   sprites_.halfWidth(), sprites_.drawHeight());
 
     // ── Pickup: hold E. One swallow window per grab so a 60 fps hold
     //    doesn't vacuum the pile in a single frame; per grab EVERY item
@@ -531,7 +610,8 @@ void Game::updatePickup() {
         // Reverse scan while erasing: indexes above the erased one shift,
         // reverse order keeps every remaining index valid as we go.
         for (int i = static_cast<int>(groundItems_.size()) - 1; i >= 0; --i)
-            if (pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
+            if (!itemPlaceable(groundItems_[i].type) &&
+                pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
                               sprites_.drawHeight(), groundItems_[i])) {
                 if (inv_.add(groundItems_[i].type,
                              groundItems_[i].durability)) {

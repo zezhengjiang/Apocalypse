@@ -81,6 +81,13 @@ constexpr ItemDef kItemDefs[] = {
     {"绳索",  "Rope",        ItemCategory::Material,    sf::Color(196, 174, 124), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
     {"长矛",  "Spear",       ItemCategory::Weapon,      sf::Color(170, 148, 108), 0.f,   0.f,   0.f, 0.f,  0.f,  9.f, 145.f, 0.80f, 45},
     {"消毒剂","Antiseptic",  ItemCategory::Consumable,  sf::Color(120, 200, 190), 0.f,   0.f,   0.f, 0.f,  7.f,  0.f,   0.f,  0.f,   0},
+    // ── Combat prep: the placed bear trap (v17, append-only) ─────────────
+    // Placeable, not consumable: E outdoors sets it at your feet (see
+    // placeTrap), and it winds up on the floor as an armed ground item that
+    // pickup deliberately ignores. No combat stats of its own — the numbers
+    // live in config (TRAP_DAMAGE / TRAP_STUN_SEC), because the trap acts on
+    // the ENEMY, not through the item table.
+    {"捕兽夹", "BearTrap",    ItemCategory::Placeable,   sf::Color(120, 116, 112), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
 };
 static_assert(kItemDefs[static_cast<int>(ItemType::Poultice)].heal <
                   kItemDefs[static_cast<int>(ItemType::Bandage)].heal,
@@ -125,6 +132,11 @@ static_assert(kItemDefs[static_cast<int>(ItemType::Antiseptic)].heal >
 static_assert(kItemDefs[static_cast<int>(ItemType::Antiseptic)].heal <
                   kItemDefs[static_cast<int>(ItemType::Medkit)].heal,
               "Antiseptic must stay under the medkit (field kit stays the big one)");
+// The bear trap is the ONLY Placeable: if this ever changes, every Placeable
+// consumer (placeTrap, pickup, the hotbar chip) must be revisited together.
+static_assert(kItemDefs[static_cast<int>(ItemType::BearTrap)].category ==
+                  ItemCategory::Placeable,
+              "BearTrap is the placeable archetype; category drives E and pickup");
 // The four legacy rows are consumables with IDENTICAL effects to the
 // pre-refactor hard-coded table (step A: byte-for-byte behavior parity —
 // save round-trip and drop distribution must not move).
@@ -173,6 +185,11 @@ constexpr Recipe kRecipes[] = {
     {{{ItemType::Cloth, 2}, {ItemType::Cloth, 0}}, ItemType::Rope, 1}, // 1 input
     {{{ItemType::Rope, 1}, {ItemType::Plank, 1}}, ItemType::Spear, 1},
     {{{ItemType::Alcohol, 1}, {ItemType::Herb, 1}}, ItemType::Antiseptic, 1},
+    // ── Combat prep: the bear trap ─────────────────────────────────────
+    // Night materials, night payoff: two Metal Parts (repair's currency) and
+    // one Plank buy a one-shot control tool. It competes with repairing a
+    // weapon and with the Iron Pipe craft, so placing one is a real spend.
+    {{{ItemType::MetalParts, 2}, {ItemType::Plank, 1}}, ItemType::BearTrap, 1},
 };
 
 
@@ -187,6 +204,10 @@ bool itemStopsBleeding(ItemType t) {
     // closure; food/drink/materials/weapons obviously never are.
     return t == ItemType::Bandage || t == ItemType::Antiseptic ||
            t == ItemType::Medkit;
+}
+
+bool itemPlaceable(ItemType t) {
+    return itemDef(t).category == ItemCategory::Placeable;
 }
 
 bool Inventory::add(ItemType t, int durability) {
@@ -681,6 +702,18 @@ bool pickupOverlap(float px, float py, float halfW, float drawH,
     const float ir = it.x + ITEM_BOX + ITEM_PICKUP_TOL;
     const float ib = it.y + ITEM_BOX + ITEM_PICKUP_TOL;
     return l < ir && r > il && t < ib && b > it2;
+}
+
+int groundPickupIndex(const std::vector<GroundItem>& items, float px, float py,
+                      float halfW, float drawH) {
+    for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+        if (itemPlaceable(items[static_cast<std::size_t>(i)].type))
+            continue; // armed trap: scenery, never loot
+        if (pickupOverlap(px, py, halfW, drawH,
+                          items[static_cast<std::size_t>(i)]))
+            return i;
+    }
+    return -1;
 }
 
 // Same square, same tolerance, for an NPC (see items.hpp): the reach rule

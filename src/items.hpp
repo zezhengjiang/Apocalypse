@@ -33,13 +33,15 @@ enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      Rope,       // Material: the first craft whose INPUT is a craft
                      Spear,      // Weapon: the reach pick, pays for it in damage
                      Antiseptic, // Consumable, heal 7 — the herb line's alcohol answer
+                     // ── combat prep: the placed trap (append-only, v17) ──
+                     BearTrap,   // Placeable: E outdoors sets it, one use
                      Count };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables
 // can be consumed with E), and by the hotbar/pickup UI for presentation
 // (step C adds the weapon stats lookup here). Static data, never serialized:
 // the save file stores only ItemType's value, so this enum may evolve freely.
-enum class ItemCategory { Consumable, Material, Weapon };
+enum class ItemCategory { Consumable, Material, Weapon, Placeable };
 
 struct ItemDef {
     const char* nameZh;
@@ -361,8 +363,7 @@ bool blockedByBuildings(const std::vector<Building>& buildings,
                         float l, float t, float r, float b,
                         float cl, float ct, float cr, float cb);
 
-// ── Wound dressings ─────────────────────────────────────────────────────
-// Which consumables CLOSE a bleeding wound when used: a bandage, an
+// ── Wound dressings ─────────────────────────────────────────────────────// Which consumables CLOSE a bleeding wound when used: a bandage, an
 // antiseptic and the field medkit. A poultice only heals (herbal salve, not
 // a closure), which keeps its cheap-herb identity and leaves the wound for
 // the clinic. Pure, so the item harness can pin the table.
@@ -379,6 +380,11 @@ bool itemStopsBleeding(ItemType t);
 // no upstream code changed. Returns false if nothing was consumed (empty
 // slot, non-consumable, or already full).
 bool useSelected(Inventory& inv, Survival& s);
+
+// Is this item SET DOWN rather than used? Only the bear trap today. E in the
+// field calls Game::placeTrap for these; useSelected must never eat one, and
+// pickup must never grab the armed result back off the floor.
+bool itemPlaceable(ItemType t);
 
 // ── Workshop repair (a building service, not a crafted item) ────────────
 // The workshop interior has a bench: standing at it and pressing E restores
@@ -522,6 +528,13 @@ int recipeVisibleNth(const Inventory& inv, int nth); // -1 past the end
 // Axis-aligned overlap of the player box and a ground item's box.
 bool pickupOverlap(float px, float py, float halfW, float drawH,
                    const GroundItem& it);
+
+// Index of the first ground item the player could PICK UP, or -1. Placement
+// (an armed bear trap) is scenery: it overlaps like loot but must never be
+// selected, or one trap could be picked back up and reused. Kept free and
+// pure so the pickup hint, the grab loop and the harness share one rule.
+int groundPickupIndex(const std::vector<GroundItem>& items, float px, float py,
+                      float halfW, float drawH);
 
 // Same test for an NPC: an NPC draws in the same ITEM_BOX square, so the
 // "can I reach it" rule is identical to loot — one definition, no drift

@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 // ── APOC_NIGHT_TEST=1: the night gameplay couplings, asserted numerically ──
@@ -1166,11 +1167,103 @@ int Game::nightSelfTest() {
               "elite corpse: guaranteed 2 materials + 1 medkit, nothing else");
     }
 
+    // ── 9. Bear traps: geometry, damage, hold, expiry ───────────────────
+    // The trap is pure (trapSnaps), so nothing here needs a Game frame. A
+    // seated trap is ITEM_BOX wide, the body is halfW/drawH — the overlap
+    // case places the trap exactly under the body's centre.
+    {
+        const auto makeTrap = [&](float dx, ItemType t = ItemType::BearTrap) {
+            Enemy e;
+            e.id = 7;
+            e.x = 400.f;
+            e.y = 400.f;
+            e.hp = enemyMaxHp(7);
+            e.alive = true;
+            GroundItem g{t,
+                         e.x + dx - ITEM_BOX * 0.5f,
+                         e.y + drawH * 0.5f - ITEM_BOX * 0.5f,
+                         0};
+            return std::pair<Enemy, GroundItem>(e, g);
+        };
+
+        {
+            auto [e, g] = makeTrap(0.f, ItemType::Bread);
+            const float before = e.hp;
+            check(!trapSnaps(g, e, halfW, drawH) && e.hp == before &&
+                      e.stunTimer == 0.f,
+                  "a non-trap ground item never snaps");
+        }
+        {
+            auto [e, g] = makeTrap(1000.f);
+            const float before = e.hp;
+            check(!trapSnaps(g, e, halfW, drawH) && e.hp == before &&
+                      e.stunTimer == 0.f,
+                  "a trap out of reach leaves the body untouched");
+        }
+        {
+            auto [e, g] = makeTrap(0.f);
+            const float before = e.hp;
+            check(trapSnaps(g, e, halfW, drawH) &&
+                      e.hp == before - TRAP_DAMAGE &&
+                      e.stunTimer == TRAP_STUN_SEC && e.hitFlash > 0.f,
+                  "an overlapping trap wounds, flash-marks and pins the body");
+        }
+        {
+            // The elite is tougher, not trap-immune: the same snap applies.
+            auto [e, g] = makeTrap(0.f);
+            e.id = ELITE_ID_BIT | 1u;
+            e.hp = enemyMaxHp(e.id);
+            const float before = e.hp;
+            check(trapSnaps(g, e, halfW, drawH) &&
+                      e.hp == before - TRAP_DAMAGE &&
+                      e.stunTimer == TRAP_STUN_SEC,
+                  "the elite is pinned and wounded by a trap like any body");
+        }
+        {
+            auto [e, g] = makeTrap(0.f);
+            e.hp = 1.f;
+            check(trapSnaps(g, e, halfW, drawH) && e.hp <= 0.f,
+                  "a wounded body can die on the jaws (damage is not capped)");
+        }
+
+        // ── Stun gate: while pinned the body neither moves nor bites, and
+        //    the timer counts down; once it expires the body resumes. The
+        //    enemy is placed ON the player with attackCd 0, so the ONLY thing
+        //    that can keep the first bite away is the stun gate itself.
+        {
+            std::vector<Enemy> foes(1);
+            Enemy& e = foes[0];
+            e.id = 7;
+            e.x = kPX;
+            e.y = kPY - drawH * 0.5f;
+            e.hp = enemyMaxHp(7);
+            e.alive = true;
+            e.alerted = true;
+            e.attackCd = 0.f;
+            e.stunTimer = TRAP_STUN_SEC;
+            const float startY = e.y;
+            float heldDmg = 0.f;
+            for (int i = 0; i < 10; ++i)
+                heldDmg += updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                                         false, 0, 0, 0.f, 1.f, false);
+            check(heldDmg == 0.f && e.y == startY &&
+                      e.stunTimer < TRAP_STUN_SEC && e.stunTimer > 0.f &&
+                      !e.moving && e.frame == Frame::Idle,
+                  "a pinned body idles: no chase, no bite, timer draining");
+            float resumed = 0.f;
+            for (int i = 0; i < 180 && resumed == 0.f; ++i)
+                resumed += updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                                         false, 0, 0, 0.f, 1.f, false);
+            check(e.stunTimer == 0.f && resumed > 0.f,
+                  "the hold expires and the body bites again");
+        }
+    }
+
     if (fails == 0)
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
                     "safe-heal/dusk-hint-window/night-drops/"
                     "survival-economy+dehydration/rest-until-dawn/"
-                    "midnight-horde "
+                    "midnight-horde/bear-trap "
                     "asserted at noon, dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);

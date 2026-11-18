@@ -62,6 +62,7 @@ ICONS = {
     "Rope":       ((196, 174, 124), (150, 128,  84)),
     "Spear":      ((170, 148, 108), (110,  92,  62)),
     "Antiseptic": ((120, 200, 190), ( 70, 150, 140)),
+    "BearTrap":   ((120, 116, 112), (168, 166, 160)),
 }
 
 SIZE = 128          # authored 4x the 32 px draw size (see the module docstring)
@@ -311,6 +312,27 @@ def draw_icon(name, fill, accent):
               plus, 0.95)
         paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 19.5 * K, 0.95 * K, 3.1 * K, 0.5 * K),
               plus, 0.95)
+    elif name == "BearTrap":
+        # A closed jaw seen from above: a dark base plate, a toothed ring and
+        # a bright trigger pan in the middle. The ring is |ellipse SDF| minus
+        # a thickness (the same subtraction Rope uses), so it reads as a
+        # spring ring rather than a solid disc. A short chain link at the
+        # bottom edge tells it apart from the rope coil at a glance.
+        body(lambda x, y: sd_round_box(x, y, 16.0 * K, 16.5 * K, 10.0 * K, 7.6 * K, 4.0 * K))
+        ring = lambda x, y: abs(sd_ellipse(x, y, 16.0 * K, 16.0 * K, 8.2 * K, 6.2 * K)) - 1.9 * K
+        paint(c, ring, accent)
+        paint(c, lambda x, y: abs(sd_ellipse(x, y, 16.0 * K, 16.0 * K, 8.2 * K, 6.2 * K))
+              - 1.1 * K, fill)
+        # Teeth: four short studs on the ring's cardinal points.
+        for tx, ty in ((16.0, 9.6), (16.0, 22.4), (7.6, 16.0), (24.4, 16.0)):
+            paint(c, lambda x, y, tx=tx, ty=ty: sd_circle(x, y, tx * K, ty * K, 1.0 * K),
+                  accent, 0.95)
+        # Trigger pan + its pin.
+        paint(c, lambda x, y: sd_circle(x, y, 16.0 * K, 16.0 * K, 3.0 * K), (198, 196, 190))
+        paint(c, lambda x, y: sd_circle(x, y, 16.0 * K, 16.0 * K, 1.4 * K), accent)
+        # Chain link peeking out of the bottom of the plate.
+        paint(c, lambda x, y: abs(sd_circle(x, y, 16.0 * K, 25.2 * K, 2.6 * K)) - 1.0 * K,
+              accent, 0.9)
     else:  # generic block (future types)
         body(lambda x, y: sd_round_box(x, y, 16.0 * K, 16.0 * K, 10.0 * K, 10.0 * K, 2.4 * K))
 

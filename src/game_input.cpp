@@ -262,6 +262,13 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 if (talkNpcIdx_ < static_cast<int>(npcs_.size()))
                     npcs_[talkNpcIdx_].talked = true;
                 audio_.play(Sfx::Confirm, 1.f);
+            } else if (inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS &&
+                       itemPlaceable(inv_.slots[inv_.selected].type)) {
+                // A placeable in hand: E sets it down (outdoors). Below the
+                // world verbs because looting/entering/talking are all more
+                // specific targets than "the floor at my feet".
+                placeTrap();
+                return;
             } else if (useSelected(inv_, survival_)) {
                 audio_.play(Sfx::Use, 1.f); // consumable actually applied
                 const ItemDef& d = itemDef(inv_.slots[inv_.selected].type);

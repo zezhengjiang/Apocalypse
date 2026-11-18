@@ -111,6 +111,7 @@ private:
     void updateCombat(float dt);        // BEFORE updateEnemiesStep (kill lands first)
     void updateSurvivalStep(float dt, const sf::Vector2f& before, bool sprint);
     bool updateEnemiesStep(float dt, bool roomChanged, int rr, int rc); // false ⇒ death frame
+    void updateTraps();                 // bear traps snap on overlapping bodies
     void updatePickup();                // recompute target + hold-E grab
     void updateNPCTalk();               // recompute talk target every frame
     void updateChestTarget();
@@ -124,6 +125,7 @@ private:
     bool useChapelVigil();                // E at the altar: meters -> health
     void updateTriageTarget();            // clinic triage cot under the player
     bool useClinicTriage();               // E at the cot: meters -> wound closed
+    bool placeTrap();                     // E outdoors: set the selected trap
     void updateBuildingTarget();          // door under the player
     void enterBuilding(int idx);          // step inside (generates the interior)
     void exitBuilding();                  // back out at the door

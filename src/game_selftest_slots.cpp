@@ -706,6 +706,43 @@ int Game::slotsSelfTest() {
                   "v15→v16: wound defaults to none/0, v15 payload intact");
         }
 
+        // v16 → v17: the WIRE SHAPE is unchanged (a trap is an ordinary
+        // `gitem`/`slot` row); only the value gate moved. So a v16 body
+        // parses as-is, and the same body naming type 18 must be REFUSED —
+        // that is the entire reason the version was bumped.
+        {
+            std::string good = strip(16);
+            const std::filesystem::path v16Path = upgDir / "old_v16.apoc";
+            {
+                std::ofstream o(v16Path, std::ios::binary | std::ios::trunc);
+                o << good;
+            }
+            SaveState v16s;
+            check(saveRead(v16Path, v16s),
+                  "v16 file parses under the current SAVE_VERSION");
+            check(v16s.groundItems.size() == 2 &&
+                      v16s.groundItems[0].type == ItemType::Bread &&
+                      v16s.survival.bleedStacks == 2,
+                  "v16→v17: unchanged payload rides through intact");
+
+            const auto at = good.find("gitem 0 ");
+            check(at != std::string::npos,
+                  "v16 fixture still carries the Bread ground row");
+            if (at != std::string::npos) {
+                good.replace(at + 6, 1, "18"); // Bread → BearTrap (v17-only)
+                const std::filesystem::path badPath =
+                    upgDir / "v16_with_trap.apoc";
+                {
+                    std::ofstream o(badPath,
+                                    std::ios::binary | std::ios::trunc);
+                    o << good;
+                }
+                SaveState bads;
+                check(!saveRead(badPath, bads),
+                      "v16 slot naming the v17-only BearTrap (18) rejected");
+            }
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -727,7 +764,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v1..v16 upgrades + item-type value gate, "
+                    "v1..v17 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

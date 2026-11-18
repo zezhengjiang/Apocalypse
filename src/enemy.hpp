@@ -95,6 +95,10 @@ struct Enemy {
 
     float    attackCd = 0.f;  // countdown to the next hit on the player
     float    hitFlash = 0.f;   // red flash while damaged (seconds left)
+    // Bear-trap hold. Runtime-only (never serialized): a load re-arms the
+    // body as if freshly spawned, exactly like `alerted`/`bitOnce`. While
+    // > 0 the body neither moves nor bites (see updateEnemies' stun gate).
+    float    stunTimer = 0.f;
     float    wanderTimer = 0.f;
     int      wanderC = 0;       // idle direction held between rng rolls
     int      wanderR = 0;       //   (roll sets both, timer keeps them stable)
@@ -216,6 +220,22 @@ inline int bleedStacksFromBites(const std::vector<Enemy>& enemies) {
             n += enemyBleedStacks(e.id);
     return n;
 }
+
+// ── Bear traps ──────────────────────────────────────────────────────────
+// A placed trap is a GroundItem (so the existing save `gitem` line carries it
+// unchanged); only the trigger test is new. Returns true when `trap` catches
+// `e`, and in that case applies TRAP_DAMAGE + TRAP_STUN_SEC to the body. The
+// caller owns the consequences: the trap is consumed, and a body driven to
+// 0 HP is killed/dropped through spawnCorpseLoot. Pure geometry, no RNG, so
+// the harness can pin it without a window.
+bool trapSnaps(const GroundItem& trap, Enemy& e, float halfW, float drawH);
+
+// The ONE corpse-loot rule. playerAttack and a lethal bear trap both call
+// this, so the night material table, the body-type column and the elite
+// bundle can never diverge between "killed by you" and "killed by a trap".
+// `night` is darkness() at the moment of death; `drawH` centres the drops.
+void spawnCorpseLoot(const Enemy& e, std::vector<GroundItem>& drops,
+                     float night, float drawH);
 
 inline float enemyDamageMul(unsigned id) {
     return enemyVariant(id) == EnemyVariant::Brute
