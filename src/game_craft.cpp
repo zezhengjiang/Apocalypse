@@ -33,6 +33,18 @@ void Game::openCraftModal() {
     dblClickCell_ = -1; // pairs belong to the bag/chest only — never cross
 }
 
+// ── World map (Tab): a reference screen, not a game state ─────────────────
+// Same freeze contract as every other modal (state → Pause behind it, one
+// modal at a time, any key or click closes — see handleModalKey/onModalClick).
+// No cursor to reset: nothing on the map is clickable, it is read-only.
+void Game::openMapModal() {
+    inputLock_ = true;
+    if (uiMode_ != UiModal::None)
+        return; // focus trap: one modal at a time
+    state_  = GameState::Pause;
+    uiMode_ = UiModal::Map;
+}
+
 // ── Story modal (the door to a new run) ────────────────────────────────
 // Opened from the menu's New Game row. Closing it IS starting the run:
 // `startRun` is the only exit, whether the player read all pages or skipped

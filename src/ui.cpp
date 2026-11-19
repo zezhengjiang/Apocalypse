@@ -157,8 +157,8 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     // debug one. This is the SHORT reminder: the complete reference, mouse
     // semantics included, is the Controls page (MENU_HELP / PAUSE_HELP).
     std::string ctrl = zh
-        ? "WASD 移动  Ctrl 疾跑  E 拾取/使用  1-9 选物  空格 攻击  C 制作"
-        : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit  C craft";
+        ? "WASD 移动  Ctrl 疾跑  E 拾取/使用  1-9 选物  空格 攻击  C 制作  Tab 地图"
+        : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit  C craft  Tab map";
     if (debugMode)
         ctrl += zh ? "  F1 调试" : "  F1 debug";
     textRow(window, font, ctrl, 18, sf::Color(150, 150, 150), 596.f);
@@ -169,6 +169,135 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // its keys in three scattered places (the menu footer, the HUD hint, the
 // craft panel) and none of them was complete: 0/背包, R/睡到天亮 and the
 // mouse's right-click/double-click semantics lived only in the README.
+// ── World map (Tab) ────────────────────────────────────────────────────────
+// The whole 25×25-room world on one screen, because a 20 000 px map with an
+// 800 px window gave the player no way to know WHERE they were: 25 district
+// blocks in their own floor colours (the SAME palette the world draws, so
+// the map and the ground cannot disagree), Safe/Hazard rings on the blocks
+// that matter, buildings as dots, the player as a crosshair on their room
+// and the district NAME read live underneath. Everything is derived state —
+// buildings regenerate per run and are never serialized, so there is no
+// save format here (same rule as kind/condition/layout). Tab (or any key /
+// a click) closes it: a reference screen, not a game state.
+void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
+                  Lang lang, float playerX, float playerY,
+                  const std::vector<Building>& buildings) {
+    ui_draw::modalDim(window, 224);
+    if (!fontOk)
+        return;
+    const bool zh = (lang == Lang::ZH);
+
+    sf::RectangleShape panel({720.f, 720.f});
+    panel.setPosition({40.f, 40.f});
+    panel.setFillColor(sf::Color(16, 16, 24, 250));
+    panel.setOutlineColor(sf::Color(240, 200, 80, 130));
+    panel.setOutlineThickness(2.f);
+    window.draw(panel);
+
+    ui_draw::textMid(window, font, zh ? "世界地图" : "WORLD MAP", 30,
+                     sf::Color(240, 200, 80), WIN_W * 0.5f, 62.f);
+
+    // 25×25 cells → 25 px each: the whole world fits the panel with a
+    // margin for the legend. One rect per ROOM in its district colour (the
+    // exact districtFloorColor the walk draws), then the tag rings on the 4
+    // Safe + 4 Hazard blocks, buildings, and the player on top.
+    constexpr float MAP_X = 90.f, MAP_Y = 106.f, CELL = 25.f;
+    constexpr int   N     = ROOMS_N;
+    auto rect = [&](float x, float y, float w, float h, sf::Color c) {
+        sf::RectangleShape r({w, h});
+        r.setPosition({x, y});
+        r.setFillColor(c);
+        window.draw(r);
+    };
+    for (int r = 0; r < N; ++r)
+        for (int c = 0; c < N; ++c)
+            rect(MAP_X + c * CELL, MAP_Y + r * CELL, CELL, CELL,
+                 districtFloorColor(r / 5, c / 5));
+
+    // District grid: the 5×5 super-block seams read as blocks, not a mush.
+    for (int i = 0; i <= N; i += 5) {
+        rect(MAP_X + i * CELL - 1.f, MAP_Y, 2.f, N * CELL,
+             sf::Color(0, 0, 0, 110));
+        rect(MAP_X, MAP_Y + i * CELL - 1.f, N * CELL, 2.f,
+             sf::Color(0, 0, 0, 110));
+    }
+
+    // The blocks whose tag CHANGES the rules get a ring: Safe = heal + sleep
+    // + no spawns, Hazard = sprint ×2 + extra loot. The ring colour is the
+    // same tagColor the save browser chips use.
+    for (int br = 0; br < 5; ++br)
+        for (int bc = 0; bc < 5; ++bc) {
+            const DistrictTag tag = district(br, bc).tag;
+            if (tag == DistrictTag::Normal)
+                continue;
+            sf::RectangleShape ring(
+                {5.f * CELL - 2.f, 5.f * CELL - 2.f});
+            ring.setPosition({MAP_X + bc * 5.f * CELL + 1.f,
+                              MAP_Y + br * 5.f * CELL + 1.f});
+            ring.setFillColor(sf::Color::Transparent);
+            ring.setOutlineColor(tagColor(tag));
+            ring.setOutlineThickness(2.f);
+            window.draw(ring);
+        }
+
+    // Buildings: one dot per footprint (their room hash put them there; the
+    // map owes no more truth than the world shows from above).
+    for (const Building& b : buildings) {
+        const int c = std::min(N - 1, static_cast<int>(b.x / ROOM_PX));
+        const int r = std::min(N - 1, static_cast<int>(b.y / ROOM_PX));
+        rect(MAP_X + c * CELL + CELL * 0.30f,
+             MAP_Y + r * CELL + CELL * 0.30f, CELL * 0.4f, CELL * 0.4f,
+             sf::Color(228, 228, 236, 235));
+    }
+
+    // The player: a crosshair on their room, drawn last so it never hides
+    // under a building dot. Indoors the position is the OUTSIDE one (the
+    // game state stores outX/outY there) — the map shows where you ARE.
+    const int pc = std::min(N - 1, static_cast<int>(playerX / ROOM_PX));
+    const int pr = std::min(N - 1, static_cast<int>(playerY / ROOM_PX));
+    const float cx = MAP_X + pc * CELL + CELL * 0.5f;
+    const float cy = MAP_Y + pr * CELL + CELL * 0.5f;
+    rect(cx - 6.f, cy - 1.f, 12.f, 2.f, sf::Color(255, 236, 90));
+    rect(cx - 1.f, cy - 6.f, 2.f, 12.f, sf::Color(255, 236, 90));
+
+    // Read-out: the district NAME + tag under the grid, live (same
+    // districtAtRoom the HUD banner uses), then the legend keys.
+    const District& d = districtAtRoom(pr, pc);
+    std::string line = zh ? d.nameZh : d.nameEn;
+    line += " · ";
+    line += tagLabel(d.tag, lang);
+    ui_draw::textMid(window, font, line, 18, tagColor(d.tag),
+                     WIN_W * 0.5f, MAP_Y + N * CELL + 14.f);
+
+    const float ly = MAP_Y + N * CELL + 44.f;
+    rect(180.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 236, 90));
+    ui_draw::textLeft(window, font, zh ? "你" : "You", 15,
+                      sf::Color(232, 232, 238), 200.f, ly + 3.f);
+    rect(268.f, ly + 4.f, 12.f, 12.f, sf::Color(228, 228, 236, 235));
+    ui_draw::textLeft(window, font, zh ? "建筑" : "Building", 15,
+                      sf::Color(232, 232, 238), 288.f, ly + 3.f);
+    sf::RectangleShape sRing({12.f, 12.f});
+    sRing.setPosition({396.f, ly + 4.f});
+    sRing.setFillColor(sf::Color::Transparent);
+    sRing.setOutlineColor(tagColor(DistrictTag::Safe));
+    sRing.setOutlineThickness(2.f);
+    window.draw(sRing);
+    ui_draw::textLeft(window, font, zh ? "安全区" : "Safe", 15,
+                      sf::Color(232, 232, 238), 416.f, ly + 3.f);
+    sf::RectangleShape hRing({12.f, 12.f});
+    hRing.setPosition({512.f, ly + 4.f});
+    hRing.setFillColor(sf::Color::Transparent);
+    hRing.setOutlineColor(tagColor(DistrictTag::Hazard));
+    hRing.setOutlineThickness(2.f);
+    window.draw(hRing);
+    ui_draw::textLeft(window, font, zh ? "污染区" : "Hazard", 15,
+                      sf::Color(232, 232, 238), 532.f, ly + 3.f);
+
+    ui_draw::textMid(window, font,
+                     zh ? "任意键 / 点击 关闭" : "Any key or click: close",
+                     15, sf::Color(150, 150, 150), WIN_W * 0.5f, ly + 34.f);
+}
+
 // A player who never opens the README had no in-game way to learn them.
 //
 // The list is a single source: this is what the keys DO today (each line
@@ -215,6 +344,8 @@ void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
         {false, "鼠标   左键整堆 · 右键半堆/放一个 · 双击聚拢",
                 "Mouse   left: stack · right: half/one · double: gather"},
         {true,  "世界 · 交互",            "WORLD · INTERACT"},
+        {false, "Tab   世界地图（你在哪、哪是安全区）",
+                "Tab   world map (where you are, where it's safe)"},
         {false, "E   拾取 / 使用 / 交谈 / 进门 / 开箱",
                 "E   pick up / use / talk / enter / open"},
         {false, "按住 E   拾取地上的掉落物",

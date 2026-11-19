@@ -488,6 +488,13 @@ void Game::renderGameAndPause(float dt) {
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Help) {
         drawHelpPanel(window_, uiFont_, uiFontOk_, lang_, debugMode_);
+    } else if (uiMode_ == UiModal::Map) {
+        // Read-only reference over the frozen frame: the player's OUTSIDE
+        // position (indoors the game state parks outX/outY there — that is
+        // where the body physically is), the regenerable building list.
+        drawMapPanel(window_, uiFont_, uiFontOk_, lang_,
+                     inBuilding_ >= 0 ? outX_ : player_.x,
+                     inBuilding_ >= 0 ? outY_ : player_.y, buildings_);
     }
 
     // Death overlay drawn last (after the banner, so both could coexist —

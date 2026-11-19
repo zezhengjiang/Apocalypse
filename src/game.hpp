@@ -217,6 +217,9 @@ private:
     void openCraftModal();
     void closeCraftModal();
     void craftSelected(int visibleRow); // Enter/click: craft or say why not
+    // World map (Tab): read-only reference over the frozen run; any key or
+    // click closes it (same contract as the craft panel, opposite content).
+    void openMapModal();
     // Debug panel (task 6): opened from the LIVE run by the menu's 调试模式
     // row (which flags debugMode_ and starts a run) or F1 afterwards; Esc/F1
     // close back to Game. Actions mutate fields the save already carries.

@@ -192,6 +192,13 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
             // the pause list, just one keystroke closer to the action.
             openCraftModal();
             audio_.play(Sfx::MenuMove, 1.f);
+        } else if (key == K::Tab) {
+            // The world map: where you are in the 25×25-room world, which
+            // districts are Safe/Hazard, where the buildings are. Read-only
+            // and it FREEZES the run exactly like the craft panel (you can
+            // be killed while reading a map otherwise). Any key closes.
+            openMapModal();
+            audio_.play(Sfx::MenuMove, 1.f);
         } else if (key == K::R) {
             // Sleep through the night in a Safe district, or in a HOME /
             // CLINIC interior (canRest gates it; the HUD hint appears only

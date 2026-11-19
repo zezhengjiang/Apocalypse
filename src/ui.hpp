@@ -69,7 +69,7 @@ enum PauseMenuEntry {
 // list. NOT a selection surface — any key or click closes it (the same
 // any-key contract as the narration), so it can never trap the player.
 enum class UiModal { None, Browser, Confirm, Craft, Debug, Story, Dialogue,
-                     Chest, Inventory, Help };
+                     Chest, Inventory, Help, Map };
 
 // One browser row: a SaveMeta localized ONCE when the browser opens, so
 // drawing a frame costs no parsing, no formatting and no string building
@@ -217,6 +217,16 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // have (the same promise rule as the menu footer). Closes on any key or click.
 void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                    Lang lang, bool debugMode);
+
+// ── World map (Tab, over the frozen run) ────────────────────────────────────
+// One screen for the WHOLE 25×25-room world: every district super-block in
+// its own floor colour, Safe/Hazard rings, buildings as dots, the player's
+// room as a crosshair, the current district NAME + tag under the grid. Read
+// from live state only (buildings are regenerable and never serialized), so
+// nothing here can disagree with the world behind it. Closes on any key.
+void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
+                  Lang lang, float playerX, float playerY,
+                  const std::vector<Building>& buildings);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger

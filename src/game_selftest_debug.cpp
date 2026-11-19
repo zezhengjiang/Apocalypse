@@ -612,10 +612,57 @@ int Game::debugSelfTest() {
     }
 
 
+    // ── 10. World map (Tab): a read-only reference that freezes the run ──
+    //    Same contract as the craft panel (state → Pause behind it, focus
+    //    trap, closes on any key / click) but with NOTHING clickable on it.
+    //    It is only ever opened from the LIVE run (Tab lives in the Game
+    //    branch), so closing always lands on Game — that asymmetry vs Help
+    //    (which returns to whichever list opened it) is pinned here, not
+    //    assumed.
+    {
+        state_  = GameState::Game;
+        uiMode_ = UiModal::None;
+        onKeyPressed(K::Tab);
+        check(uiMode_ == UiModal::Map && state_ == GameState::Pause,
+              "Tab opens the map over the FROZEN run (state → Pause)");
+        handleModalKey(K::M);
+        check(uiMode_ == UiModal::Map && audio_.muted(),
+              "M mutes from the map instead of closing it");
+        handleModalKey(K::M);
+        handleModalKey(K::Tab); // any key: even the one that opened it
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "any key closes it back to the live Game state");
+
+        onKeyPressed(K::Tab);
+        check(uiMode_ == UiModal::Map, "reopened for the click test");
+        onModalClick(sf::Mouse::Button::Left, {400, 300});
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "a click anywhere closes it too");
+
+        // Focus trap: a key while the map is up must route to the map's
+        // any-key CLOSE — never fall past the early-out into the state's own
+        // branch (where the Pause list is mouse-only and the key would be a
+        // dead no-op, leaving the panel up over a "live" game), and never
+        // reach the Game branch's hotbar select.
+        onKeyPressed(K::Tab);
+        onKeyPressed(K::Num3);
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "a key routes through the trap: the map closes, back to Game");
+        check(inv_.selected == 0, "...and the hotbar never moved underneath");
+
+        // Same route for Esc: the any-key close, not the pause toggle that
+        // sits BESIDE the early-out (bypassing the trap leaves the map up
+        // over a toggled state instead of closing it).
+        onKeyPressed(K::Tab);
+        onKeyPressed(K::Escape);
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "Esc reaches the map's any-key close, never the pause toggle");
+    }
+
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
                     "session-only flag, materials x4, dbl-click gather, "
-                    "controls page)\n");
+                    "controls page, world map)\n");
     else
         std::printf("[debug] FAIL (%d check(s) failed)\n", fails);
     window_.close();

@@ -365,6 +365,16 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         return;
     }
 
+    // ── World map: ANY key closes it (the Help/any-key contract — a
+    //    reference screen can never trap the player). M was consumed above,
+    //    so muting still works from it. ──
+    if (uiMode_ == UiModal::Map) {
+        uiMode_ = UiModal::None;
+        state_  = GameState::Game;
+        audio_.play(Sfx::MenuMove, 1.f);
+        return;
+    }
+
     // ── Help: ANY key closes it (the same any-key contract as the narration
     //    — that is why it can never trap the player). M was already consumed
     //    above, so muting still works from this page. ──
@@ -551,6 +561,14 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
             }
             bagSlotClick(slot, right);
         }
+        return;
+    }
+
+    // ── Map: a click anywhere is "close" (mirrors the any-key contract). ──
+    if (uiMode_ == UiModal::Map) {
+        uiMode_ = UiModal::None;
+        state_  = GameState::Game;
+        audio_.play(Sfx::MenuMove, 1.f);
         return;
     }
 
