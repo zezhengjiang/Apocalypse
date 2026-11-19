@@ -37,13 +37,23 @@ enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      BearTrap,   // Placeable: E outdoors sets it, one use
                      // ── combat prep: the placed fire (append-only, v18) ──
                      Campfire,   // Placeable: outdoor night light, burns fuel
+                     // ── combat prep: the thrown patch (append-only, v19) ──
+                     Molotov,    // Throwable: E throws it toward `dir`, burns
                      Count };
+
+// The item categories are dispatched, never branched on by name:
+// Consumable → useSelected, Placeable → Game::placeTrap (campfire/bear
+// trap — set down), Throwable → Game::throwMolotov (spent the moment it
+// leaves your hand), Weapon/Material → craft and swing paths. A new
+// category is a new E branch in game_input plus a new craftRowStats verb;
+// every consumer below switches on the category, so the compiler finds
+// them all (see the static_asserts in items.cpp).
+enum class ItemCategory { Consumable, Material, Weapon, Placeable, Throwable };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables
 // can be consumed with E), and by the hotbar/pickup UI for presentation
 // (step C adds the weapon stats lookup here). Static data, never serialized:
 // the save file stores only ItemType's value, so this enum may evolve freely.
-enum class ItemCategory { Consumable, Material, Weapon, Placeable };
 
 struct ItemDef {
     const char* nameZh;
@@ -383,10 +393,18 @@ bool itemStopsBleeding(ItemType t);
 // slot, non-consumable, or already full).
 bool useSelected(Inventory& inv, Survival& s);
 
-// Is this item SET DOWN rather than used? Only the bear trap today. E in the
-// field calls Game::placeTrap for these; useSelected must never eat one, and
-// pickup must never grab the armed result back off the floor.
+// Is this item SET DOWN rather than used? The bear trap and the campfire
+// today. E in the field calls Game::placeTrap for these; useSelected must
+// never eat one, and pickup must never grab the armed result back off the
+// floor. (The molotov shares the E-outdoors verb but not this category: it
+// is spent the moment it is thrown — see Game::throwMolotov.)
 bool itemPlaceable(ItemType t);
+
+// Is this item THROWN rather than used? Only the molotov today. E in the
+// field calls Game::throwMolotov for these; useSelected must never eat one,
+// and pickup must never target the burning patch it becomes (the patch is
+// scenery like an armed trap — see groundPickupIndex).
+bool itemThrowable(ItemType t);
 
 // ── Workshop repair (a building service, not a crafted item) ────────────
 // The workshop interior has a bench: standing at it and pressing E restores

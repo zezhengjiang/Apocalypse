@@ -1085,12 +1085,262 @@ int Game::itemsSelfTest() {
         clearAllSaves();
     }
 
+    // ── Molotov (v19): craft → throw → burn → save, all through Game ────
+    //    The outdoor kit's third leg: offense. Same outdoor-only E as the
+    //    placeables, but the item is SPENT the moment it lands and the
+    //    result is a burning patch whose drawn circle is the damaging one.
+    //    The patch's fuel rides the v14 gitem `dur` (the ItemDef carries NO
+    //    lifetime — an unthrown bottle never rests on the floor), and unlike
+    //    the campfire it burns in DAYLIGHT too: a fire is a fire.
+    {
+        const Recipe* molR = nullptr;
+        for (int i = 0; i < recipeCount(); ++i)
+            if (recipeAt(i).out == ItemType::Molotov)
+                molR = &recipeAt(i);
+        bool inputsOk = molR != nullptr;
+        if (molR) {
+            int al = -1, cl = -1;
+            for (const RecipeInput& in : molR->in) {
+                if (in.type == ItemType::Alcohol)
+                    al = in.count;
+                else if (in.type == ItemType::Cloth)
+                    cl = in.count;
+                else
+                    inputsOk = false;
+            }
+            inputsOk = inputsOk && al == 1 && cl == 1 && molR->outCount == 1;
+        }
+        check(inputsOk, "craft: Alcohol ×1 + Cloth ×1 → Molotov ×1");
+        check(itemThrowable(ItemType::Molotov) &&
+                  !itemPlaceable(ItemType::Molotov),
+              "the molotov is a Throwable, not a Placeable");
+
+        inv_ = Inventory{};
+        inv_.add(ItemType::Alcohol, -1);
+        inv_.add(ItemType::Cloth, -1);
+        check(molR && canCraftRecipe(inv_, *molR) && craftRecipe(inv_, *molR) &&
+                  have(inv_, ItemType::Molotov) == 1 &&
+                  have(inv_, ItemType::Alcohol) == 0 &&
+                  have(inv_, ItemType::Cloth) == 0,
+              "the molotov craft consumes exactly the listed inputs");
+
+        // Outdoors: E throws ONE toward your face and spends it. The world
+        // buildings are cleared first so the landing geometry below is the
+        // ONLY thing that can move the patch (this block is the last in the
+        // harness — nothing after it needs the generated town).
+        clearAllSaves();
+        groundItems_.clear();
+        buildings_.clear();
+        player_.x = 400.f;
+        player_.y = 400.f;
+        player_.dir = Dir::Right;
+        inBuilding_ = -1;
+        int slotM = -1;
+        for (int i = 0; i < INV_SLOTS; ++i)
+            if (inv_.slots[static_cast<std::size_t>(i)].count > 0 &&
+                inv_.slots[static_cast<std::size_t>(i)].type ==
+                    ItemType::Molotov)
+                slotM = i;
+        inv_.selected = slotM;
+        const float cyM = player_.y + sprites_.drawHeight() * 0.5f;
+        check(slotM >= 0 && throwMolotov() && groundItems_.size() == 1 &&
+                  groundItems_[0].type == ItemType::Molotov &&
+                  groundItems_[0].durability == MOLOTOV_START_DUR &&
+                  groundItems_[0].x ==
+                      player_.x + MOLOTOV_THROW_RANGE - ITEM_BOX * 0.5f &&
+                  groundItems_[0].y == cyM - ITEM_BOX * 0.5f &&
+                  inv_.slots[static_cast<std::size_t>(slotM)].count == 0,
+              "outdoors E throws one molotov toward your face and spends it");
+
+        // The burning patch round-trips through the ordinary v14+ gitem
+        // row: type 20 with its fuel in `dur`, nothing new on the wire.
+        if (writeNewSlot()) {
+            const std::string p = listSaves().front().slotPath;
+            SaveState s;
+            check(saveRead(p, s) && s.groundItems.size() == 1 &&
+                      s.groundItems[0].type == ItemType::Molotov &&
+                      s.groundItems[0].durability == MOLOTOV_START_DUR,
+                  "v19: a burning patch persists as a fuelled ground row");
+        } else {
+            check(false, "v19 molotov slot written");
+        }
+        clearAllSaves();
+
+        // Indoors: refused, and the refusal costs NOTHING.
+        groundItems_.clear();
+        inv_ = Inventory{};
+        inv_.add(ItemType::Molotov, -1);
+        inv_.selected = 0;
+        inBuilding_ = 0;
+        toastTimer_ = 0.f;
+        const bool refusedM = throwMolotov();
+        check(refusedM && groundItems_.empty() &&
+                  have(inv_, ItemType::Molotov) == 1 && toastTimer_ > 0.f,
+              "indoors: E refuses to throw and spends nothing");
+        inBuilding_ = -1;
+
+        // A non-throwable never reaches the throwing path.
+        groundItems_.clear();
+        inv_ = Inventory{};
+        inv_.add(ItemType::Medkit, -1);
+        inv_.selected = 0;
+        check(!throwMolotov() && groundItems_.empty() &&
+                  have(inv_, ItemType::Medkit) == 1,
+              "a consumable in hand is never thrown");
+
+        // Pickup blindness: the burning patch is scenery, never loot.
+        {
+            std::vector<GroundItem> pile;
+            pile.push_back({ItemType::Molotov, player_.x, player_.y,
+                            MOLOTOV_START_DUR});
+            check(groundPickupIndex(pile, player_.x, player_.y,
+                                    sprites_.halfWidth(),
+                                    sprites_.drawHeight()) == -1,
+                  "pickup never targets a burning patch");
+        }
+
+        // The landing WALKS BACK out of a building's footprint (130 px out
+        // is inside the box, 120 px out is clear), and is REFUSED when no
+        // landing from full range down to the closest clear spot is free —
+        // every closer one would drop the circle on your own feet.
+        groundItems_.clear();
+        inv_ = Inventory{};
+        inv_.add(ItemType::Molotov, -1);
+        inv_.selected = 0;
+        player_.x = 400.f;
+        player_.y = 400.f;
+        player_.dir = Dir::Right;
+        {
+            const float cyB = player_.y + sprites_.drawHeight() * 0.5f;
+            Building b;
+            b.x = 525.f; // covers 530 (full range) but not 520 (one step back)
+            b.y = cyB - BUILDING_H * 0.5f;
+            buildings_.push_back(b);
+            check(throwMolotov() && groundItems_.size() == 1 &&
+                      groundItems_[0].x ==
+                          player_.x + 120.f - ITEM_BOX * 0.5f,
+                  "the landing walks back out of a building footprint");
+            buildings_.pop_back();
+
+            groundItems_.clear();
+            inv_ = Inventory{};
+            inv_.add(ItemType::Molotov, -1);
+            inv_.selected = 0;
+            b.x = 495.f; // swallows every legal landing: 500..530
+            buildings_.push_back(b);
+            toastTimer_ = 0.f;
+            const bool blockedM = throwMolotov();
+            check(blockedM && groundItems_.empty() &&
+                      have(inv_, ItemType::Molotov) == 1 && toastTimer_ > 0.f,
+                  "backed against a building: the throw is refused, nothing "
+                  "spent");
+            buildings_.pop_back();
+        }
+
+        // The drawn circle IS the damaging one: a body inside burns, one
+        // outside does not, and the patch pays fuel on the same tick — at
+        // NOON (the campfire's daylight-free economy does not apply here).
+        groundItems_.clear();
+        enemies_.clear();
+        timeOfDay_ = 0.5f; // noon
+        fireBurnCd_ = 0.f;
+        groundItems_.push_back(
+            {ItemType::Molotov, 400.f, 400.f, MOLOTOV_START_DUR});
+        {
+            const float cxP = 400.f + ITEM_BOX * 0.5f;
+            const float cyP = 400.f + ITEM_BOX * 0.5f;
+            Enemy inE;
+            inE.id = 7;
+            inE.alive = true;
+            inE.hp = enemyMaxHp(inE.id);
+            inE.x = cxP;
+            inE.y = cyP - sprites_.drawHeight() * 0.5f; // box straddles centre
+            Enemy outE = inE;
+            outE.id = 8;
+            outE.hp = enemyMaxHp(outE.id);
+            outE.x = cxP + MOLOTOV_PATCH_RADIUS + sprites_.halfWidth() + 4.f;
+            const float hpIn  = inE.hp;
+            const float hpOut = outE.hp;
+            enemies_.push_back(inE);
+            enemies_.push_back(outE);
+            player_.x = 4000.f; // far away from the patch
+            player_.y = 4000.f;
+            const float php = survival_.health;
+            updateFirePatches(CAMPFIRE_BURN_TICK_SEC);
+            const float tickDmg = MOLOTOV_DPS * CAMPFIRE_BURN_TICK_SEC;
+            check(enemies_[0].hp == hpIn - tickDmg &&
+                      enemies_[0].hitFlash > 0.f &&
+                      enemies_[1].hp == hpOut &&
+                      groundItems_[0].durability == MOLOTOV_START_DUR - 1,
+                  "noon tick: inside the drawn circle burns, outside does "
+                  "not, and the patch spends fuel");
+            check(survival_.health == php,
+                  "far from the patch the player takes nothing");
+        }
+
+        // Standing in your OWN patch is exactly as fatal as anyone else's.
+        {
+            player_.x = 400.f + ITEM_BOX * 0.5f;
+            player_.y = 400.f + ITEM_BOX * 0.5f -
+                        sprites_.drawHeight() * 0.5f;
+            const float php = survival_.health;
+            hurtFlash_ = 0.f;
+            updateFirePatches(CAMPFIRE_BURN_TICK_SEC);
+            check(survival_.health <
+                      php - MOLOTOV_DPS * CAMPFIRE_BURN_TICK_SEC + 0.01f &&
+                      hurtFlash_ > 0.f,
+                  "stand in your own fire and it burns you too");
+        }
+
+        // A lethal tick kills the body through the corpse path and the
+        // patch keeps burning — it is not consumed by what it kills.
+        groundItems_.clear();
+        enemies_.clear();
+        fireBurnCd_ = 0.f;
+        {
+            Enemy dying;
+            dying.id = 7;
+            dying.alive = true;
+            dying.hp = 1.f;
+            dying.x = 400.f + ITEM_BOX * 0.5f;
+            dying.y = 400.f + ITEM_BOX * 0.5f -
+                      sprites_.drawHeight() * 0.5f;
+            enemies_.push_back(dying);
+            groundItems_.push_back(
+                {ItemType::Molotov, 400.f, 400.f, MOLOTOV_START_DUR});
+            updateFirePatches(CAMPFIRE_BURN_TICK_SEC);
+            check(!enemies_[0].alive &&
+                      groundItems_[0].type == ItemType::Molotov &&
+                      groundItems_[0].durability == MOLOTOV_START_DUR - 1,
+                  "a lethal tick kills the body (corpse path); the patch "
+                  "keeps burning");
+        }
+
+        // The last of the fuel ERASES the row — a dur-0 fuel row would be
+        // rejected by the loader, so "burned out" must mean "gone".
+        groundItems_.clear();
+        fireBurnCd_ = 0.f;
+        groundItems_.push_back({ItemType::Molotov, 400.f, 400.f, 1});
+        updateFirePatches(CAMPFIRE_BURN_TICK_SEC);
+        check(groundItems_.empty(),
+              "the last of the fuel erases the patch (no dur-0 rows)");
+
+        timeOfDay_ = MC_DAY_START_T; // leave the clock in daylight
+        fireBurnCd_ = 0.f;
+        groundItems_.clear();
+        enemies_.clear();
+        buildings_.clear();
+        inv_ = Inventory{};
+        clearAllSaves();
+    }
+
     if (fails == 0)
         std::printf("[items] PASS (determinism, flavour placement, Safe rule, "
                     "spawn kit, E-gate, weapons, craft+modal: consume/"
                     "produce/atomic-refuse/wiring, v6->v7 fuel upgrade, "
                     "bear-trap craft/place/pickup/save/trigger, "
-                    "campfire craft/place/fuel/save)\n");
+                    "campfire craft/place/fuel/save, "
+                    "molotov craft/throw/burn/save)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
     window_.close();

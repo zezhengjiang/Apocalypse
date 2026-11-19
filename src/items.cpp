@@ -94,6 +94,14 @@ constexpr ItemDef kItemDefs[] = {
     // burnDur spends a torch's and the save row carries it unchanged (v14+).
     // Kraft: Plank ×1 + Cloth ×1 — the wood pays for the flame.
     {"篝火",    "Campfire",    ItemCategory::Placeable,   sf::Color(240, 170,  60), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   CAMPFIRE_START_DUR},
+    // ── Combat prep: the thrown patch (v19, append-only) ───────────────────
+    // Throwable, not Placeable: E spends it the moment it leaves your hand
+    // (no ground row from the DEPLOY — the burst patch IS the ground row the
+    // throw lands, and pickup can never vacuum a burning patch back). The
+    // 0 durability marks "no lifetime of its own": the live budget rides the
+    // patch's `dur` (MOLOTOV_START_DUR) once it exists, so the loader's
+    // dur-in-[1,max] gate applies only where fuel is real.
+    {"燃烧瓶", "Molotov",     ItemCategory::Throwable,    sf::Color(226, 121,  58), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
 };
 static_assert(kItemDefs[static_cast<int>(ItemType::Poultice)].heal <
                   kItemDefs[static_cast<int>(ItemType::Bandage)].heal,
@@ -148,6 +156,9 @@ static_assert(kItemDefs[static_cast<int>(ItemType::BearTrap)].category ==
 static_assert(kItemDefs[static_cast<int>(ItemType::Campfire)].category ==
                   ItemCategory::Placeable,
               "Campfire is a placeable; category drives E and pickup");
+static_assert(kItemDefs[static_cast<int>(ItemType::Molotov)].category ==
+                  ItemCategory::Throwable,
+              "Molotov is a throwable; category drives E and pickup");
 // The four legacy rows are consumables with IDENTICAL effects to the
 // pre-refactor hard-coded table (step A: byte-for-byte behavior parity —
 // save round-trip and drop distribution must not move).
@@ -206,6 +217,11 @@ constexpr Recipe kRecipes[] = {
     // Same spend decision as the trap — planks are repair/pipe/trap fuel —
     // so lighting one at dusk costs you something you could have built.
     {{{ItemType::Plank, 1}, {ItemType::Cloth, 1}}, ItemType::Campfire, 1},
+    // ── Combat prep: the molotov ───────────────────────────────────────
+    // The bandage's own inputs (Alcohol + Cloth) turned to the opposite
+    // use: the same still that dresses a wound now burns one. Arguing with
+    // the world instead of looting around it is the whole economy.
+    {{{ItemType::Alcohol, 1}, {ItemType::Cloth, 1}}, ItemType::Molotov, 1},
 };
 
 
@@ -224,6 +240,10 @@ bool itemStopsBleeding(ItemType t) {
 
 bool itemPlaceable(ItemType t) {
     return itemDef(t).category == ItemCategory::Placeable;
+}
+
+bool itemThrowable(ItemType t) {
+    return itemDef(t).category == ItemCategory::Throwable;
 }
 
 bool Inventory::add(ItemType t, int durability) {
@@ -723,8 +743,9 @@ bool pickupOverlap(float px, float py, float halfW, float drawH,
 int groundPickupIndex(const std::vector<GroundItem>& items, float px, float py,
                       float halfW, float drawH) {
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
-        if (itemPlaceable(items[static_cast<std::size_t>(i)].type))
-            continue; // armed trap: scenery, never loot
+        if (itemPlaceable(items[static_cast<std::size_t>(i)].type) ||
+            itemThrowable(items[static_cast<std::size_t>(i)].type))
+            continue; // armed trap / burning patch: scenery, never loot
         if (pickupOverlap(px, py, halfW, drawH,
                           items[static_cast<std::size_t>(i)]))
             return i;

@@ -454,6 +454,32 @@ static_assert(CAMPFIRE_BURN_TICK_SEC > 0.f && CAMPFIRE_START_DUR > 0 &&
                   CAMPFIRE_OUT_TOAST_SEC > 0.f,
               "a campfire must burn for a real time and light a real area");
 
+// ── Molotovs (the outdoor kit's third leg: offense) ──────────────────────
+// Crafted from Alcohol ×1 + Cloth ×1 (the bandage's own inputs — the same
+// still), thrown outdoors with E toward the way you FACE: the bottle lands
+// at MOLOTOV_THROW_RANGE px ahead and bursts into a burning patch of
+// MOLOTOV_PATCH_RADIUS. The circle you SEE is the circle that burns: the
+// patch is drawn as that exact radius, and anything standing inside it —
+// zombies AND you — takes MOLOTOV_DPS for every second it stays there. The
+// two-way economy: the fuel burns continuously (day and night, unlike the
+// campfire — a fire is a fire), one tick per CAMPFIRE_BURN_TICK_SEC, so the
+// whole patch lasts MOLOTOV_START_DUR - 1 ticks ≈ 10 seconds; it is spent
+// the moment you throw it (never recovered, never re-thrown), and standing
+// in your own fire is exactly as fatal as standing in anyone else's.
+// THROW_RANGE lands the patch clear of your own box: the far edge of the
+// circle sits THROW − PATCH = 70 px from your centre while your box is ~13 px
+// half-width, so you can never self-ignite by throwing — only by walking back
+// in. (+40 covers ITEM_BOX's 26 with margin; items.hpp owns that symbol and
+// config.hpp never includes it.)
+constexpr float MOLOTOV_THROW_RANGE    = 130.f; // px from your centre (facing)
+constexpr float MOLOTOV_PATCH_RADIUS   = 60.f;  // px — drawn AND damaging
+constexpr int   MOLOTOV_START_DUR      = 21;    // dur on the ground: 1..21
+constexpr float MOLOTOV_DPS            = 8.f;   // shambler 20 HP = 2.5 s in it
+static_assert(MOLOTOV_THROW_RANGE > MOLOTOV_PATCH_RADIUS + 40.f &&
+                  MOLOTOV_PATCH_RADIUS > 0.f && MOLOTOV_START_DUR > 1 &&
+                  MOLOTOV_DPS > 0.f,
+              "a thrown patch must land clear of the thrower and actually burn");
+
 // ── Attack VFX (tools/generate_effects.py → models/effects/*.png) ──────────────
 // Spawned ONLY by a swing (slash) and a connect (impact + sparks), so a
 // frame with no input costs one integer compare — see fxLive_ in game_fx.cpp.

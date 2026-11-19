@@ -62,6 +62,9 @@ int maxTypeFor(int version) {
     if (version <= 17) {
         return static_cast<int>(ItemType::BearTrap); // v17 raised the gate for 18
     }
+    if (version <= 18) {
+        return static_cast<int>(ItemType::Campfire); // v18 raised the gate for 19
+    }
     return static_cast<int>(ItemType::Count) - 1; // next step appends here
 }
 
@@ -446,6 +449,14 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
             } else {
                 dur = d.durability;
             }
+        } else if (type == static_cast<int>(ItemType::Molotov)) {
+            // A burning patch (v19): its ItemDef carries NO durability —
+            // an unthrown bottle never rests on the floor — but the ground
+            // row's `dur` IS the patch's remaining fuel, exactly like the
+            // torch's. Fuel in [1, MOLOTOV_START_DUR] or reject; 0 can only
+            // be a burned-out patch, and those are erased, never written.
+            if (!inRange(dur, 1, MOLOTOV_START_DUR))
+                return false;
         } else if (dur != 0) {
             return false;
         }

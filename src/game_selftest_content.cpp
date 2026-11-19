@@ -1341,12 +1341,50 @@ int Game::contentSelfTest() {
               "plain material chip stays empty");
     }
 
+    // ── Molotov recipe floor + Throwable accounting: one type, chipped ──
+    {
+        bool molSeen = false;
+        for (int i = 0; i < recipeCount(); ++i) {
+            const Recipe& r = recipeAt(i);
+            if (r.out == ItemType::Molotov) {
+                molSeen = true;
+                int al = 0, cl = 0;
+                for (const RecipeInput& in : r.in) {
+                    if (in.type == ItemType::Alcohol)
+                        al = in.count;
+                    else if (in.type == ItemType::Cloth)
+                        cl = in.count;
+                }
+                check(al == 1 && cl == 1 && r.outCount == 1,
+                      "recipe table: Alcohol ×1 + Cloth ×1 → Molotov ×1");
+            }
+        }
+        check(molSeen, "the molotov recipe is registered");
+
+        int throwables = 0;
+        for (int i = 0; i < static_cast<int>(ItemType::Count); ++i) {
+            if (itemDef(static_cast<ItemType>(i)).category ==
+                ItemCategory::Throwable)
+                ++throwables;
+        }
+        check(throwables == 1, "exactly one Throwable (the molotov)");
+        // The E verb has to say THROW, not "use" — E is also "use" for
+        // every consumable in the hotbar, so silence here would lie.
+        check(craftRowStats(true, itemDef(ItemType::Molotov)).find("投掷") !=
+                  std::string::npos,
+              "ZH chip: E 投掷");
+        check(craftRowStats(false, itemDef(ItemType::Molotov)).find("throw") !=
+                  std::string::npos,
+              "EN chip: E: throw");
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
                     "v9 round-trip, craft window pins, building laws, "
                     "workshop repair, clinic cot, infected body types, "
-                    "bear-trap + campfire recipes, two Placeable chips)\n");
+                    "bear-trap + campfire + molotov recipes, Placeable/"
+                    "Throwable chips)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

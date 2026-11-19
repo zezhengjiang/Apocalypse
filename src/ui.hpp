@@ -352,6 +352,10 @@ inline std::string craftRowStats(bool zh, const ItemDef& d) {
             return (zh ? "解渴 " : "water ") + fmtNum(d.thirstRestore);
         return {};
     }
+    // Throwables are SPENT on E (the throw IS the use): the chip says the
+    // verb, because E is also "use" for every consumable in the hotbar.
+    if (d.category == ItemCategory::Throwable)
+        return zh ? "E 投掷" : "E: throw";
     // Placeables are SET DOWN, not consumed: the chip has to say so, because
     // E is also "use" for every consumable in the hotbar. The campfire also
     // carries a burn lifetime in `dur`, so print it next to the verb the way

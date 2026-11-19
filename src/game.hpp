@@ -113,6 +113,7 @@ private:
     bool updateEnemiesStep(float dt, bool roomChanged, int rr, int rc); // false ⇒ death frame
     void updateTraps();                 // placed traps snap on overlapping bodies
     void updateCampfireBurn(float dt);  // each lit campfire spends fuel at night
+    void updateFirePatches(float dt);   // molotov bursts burn fuel and hurt boxes
     void updatePickup();                // recompute target + hold-E grab
     void updateNPCTalk();               // recompute talk target every frame
     void updateChestTarget();
@@ -127,6 +128,7 @@ private:
     void updateTriageTarget();            // clinic triage cot under the player
     bool useClinicTriage();               // E at the cot: meters -> wound closed
     bool placeTrap();                     // E outdoors: set the selected Placeable
+    bool throwMolotov();                  // E outdoors: throw toward player_.dir
     bool litByCampfire() const;           // burning fire within CAMPFIRE_LIGHT_RADIUS
     void updateBuildingTarget();          // door under the player
     void enterBuilding(int idx);          // step inside (generates the interior)
@@ -547,6 +549,12 @@ private:
     // truth, save v14+). ONE shared Cd_: fires burn in lockstep, and the
     // tick subtracts rather than resets so no overshoot drifts.
     float campfireBurnCd_ = 0.f;
+    // Fire-patch (molotov burst) fuel accumulator — same counter pattern,
+    // but a SEPARATE Cd_ from the campfires: a patch burns day AND night
+    // (no burnGate), so sharing the gated campfire's clock would either
+    // charge campfires in daylight or freeze patches at noon. Runtime-only;
+    // each patch's `dur` on the ground row is the serialized truth.
+    float fireBurnCd_ = 0.f;
     // Eased night factor in [0,1] — smoothstep ramps at 06:00/21:00, night
     // floor with a midnight swell, wrap-around at midnight. Pure, no side
     // effects; the ramp and the overlay palette live together next to the

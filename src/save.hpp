@@ -87,6 +87,12 @@
 //   v18 — same again for the campfire (ItemType 19): the `gitem 19 … <dur>`
 //        row is the v14 shape with a fuelled `dur`; only maxTypeFor moves,
 //        so a v≤17 file naming type 19 is rejected instead of mis-read.
+//   v19 — same again for the molotov (ItemType 20): a BURNING PATCH is a
+//        `gitem 20 … <dur>` row whose `dur` is its remaining fuel — the v14
+//        wire again, but the item's ItemDef has no durability of its own
+//        (an unthrown bottle is never on the floor), so the gitem reader
+//        grows a Molotov case beside the fuel check; maxTypeFor also moves,
+//        so a v≤18 file naming type 20 is rejected instead of mis-read.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -135,7 +141,7 @@
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 18;
+inline constexpr int SAVE_VERSION = 19;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──

@@ -484,6 +484,85 @@ bool Game::placeTrap() {
     return true;
 }
 
+// ── Molotov: the field verb for a Throwable ─────────────────────────────
+// E on a Throwable spends ONE the moment it lands (never recoverable, never
+// re-thrown) and bursts a burning patch MOLOTOV_THROW_RANGE px ahead, in the
+// direction you FACE. OUTDOORS ONLY — same correctness gate as placeTrap
+// (interiors are a separate coordinate space). The landing point WALKS BACK
+// toward you in 10 px steps while it sits in a wall, the world edge or a
+// building footprint — a bottle smashes against what it hits — and the throw
+// is refused when no landing from full range down to the closest clear spot
+// is free: every closer one would put the burning circle on your own feet
+// (THROW_RANGE − PATCH_RADIUS already guarantees the far landing clears you,
+// so the refusal only fires when you are backed against something).
+// The patch is an ordinary GroundItem (type Molotov, remaining fuel in
+// `dur`, the v14 gitem row — no new wire), pickup never targets it, and
+// updateFirePatches burns it down to erasure.
+bool Game::throwMolotov() {
+    if (inv_.selected < 0 || inv_.selected >= HOTBAR_SLOTS)
+        return false;
+    ItemStack& st = inv_.slots[static_cast<std::size_t>(inv_.selected)];
+    if (st.count <= 0 || !itemThrowable(st.type))
+        return false;
+    if (inBuilding_ >= 0) {
+        toast_ = lang_ == Lang::ZH ? "室内无法投掷"
+                                   : "Can't throw that indoors";
+        toastTimer_ = 1.4f;
+        audio_.play(Sfx::Fail, 1.f);
+        return true; // the keypress was an answer; nothing was spent
+    }
+    const sf::Vector2f f = facingVec(player_.dir);
+    const float cx0 = player_.x;
+    const float cy0 = player_.y + sprites_.drawHeight() * 0.5f;
+    // Walk the landing back from full range to the closest clear point that
+    // is STILL at least PATCH_RADIUS + 40 px out — that floor is what keeps
+    // the patch's circle off your own box no matter where it lands.
+    float landX = 0.f, landY = 0.f;
+    bool clear  = false;
+    for (float d = MOLOTOV_THROW_RANGE;
+         d >= MOLOTOV_PATCH_RADIUS + 40.f && !clear; d -= 10.f) {
+        const float px = cx0 + f.x * d;
+        const float py = cy0 + f.y * d;
+        if (isWallAt(px, py))
+            continue; // wall, doorless border, or outside the world
+        bool inB = false;
+        for (const Building& b : buildings_)
+            if (px >= b.x && px < b.x + BUILDING_W && py >= b.y &&
+                py < b.y + BUILDING_H) {
+                inB = true;
+                break;
+            }
+        if (inB)
+            continue;
+        // The save gate checks the row's TOP-LEFT corner (centre − BOX/2),
+        // so keep that corner inside the world too or the autosave after
+        // this throw would write a file its own reader rejects.
+        if (px < ITEM_BOX * 0.5f || py < ITEM_BOX * 0.5f ||
+            px > WORLD_PX - ITEM_BOX * 0.5f || py > WORLD_PX - ITEM_BOX * 0.5f)
+            continue;
+        landX = px;
+        landY = py;
+        clear = true;
+    }
+    if (!clear) {
+        toast_ = lang_ == Lang::ZH ? "前面被挡住了"
+                                   : "Something's in the way";
+        toastTimer_ = 1.4f;
+        audio_.play(Sfx::Fail, 1.f);
+        return true; // refused: nothing was spent
+    }
+    const ItemType what = st.type; // capture BEFORE the stack may clear
+    groundItems_.push_back({what, landX - ITEM_BOX * 0.5f,
+                            landY - ITEM_BOX * 0.5f, MOLOTOV_START_DUR});
+    --st.count;
+    if (st.count <= 0)
+        st = ItemStack{}; // the patch lives on the floor, slot is free
+    toast_ = lang_ == Lang::ZH ? "燃烧瓶投出去了" : "Molotov away";
+    toastTimer_ = 1.4f;
+    audio_.play(Sfx::Confirm, 1.f);
+    return true;
+}
+
 // ── Bear traps: snap, wound, pin, consume ───────────────────────────────
 // A placed trap is an ordinary GroundItem (save `gitem` line), so the format
 // needs no new row. Scanning is by INDEX, not iterator: spawnCorpseLoot may
@@ -567,6 +646,82 @@ void Game::updateCampfireBurn(float dt) {
     }
 }
 
+// ── Fire patches: burn fuel, burn bodies, die ───────────────────────────
+// A molotov's burst is a GroundItem like any other (fuel in `dur`, v14
+// row), but it lives OUTSIDE the torch's burnGate on purpose: a fire is a
+// fire, day or night — the campfire's "daylight is free" economy does not
+// apply to a patch you threw to kill something. Every CAMPFIRE_BURN_TICK_SEC
+// it spends one fuel and deals MOLOTOV_DPS × tick to EVERY box inside the
+// circle it is drawn as — zombies AND you, no mercy window, no Safe-district
+// exemption (fire is not a zombie, and standing in your own patch is exactly
+// as fatal as standing in anyone else's). Fuel 0 means ERASED — the same
+// rule the campfire uses, because a dur-0 fuel row is unrepresentable.
+//
+// Runs BEFORE the AI (updateEnemiesStep calls it beside updateTraps): a body
+// that walks in this frame burns before it can bite, and a lethal tick pays
+// corpse loot through the same spawnCorpseLoot path the trap uses. Index
+// scan, no held reference across the enemy loop: spawnCorpseLoot pushes
+// into the SAME vector and may reallocate it.
+void Game::updateFirePatches(float dt) {
+    if (groundItems_.empty())
+        return;
+    fireBurnCd_ += dt;
+    const float halfW = sprites_.halfWidth();
+    const float drawH = sprites_.drawHeight();
+    const float r2    = MOLOTOV_PATCH_RADIUS * MOLOTOV_PATCH_RADIUS;
+    const float tickDmg = MOLOTOV_DPS * CAMPFIRE_BURN_TICK_SEC;
+    while (fireBurnCd_ >= CAMPFIRE_BURN_TICK_SEC) {
+        fireBurnCd_ -= CAMPFIRE_BURN_TICK_SEC; // keep the overshoot: no drift
+        for (std::size_t i = 0; i < groundItems_.size();) {
+            if (groundItems_[i].type != ItemType::Molotov ||
+                groundItems_[i].durability <= 0) {
+                ++i;
+                continue;
+            }
+            // Circle-to-box: the drawn radius IS the damaging radius (rule
+            // 1 — what you see is what burns). Centre first, into locals:
+            // the enemy loop below may reallocate groundItems_.
+            const float cx = groundItems_[i].x + ITEM_BOX * 0.5f;
+            const float cy = groundItems_[i].y + ITEM_BOX * 0.5f;
+            const auto burns = [&](float l, float t, float r, float b) {
+                const float gx = std::max(0.f, std::max(l - cx, cx - r));
+                const float gy = std::max(0.f, std::max(t - cy, cy - b));
+                return gx * gx + gy * gy <= r2;
+            };
+            for (Enemy& e : enemies_) {
+                if (!e.alive ||
+                    !burns(e.x - halfW, e.y, e.x + halfW, e.y + drawH))
+                    continue;
+                e.hp -= tickDmg;
+                e.hitFlash = ENEMY_HIT_FLASH;
+                if (e.hp <= 0.f) {
+                    e.alive = false;
+                    // Same rule as a swing/trap kill: the corpse pays what
+                    // it would have paid. Drops land in groundItems_ (the
+                    // vector we are indexing), which is why every access
+                    // below re-indexes instead of holding a reference.
+                    spawnCorpseLoot(e, groundItems_, darkness(), drawH);
+                }
+            }
+            if (burns(player_.x - halfW, player_.y, player_.x + halfW,
+                      player_.y + drawH)) {
+                survival_.health = std::max(0.f, survival_.health - tickDmg);
+                hurtFlash_       = PLAYER_HURT_FLASH;
+                audio_.play(Sfx::Hurt, 1.f); // standing in fire must be noticed
+                addShake(SHAKE_HURT_MAG, SHAKE_HURT_TIME);
+            }
+            if (--groundItems_[i].durability > 0) {
+                ++i;
+                continue;
+            }
+            groundItems_.erase(
+                groundItems_.begin() + static_cast<std::ptrdiff_t>(i));
+            // no ++i: the next row shifted into slot i (re-walk, never trust
+            // an iterator across the erase — same pattern as updateTraps)
+        }
+    }
+}
+
 // ── Campfires: the light you don't carry ──────────────────────────────
 // TRUE while a fuelled fire burns within CAMPFIRE_LIGHT_RADIUS of your box
 // — the predicate the lantern pool reads to take the torch-sized radius
@@ -611,6 +766,11 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
     // from the update entirely. Placement is outdoor-only (see placeTrap),
     // so a trap can never exist on the interior map.
     updateTraps();
+    // Fire patches resolve beside the traps, BEFORE the AI: a body standing
+    // in the burst this frame burns before it can bite (and the player's
+    // own step in the fire resolves in the same place — the death check
+    // below still sees it).
+    updateFirePatches(dt);
     // ── Enemy AI: alert/chase/wander/attack (Safe-district players are
     //    immune — updateEnemies itself enforces that and the haven no-entry
     //    rule). Damage feeds survival_ BEFORE the death check below. ──
@@ -692,6 +852,7 @@ void Game::updatePickup() {
         // reverse order keeps every remaining index valid as we go.
         for (int i = static_cast<int>(groundItems_.size()) - 1; i >= 0; --i)
             if (!itemPlaceable(groundItems_[i].type) &&
+                !itemThrowable(groundItems_[i].type) &&
                 pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
                               sprites_.drawHeight(), groundItems_[i])) {
                 if (inv_.add(groundItems_[i].type,

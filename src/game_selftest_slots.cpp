@@ -806,6 +806,78 @@ int Game::slotsSelfTest() {
             }
         }
 
+        // v18 → v19: the same story once more — unchanged wire (a burning
+        // patch is an ordinary v14 `gitem` row whose `dur` is fuel), raised
+        // value gate plus the gitem reader's new Molotov fuel case. A v18
+        // body parses as-is; the SAME body naming type 20 (the molotov) is
+        // refused; and v18's OWN newest type — the campfire, 19 — still has
+        // to load, or every real save from the previous build would be
+        // rejected by its own successor.
+        {
+            std::string good = strip(18);
+            const std::filesystem::path v18Path = upgDir / "old_v18.apoc";
+            {
+                std::ofstream o(v18Path, std::ios::binary | std::ios::trunc);
+                o << good;
+            }
+            SaveState v18s;
+            check(saveRead(v18Path, v18s),
+                  "v18 file parses under the current SAVE_VERSION");
+            check(v18s.groundItems.size() == 2 &&
+                      v18s.groundItems[0].type == ItemType::Bread &&
+                      v18s.survival.bleedStacks == 2,
+                  "v18→v19: unchanged payload rides through intact");
+
+            const auto at = good.find("gitem 0 ");
+            check(at != std::string::npos,
+                  "v18 fixture still carries the Bread ground row");
+            if (at != std::string::npos) {
+                // Compat half: v18's OWN newest type must still load. Fuel
+                // must be IN RANGE (Bread's 0 would be rejected for the
+                // wrong reason — dur 0 on a fuel-bearing type), so the row
+                // is legal in every way except being stamped v18.
+                std::string withFire = good;
+                withFire.replace(at + 6, 1, "19"); // Bread → Campfire
+                {
+                    const std::size_t lineEnd = withFire.find('\n', at);
+                    const std::size_t lastSp  = withFire.rfind(' ', lineEnd);
+                    withFire.replace(lastSp + 1, lineEnd - lastSp - 1,
+                                      std::to_string(CAMPFIRE_START_DUR));
+                }
+                const std::filesystem::path okPath =
+                    upgDir / "v18_with_campfire.apoc";
+                {
+                    std::ofstream o(okPath,
+                                    std::ios::binary | std::ios::trunc);
+                    o << withFire;
+                }
+                SaveState okS;
+                check(saveRead(okPath, okS),
+                      "v18 gitem naming the v18-only Campfire (19) accepted");
+
+                // Gate half: the row naming v19's type is refused. The fuel
+                // is valid for the patch (MOLOTOV_START_DUR), so the only
+                // thing wrong with the row IS its type — the value gate.
+                std::string bad = good;
+                bad.replace(at + 6, 1, "20"); // Bread → Molotov (v19-only)
+                const std::filesystem::path badPath =
+                    upgDir / "v18_with_molotov.apoc";
+                {
+                    std::ofstream o(badPath,
+                                    std::ios::binary | std::ios::trunc);
+                    const std::size_t lineEnd = bad.find('\n', at);
+                    const std::size_t lastSp  = bad.rfind(' ', lineEnd);
+                    std::string fuelled      = bad;
+                    fuelled.replace(lastSp + 1, lineEnd - lastSp - 1,
+                                    std::to_string(MOLOTOV_START_DUR));
+                    o << fuelled;
+                }
+                SaveState bads;
+                check(!saveRead(badPath, bads),
+                      "v18 gitem naming the v19-only Molotov (20) rejected");
+            }
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -827,7 +899,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v1..v18 upgrades + item-type value gate, "
+                    "v1..v19 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

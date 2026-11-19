@@ -238,6 +238,7 @@ void Game::startRun() {
     talkNpcIdx_ = -1; // no survivor under the fresh spawn
     chestIdx_ = -1;   // no chest under the fresh spawn
     campfireBurnCd_ = 0.f; // fuel accumulators reset with the run (v18)
+    fireBurnCd_     = 0.f; // …the molotov patch clock too (v19)
     pickupTimer_ = 0;
     toastTimer_ = 0.f;
     autoSaveTimer_ = 0.f; // periodic autosave restarts with each run

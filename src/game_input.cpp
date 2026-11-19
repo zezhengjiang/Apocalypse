@@ -269,6 +269,13 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 // specific targets than "the floor at my feet".
                 placeTrap();
                 return;
+            } else if (inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS &&
+                       itemThrowable(inv_.slots[inv_.selected].type)) {
+                // A molotov in hand: E throws it the way you FACE (outdoors).
+                // Same rank as the placeable — the floor verb — because both
+                // spend a crafted tool on where you are standing.
+                throwMolotov();
+                return;
             } else if (useSelected(inv_, survival_)) {
                 audio_.play(Sfx::Use, 1.f); // consumable actually applied
                 const ItemDef& d = itemDef(inv_.slots[inv_.selected].type);

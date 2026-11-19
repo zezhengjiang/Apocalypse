@@ -64,6 +64,7 @@ ICONS = {
     "Antiseptic": ((120, 200, 190), ( 70, 150, 140)),
     "BearTrap":   ((120, 116, 112), (168, 166, 160)),
     "Campfire":   ((240, 170,  60), (168,  92,  40)),
+    "Molotov":    ((226, 121,  58), (150,  64,  30)),
 }
 
 SIZE = 128          # authored 4x the 32 px draw size (see the module docstring)
@@ -352,6 +353,27 @@ def draw_icon(name, fill, accent):
         core = lambda x, y: sd_capsule(
             x, y, 16.0 * K, 22.5 * K, 16.0 * K, 16.5 * K, 2.6 * K)
         paint(c, core, (255, 226, 138), 0.95)
+    elif name == "Molotov":
+        # The Alcohol bottle silhouette (same body/shoulder/neck grid) with
+        # a burning rag in its neck — the still's contents turned to
+        # offense (v19). All geometry stays inside 1..31 grid units so the
+        # verifier never sees a cut-off border pixel.
+        body(lambda x, y: sd_round_box(x, y, 16.0 * K, 21.0 * K, 6.0 * K, 7.0 * K, 1.8 * K))
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 12.5 * K, 2.2 * K, 3.0 * K, 0.5 * K),
+              accent)
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 20.0 * K, 5.6 * K, 1.6 * K, 0.4 * K),
+              accent, 0.9)
+        # Rag wick stuffed in the neck, leaning right.
+        paint(c, lambda x, y: sd_capsule(x, y, 16.0 * K, 9.5 * K, 19.5 * K, 6.5 * K, 1.5 * K),
+              (228, 222, 208), 0.9)
+        # Flame: one tall tongue plus two shorter sides, hot core inside.
+        flame = lambda x, y: min(
+            sd_capsule(x, y, 16.0 * K, 8.5 * K, 16.0 * K, 4.5 * K, 2.4 * K),
+            sd_capsule(x, y, 13.5 * K, 8.5 * K, 13.0 * K, 5.5 * K, 1.6 * K),
+            sd_capsule(x, y, 18.5 * K, 8.5 * K, 19.0 * K, 5.5 * K, 1.6 * K))
+        paint(c, flame, (245, 150, 55))
+        paint(c, lambda x, y: sd_capsule(x, y, 16.0 * K, 8.0 * K, 16.0 * K, 6.0 * K, 1.1 * K),
+              (255, 226, 138), 0.95)
     else:  # generic block (future types)
         body(lambda x, y: sd_round_box(x, y, 16.0 * K, 16.0 * K, 10.0 * K, 10.0 * K, 2.4 * K))
 
