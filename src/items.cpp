@@ -246,6 +246,28 @@ bool itemThrowable(ItemType t) {
     return itemDef(t).category == ItemCategory::Throwable;
 }
 
+bool boxTouchesCircle(float l, float t, float r, float b,
+                      float cx, float cy, float radius) {
+    // Squared distance from the centre to the nearest point of the box:
+    // each axis contributes max(0, edge − centre) so a centre INSIDE the
+    // box reports 0. Identical maths to the burn test it replaced — the
+    // drawn radius stays the damaging (and the avoided) radius.
+    const float gx = std::max(0.f, std::max(l - cx, cx - r));
+    const float gy = std::max(0.f, std::max(t - cy, cy - b));
+    return gx * gx + gy * gy <= radius * radius;
+}
+
+bool firePatchCircle(const GroundItem& g, float& cx, float& cy, float& radius) {
+    // Live patch only: a molotov on the floor with fuel left. A spent one
+    // (durability 0) is inert scenery and never burns, never blocks.
+    if (g.type != ItemType::Molotov || g.durability <= 0)
+        return false;
+    cx = g.x + ITEM_BOX * 0.5f;
+    cy = g.y + ITEM_BOX * 0.5f;
+    radius = MOLOTOV_PATCH_RADIUS;
+    return true;
+}
+
 bool Inventory::add(ItemType t, int durability) {
     const ItemDef& d = itemDef(t);
     if (durability < 0)

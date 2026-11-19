@@ -209,6 +209,18 @@ inline int enemyBleedStacks(unsigned id) {
                                                    : 0;
 }
 
+// Does this body SHY AWAY from a burning patch? The light bodies — shamblers
+// and runners — refuse to step into fire and walk around it; the HEAVY bodies
+// (brute and the elite) march straight through and pay the burn, so the
+// molotov's answer to "a brute is coming" is the thing you most want to stop
+// keeps coming. An elite reports Shambler through enemyVariant(), so the
+// elite check MUST come first — exactly like the stat helpers above.
+inline bool enemyFearsFire(unsigned id) {
+    if (isEliteId(id))
+        return false;
+    return enemyVariant(id) != EnemyVariant::Brute;
+}
+
 // Sum the wounds opened this frame. The enemy step marks `bitThisFrame` on
 // every body that actually applied contact damage; this is the one place
 // that turns those marks into Survival input, so the product path and the
@@ -298,7 +310,17 @@ void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
 // other knob here, and no product frame can light a torch in daylight
 // (burnGate already requires darkness past the floor).
 //
-// NONE OF THE THREE HAS A DEFAULT, ON PURPOSE. The first two used to, and the
+// `firePatches` = the LIVE burning molotov patches this frame (Game filters
+// groundItems_ through firePatchCircle). A fire-FEARING body (enemyFearsFire
+// — the light bodies) refuses a step whose result would ENTER a patch it is
+// not already in, so fire actually changes the AI instead of only ticking
+// HP: chasers walk the boundary and round the corner, wanderers stand until
+// their roll rerolls. A body ALREADY in a patch moves freely (fire never
+// traps its own victim — same rule as the player-body gate), and the heavy
+// bodies ignore the list entirely and pay the burn. Geometry comes from the
+// ONE shared boxTouchesCircle, so the avoided circle is the drawn circle.
+//
+// NONE OF THE FOUR HAS A DEFAULT, ON PURPOSE. The first two used to, and the
 // only PRODUCT call site simply never passed `night` — so the whole night buff
 // (speed ×1.3, first-hit mercy ×0.5) was dead in the shipped game while every
 // harness passed it explicitly and stayed green. A default turned a missing
@@ -308,7 +330,8 @@ float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,
                     bool roomChanged, int roomR, int roomC,
-                    float night, float danger, bool lit);
+                    float night, float danger, bool lit,
+                    const std::vector<GroundItem>& firePatches);
 
 // ── Danger escalation (pure, bounded) ───────────────────────────────────
 // How much harder the chase gets for a run that has SURVIVED `days` days.

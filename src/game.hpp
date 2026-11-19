@@ -555,6 +555,12 @@ private:
     // charge campfires in daylight or freeze patches at noon. Runtime-only;
     // each patch's `dur` on the ground row is the serialized truth.
     float fireBurnCd_ = 0.f;
+    // The LIVE burning patches for this frame — groundItems_ filtered
+    // through firePatchCircle right after updateFirePatches runs. Rebuilt
+    // every frame (a patch expires when its fuel hits 0), then handed to
+    // updateEnemies so fire-shy bodies can walk around what actually burns.
+    // A scratch list, never serialized: it is derived from groundItems_.
+    std::vector<GroundItem> firePatches_;
     // Eased night factor in [0,1] — smoothstep ramps at 06:00/21:00, night
     // floor with a midnight swell, wrap-around at midnight. Pure, no side
     // effects; the ramp and the overlay palette live together next to the

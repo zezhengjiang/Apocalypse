@@ -406,6 +406,22 @@ bool itemPlaceable(ItemType t);
 // scenery like an armed trap — see groundPickupIndex).
 bool itemThrowable(ItemType t);
 
+// ── Burning-patch geometry: ONE definition, three consumers ──────────────
+// The circle you SEE is the circle that burns, the circle fire-shy bodies
+// refuse to step into, and the circle the fire ring is drawn at. Damage
+// (Game::updateFirePatches), avoidance (updateEnemies) and the draw all go
+// through these two functions, so they can never drift apart (rule 1).
+//
+// `firePatchCircle` reports whether a ground item is a LIVE burning patch —
+// molotov type with fuel left (durability > 0) — and, if so, writes its
+// centre (the drawn box's centre) and radius. Anything else returns false
+// and leaves the out-params untouched.
+// `boxTouchesCircle` is the box-vs-circle overlap both callers share: the
+// squared distance from the centre to the NEAREST box point, ≤ radius².
+bool firePatchCircle(const GroundItem& g, float& cx, float& cy, float& radius);
+bool boxTouchesCircle(float l, float t, float r, float b,
+                      float cx, float cy, float radius);
+
 // ── Workshop repair (a building service, not a crafted item) ────────────
 // The workshop interior has a bench: standing at it and pressing E restores
 // the SELECTED weapon to its full durability for one Metal Parts, no matter

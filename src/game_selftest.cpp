@@ -20,6 +20,10 @@
 #include <iostream>
 #include <string>
 
+// No burning patches: this harness pins contact/penetration with nothing
+// alight (fire avoidance lives in APOC_NIGHT_TEST).
+static const std::vector<GroundItem> kNoFire;
+
 // ── APOC_* self-test harnesses (exit 0 = pass, run before the loop) ─────────
 // saveSelfTest / slotsSelfTest / audioSelfTest / collisionSelfTest /
 // nightSelfTest — each one is wired to a CTest entry in CMakeLists.txt and
@@ -420,7 +424,7 @@ int Game::collisionSelfTest() {
         // no defaults: this harness pins contact/penetration, not the night
         // curve or the days escalation (those live in APOC_NIGHT_TEST).
         damage += updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                                /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+                                /*roomChanged=*/false, 0, 0, 0.f, 1.f, false, kNoFire);
         const float ov = std::min(kPY + drawH, foes[0].y + drawH) -
                          std::max(kPY, foes[0].y);
         maxOv = std::max(maxOv, ov);

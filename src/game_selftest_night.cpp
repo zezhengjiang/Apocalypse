@@ -7,6 +7,11 @@
 #include <utility>
 #include <vector>
 
+// No burning patches: every pre-existing night gate exercises the baseline
+// AI with nothing alight, so the fire-avoidance layer can never perturb a
+// pinned number. The fire gate below builds its own list.
+static const std::vector<GroundItem> kNoFire;
+
 // ── APOC_NIGHT_TEST=1: the night gameplay couplings, asserted numerically ──
 // Like collisionSelfTest this drives the FREE functions directly with an
 // explicit `night` argument — the same darkness() values updateGame feeds —
@@ -71,7 +76,7 @@ int Game::nightSelfTest() {
         e.rng = e.id | 1u;
         for (int i = 0; i < kSteps; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, night, danger, lit);
+                          /*roomChanged=*/false, 0, 0, night, danger, lit, kNoFire);
         return e.y - 100.f;
     };
     // The speed checks are about the BASELINE body, so find a shambler id
@@ -153,7 +158,7 @@ int Game::nightSelfTest() {
             for (int i = 0; i < 600; ++i) {
                 const float dmg = updateEnemies(
                     foes, kPX, kPY, halfW, drawH, kDt,
-                    /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+                    /*roomChanged=*/false, 0, 0, 0.f, 1.f, false, kNoFire);
                 if (dmg > 0.f)
                     return dmg;
             }
@@ -288,7 +293,7 @@ int Game::nightSelfTest() {
             Frame prev = e.frame;
             for (int i = 0; i < 240; ++i) { // 4 s at 60 fps
                 updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                              /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+                              /*roomChanged=*/false, 0, 0, 0.f, 1.f, false, kNoFire);
                 if (foes[0].frame != prev) {
                     ++n;
                     prev = foes[0].frame;
@@ -356,7 +361,7 @@ int Game::nightSelfTest() {
             for (int i = 0; i < 120; ++i) {
                 const float dmg = updateEnemies(
                     foes, kPX, kPY, halfW, drawH, kDt,
-                    /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+                    /*roomChanged=*/false, 0, 0, 0.f, 1.f, false, kNoFire);
                 if (dmg > 0.f) {
                     // EVERY landed bite sets the mark; the variant table is
                     // what decides whether the mark becomes a wound. A bite
@@ -400,7 +405,7 @@ int Game::nightSelfTest() {
         stale[0].x = kPX + 5000.f; // far outside the simulation range
         stale[0].y = kPY;
         updateEnemies(stale, kPX, kPY, halfW, drawH, kDt,
-                      /*roomChanged=*/false, 0, 0, 0.f, 1.f, false);
+                      /*roomChanged=*/false, 0, 0, 0.f, 1.f, false, kNoFire);
         check(!stale[0].bitThisFrame && bleedStacksFromBites(stale) == 0,
               "a bite mark is cleared every frame, even out of sim range");
     }
@@ -441,7 +446,7 @@ int Game::nightSelfTest() {
 
         // The player enters room (0,0) at MIDNIGHT: release-then-alert.
         updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                      /*roomChanged=*/true, 0, 0, 1.f, 1.f, false);
+                      /*roomChanged=*/true, 0, 0, 1.f, 1.f, false, kNoFire);
         check(a.alerted, "midnight entry wakes the entered room's zombie");
         check(!b.alerted,
               "neighbour room NOT woken (no cross-room alert; room lock kept)");
@@ -449,7 +454,7 @@ int Game::nightSelfTest() {
         // The player stays: no decay of a's alert, no new wake event.
         for (int i = 0; i < 120; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, 1.f, 1.f, false);
+                          /*roomChanged=*/false, 0, 0, 1.f, 1.f, false, kNoFire);
         check(a.alerted, "alert does NOT decay while the player stays (unchanged)");
         check(!b.alerted, "staying never wakes the neighbour either");
 
@@ -458,7 +463,7 @@ int Game::nightSelfTest() {
         foes[1].alerted = true;
         for (int i = 0; i < 180; ++i)
             updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                          /*roomChanged=*/false, 0, 0, 1.f, 1.f, false);
+                          /*roomChanged=*/false, 0, 0, 1.f, 1.f, false, kNoFire);
         check(b.x >= ROOM_PX + halfW - 0.01f,
               "room LOCK holds at night: chaser stops flush at its anchor");
     }
@@ -481,7 +486,7 @@ int Game::nightSelfTest() {
         repeat = -1.f;
         for (int i = 1; i <= 600; ++i) {
             const float dmg = updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                                            /*roomChanged=*/false, 0, 0, night, 1.f, false);
+                                            /*roomChanged=*/false, 0, 0, night, 1.f, false, kNoFire);
             if (dmg > 0.f && first < 0.f)
                 first = static_cast<float>(i) * kDt;
             else if (dmg > 0.f && repeat < 0.f)
@@ -1299,7 +1304,7 @@ int Game::nightSelfTest() {
             float heldDmg = 0.f;
             for (int i = 0; i < 10; ++i)
                 heldDmg += updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                                         false, 0, 0, 0.f, 1.f, false);
+                                         false, 0, 0, 0.f, 1.f, false, kNoFire);
             check(heldDmg == 0.f && e.y == startY &&
                       e.stunTimer < TRAP_STUN_SEC && e.stunTimer > 0.f &&
                       !e.moving && e.frame == Frame::Idle,
@@ -1307,9 +1312,136 @@ int Game::nightSelfTest() {
             float resumed = 0.f;
             for (int i = 0; i < 180 && resumed == 0.f; ++i)
                 resumed += updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
-                                         false, 0, 0, 0.f, 1.f, false);
+                                         false, 0, 0, 0.f, 1.f, false, kNoFire);
             check(e.stunTimer == 0.f && resumed > 0.f,
                   "the hold expires and the body bites again");
+        }
+    }
+
+    // ── 9. Fire-fearing bodies: the light bodies walk AROUND a burning
+    //    patch, the heavy bodies march through it, and a body already in
+    //    fire is never caged. One scene, one patch, four probes. The patch
+    //    sits squarely in the shambler's lane from x=100 to the player, so
+    //    "avoid" and "walk round it" are both forced rather than lucky. ──
+    {
+        GroundItem patch;
+        patch.type = ItemType::Molotov;
+        patch.x = 200.f; // centre (213,413), radius 60 — right across the
+        patch.y = 400.f; // hazard lane of room (0,0), not Safe, not walled
+        patch.durability = MOLOTOV_START_DUR;
+        const std::vector<GroundItem> fire{patch};
+        const float fcx = patch.x + ITEM_BOX * 0.5f;
+        const float fcy = patch.y + ITEM_BOX * 0.5f;
+        const float frad = MOLOTOV_PATCH_RADIUS;
+        const auto touches = [&](const Enemy& e) {
+            return boxTouchesCircle(e.x - halfW, e.y, e.x + halfW,
+                                    e.y + drawH, fcx, fcy, frad);
+        };
+        // A fresh chaser in that lane: noon, no torch, danger 1 — the
+        // baseline step, so every number below is about FIRE and nothing
+        // else. roomChanged is false: `alerted` is set by hand and the
+        // release-then-alert block must not touch it.
+        const auto makeChaser = [&](unsigned id) {
+            std::vector<Enemy> foes(1);
+            Enemy& e = foes[0];
+            e.id = id;
+            e.x = 100.f;
+            e.y = 400.f;
+            e.hp = enemyMaxHp(id);
+            e.alive = true;
+            e.alerted = true;
+            e.attackCd = ENEMY_FIRST_HIT_DELAY;
+            e.rng = id | 1u;
+            return foes;
+        };
+        const auto step = [&](std::vector<Enemy>& foes) {
+            updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                          /*roomChanged=*/false, 0, 0, 0.f, 1.f, false, fire);
+        };
+
+        // (a) Who fears it. The two light bodies shy away; the two HEAVY
+        //     ones do not — that asymmetry is the molotov's whole point:
+        //     the body you most want to stop is the one that keeps coming.
+        check(enemyFearsFire(idSham), "shambler fears fire");
+        check(enemyFearsFire(idRun), "runner fears fire");
+        check(!enemyFearsFire(idBrute), "brute does NOT fear fire");
+        check(!enemyFearsFire(idSham | ELITE_ID_BIT),
+              "elite does NOT fear fire (elite check comes first)");
+
+        // (b) A shambler never sets foot in the patch — and does not stall
+        //     at the edge either: the sidestep takes it round the far side.
+        {
+            std::vector<Enemy> foes = makeChaser(idSham);
+            bool everIn = false, round = false;
+            for (int i = 0; i < 600 && !everIn; ++i) {
+                step(foes);
+                if (touches(foes[0]))
+                    everIn = true;
+                if (foes[0].x > fcx + frad)
+                    round = true;
+            }
+            check(!everIn,
+                  "a fire-shy chaser NEVER steps into the burning circle");
+            check(round,
+                  "…and it walks round it instead of stalling at the edge");
+        }
+
+        // (c) A brute ignores the list entirely: straight through, paying
+        //     the burn it would take in the real loop (updateFirePatches).
+        {
+            std::vector<Enemy> foes = makeChaser(idBrute);
+            bool everIn = false, past = false;
+            for (int i = 0; i < 600 && !past; ++i) {
+                step(foes);
+                if (touches(foes[0]))
+                    everIn = true;
+                if (foes[0].x > fcx + frad)
+                    past = true;
+            }
+            check(everIn, "a brute walks straight INTO the burning circle");
+            check(past, "…and out the other side (fire stops nothing heavy)");
+        }
+
+        // (d) Already inside is free: a body standing in fire is never
+        //     caged by it — it walks out the far side. Same rule as the
+        //     player-body gate (backing off is always allowed).
+        {
+            std::vector<Enemy> foes = makeChaser(idSham);
+            foes[0].x = fcx; // box centred on the patch: fully inside
+            foes[0].y = fcy - drawH * 0.5f;
+            check(touches(foes[0]), "fixture: the body starts inside the fire");
+            bool out = false;
+            for (int i = 0; i < 600 && !out; ++i) {
+                step(foes);
+                if (!touches(foes[0]) && foes[0].x > fcx)
+                    out = true;
+            }
+            check(out,
+                  "a body already in fire walks out — fire never cages its victim");
+        }
+
+        // (e) A wanderer whose HELD roll points into the fire stands still
+        //     until the roll rerolls (0.6..2.6 s), rather than stepping in.
+        //     wanderC/wanderR/wanderTimer are the held-roll state, so the
+        //     direction is pinned instead of left to the RNG.
+        {
+            std::vector<Enemy> foes = makeChaser(idSham);
+            Enemy& e = foes[0];
+            e.alerted = false; // wander, not chase
+            // One pixel outside the circle (box edge at radius + 1), so the
+            // very first 2.5 px step would cross it. Both coordinates come
+            // from halfW/drawH rather than a magic number, so a re-sized
+            // sprite can't silently move the fixture out of the danger.
+            e.x = fcx - frad - halfW - 1.f;
+            e.y = fcy - drawH * 0.5f;
+            e.wanderC = 1;     // held direction: straight right, into it
+            e.wanderR = 0;
+            e.wanderTimer = 2.5f; // outlasts this whole probe: no reroll
+            const float startX = e.x;
+            for (int i = 0; i < 60; ++i)
+                step(foes);
+            check(e.x == startX && !touches(e),
+                  "a wanderer whose held roll points into fire simply stands");
         }
     }
 
@@ -1317,7 +1449,8 @@ int Game::nightSelfTest() {
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
                     "safe-heal/dusk-hint-window/night-drops/"
                     "survival-economy+dehydration/rest-until-dawn/"
-                    "midnight-horde/bear-trap/campfire-unmarked "
+                    "midnight-horde/bear-trap/campfire-unmarked/"
+                    "fire-avoidance "
                     "asserted at noon, dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);

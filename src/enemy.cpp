@@ -13,6 +13,35 @@ namespace {
 
 constexpr float SIM_RANGE = 2400.f; // ~3 rooms: chase/attack window
 
+// Would a step of (sx, sy) put this body's box into a burning patch it does
+// NOT already touch? "Already inside" is free in BOTH directions: a body
+// standing in fire may back out, walk deeper or cross it — fire never traps
+// the victim it already holds (the same rule as the player-body gate). Only
+// NEW entry is refused, so a patch you are inside never becomes a cage.
+// `l/t/r/b` is the box BEFORE the step. On a hit the centre of the patch
+// that blocked is written to hitCx/hitCy (the sidestep uses it to pick the
+// way AROUND); they are untouched on a miss. Pure geometry over the caller's
+// already-filtered patch list — no RNG, so the harness can pin it directly.
+static bool entersFire(const std::vector<GroundItem>& patches,
+                       float l, float t, float r, float b,
+                       float sx, float sy, float& hitCx, float& hitCy) {
+    const float nl = l + sx, nr = r + sx;
+    const float nt = t + sy, nb = b + sy;
+    for (const GroundItem& g : patches) {
+        float cx, cy, rad;
+        if (!firePatchCircle(g, cx, cy, rad))
+            continue;
+        const bool was = boxTouchesCircle(l, t, r, b, cx, cy, rad);
+        const bool now = boxTouchesCircle(nl, nt, nr, nb, cx, cy, rad);
+        if (now && !was) {
+            hitCx = cx;
+            hitCy = cy;
+            return true; // the step would step INTO fire it wasn't in
+        }
+    }
+    return false;
+}
+
 std::uint32_t hash32(std::uint32_t x) {
     x += 0x9E3779B9u;
     x = (x ^ (x >> 16)) * 0x85EBCA6Bu;
@@ -160,7 +189,8 @@ float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,
                     bool roomChanged, int roomR, int roomC,
-                    float night, float danger, bool lit) {
+                    float night, float danger, bool lit,
+                    const std::vector<GroundItem>& firePatches) {
     // Runtime bite marks last exactly one frame. Clear EVERY enemy before
     // the SIM_RANGE skip: a body that walked out of range must not keep last
     // frame's mark alive and re-open the same wound every frame.
@@ -300,6 +330,61 @@ float updateEnemies(std::vector<Enemy>& enemies,
             } else {
                 dc = e.wanderC;
                 dr = e.wanderR;
+            }
+        }
+
+        // ── Fire avoidance: a fire-FEARING body refuses a step whose result
+        //    would ENTER a burning patch it is not already in. Only new
+        //    entry is blocked — already-inside bodies move freely, so a
+        //    patch never cages whoever is standing in it. A refused CHASER
+        //    flips to the perpendicular axis, choosing the side that takes
+        //    it AROUND the patch (away from the patch's centre — the
+        //    shortest way round). The side is derived from the GEOMETRY,
+        //    never from the player's offset: following `dy` would re-pick
+        //    the side every frame and jitter the body on the spot instead
+        //    of walking it round the corner. If both sides are refused it
+        //    stands. A refused WANDERER simply stands (its roll rerolls
+        //    within 0.6..2.6 s). Heavy bodies (brute/elite) never get here —
+        //    they march through and pay the burn. Geometry is the ONE shared
+        //    boxTouchesCircle, so the avoided circle is the drawn and the
+        //    damaging circle. ──
+        if ((dc != 0 || dr != 0) && !firePatches.empty() &&
+            enemyFearsFire(e.id)) {
+            const float bl = e.x - halfW, br = e.x + halfW;
+            const float bt = e.y, bb = e.y + drawH;
+            const float bcx = (bl + br) * 0.5f, bcy = (bt + bb) * 0.5f;
+            float hitCx = 0.f, hitCy = 0.f;
+            const auto blocked = [&](float sx, float sy) {
+                return entersFire(firePatches, bl, bt, br, bb, sx, sy,
+                                  hitCx, hitCy);
+            };
+            // Sidestep: step across on the axis that was refused, on the
+            // side of the blocking patch furthest from this body's centre.
+            // If THAT side is refused too, try the other one; if both are,
+            // stand (dc/dr both 0).
+            const auto stepAcrossX = [&] {
+                dc = bcx > hitCx ? 1 : -1;
+                if (blocked(static_cast<float>(dc) * step, 0.f))
+                    dc = -dc;
+                if (blocked(static_cast<float>(dc) * step, 0.f))
+                    dc = 0;
+            };
+            const auto stepAcrossY = [&] {
+                dr = bcy > hitCy ? 1 : -1;
+                if (blocked(0.f, static_cast<float>(dr) * step))
+                    dr = -dr;
+                if (blocked(0.f, static_cast<float>(dr) * step))
+                    dr = 0;
+            };
+            if (dc != 0 && blocked(static_cast<float>(dc) * step, 0.f)) {
+                dc = 0;
+                if (chasing)
+                    stepAcrossY();
+            }
+            if (dr != 0 && blocked(0.f, static_cast<float>(dr) * step)) {
+                dr = 0;
+                if (chasing)
+                    stepAcrossX();
             }
         }
 

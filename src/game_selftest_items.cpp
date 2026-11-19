@@ -1334,13 +1334,61 @@ int Game::itemsSelfTest() {
         clearAllSaves();
     }
 
+    // ── Burning-patch geometry: ONE definition, three consumers ──────────
+    // Damage (updateFirePatches), fire-shy avoidance (updateEnemies) and the
+    // drawn ring all read firePatchCircle/boxTouchesCircle. These pins are
+    // what keeps "the circle you see" == "the circle that burns" == "the
+    // circle the light bodies walk round" from ever drifting apart (rule 1).
+    {
+        float cx = -1.f, cy = -1.f, rad = -1.f;
+        const GroundItem bread{ItemType::Bread, 10.f, 20.f, 0};
+        check(!firePatchCircle(bread, cx, cy, rad),
+              "firePatchCircle: only a molotov is a burning patch");
+        check(cx == -1.f && cy == -1.f && rad == -1.f,
+              "…and a non-patch leaves the out-params untouched");
+
+        const GroundItem spent{ItemType::Molotov, 10.f, 20.f, 0};
+        check(!firePatchCircle(spent, cx, cy, rad),
+              "firePatchCircle: a molotov with no fuel is inert");
+
+        const GroundItem live{ItemType::Molotov, 100.f, 200.f,
+                              MOLOTOV_START_DUR};
+        check(firePatchCircle(live, cx, cy, rad) &&
+                  cx == 100.f + ITEM_BOX * 0.5f &&
+                  cy == 200.f + ITEM_BOX * 0.5f &&
+                  rad == MOLOTOV_PATCH_RADIUS,
+              "firePatchCircle: live patch = box centre, drawn radius");
+
+        const GroundItem lastTick{ItemType::Molotov, 0.f, 0.f, 1};
+        check(firePatchCircle(lastTick, cx, cy, rad),
+              "firePatchCircle: the final tick still burns (dur >= 1)");
+
+        // boxTouchesCircle = squared distance from the centre to the NEAREST
+        // box point, <= radius^2. The boundary is INCLUSIVE: the drawn edge
+        // is the damaging (and the avoided) edge, not one pixel inside it.
+        check(boxTouchesCircle(0.f, 0.f, 10.f, 10.f, 5.f, 5.f, 3.f),
+              "boxTouchesCircle: a centre inside the box always touches");
+        check(boxTouchesCircle(0.f, 0.f, 10.f, 10.f, 13.f, 5.f, 3.f),
+              "boxTouchesCircle: edge exactly at the radius touches (<=)");
+        check(!boxTouchesCircle(0.f, 0.f, 10.f, 10.f, 13.01f, 5.f, 3.f),
+              "boxTouchesCircle: one hundredth past the radius does not");
+        check(!boxTouchesCircle(0.f, 0.f, 10.f, 10.f, 50.f, 50.f, 5.f),
+              "boxTouchesCircle: a far centre does not touch");
+        // Corner: nearest point to a centre off the corner is the corner
+        // itself (13,13) -> (10,10), squared distance 9 + 9 = 18.
+        check(boxTouchesCircle(0.f, 0.f, 10.f, 10.f, 13.f, 13.f, 4.25f) &&
+                  !boxTouchesCircle(0.f, 0.f, 10.f, 10.f, 13.f, 13.f, 4.24f),
+              "boxTouchesCircle: a corner centre measures to the corner");
+    }
+
     if (fails == 0)
         std::printf("[items] PASS (determinism, flavour placement, Safe rule, "
                     "spawn kit, E-gate, weapons, craft+modal: consume/"
                     "produce/atomic-refuse/wiring, v6->v7 fuel upgrade, "
                     "bear-trap craft/place/pickup/save/trigger, "
                     "campfire craft/place/fuel/save, "
-                    "molotov craft/throw/burn/save)\n");
+                    "molotov craft/throw/burn/save, "
+                    "fire-patch geometry)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
     window_.close();

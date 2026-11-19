@@ -668,25 +668,23 @@ void Game::updateFirePatches(float dt) {
     fireBurnCd_ += dt;
     const float halfW = sprites_.halfWidth();
     const float drawH = sprites_.drawHeight();
-    const float r2    = MOLOTOV_PATCH_RADIUS * MOLOTOV_PATCH_RADIUS;
     const float tickDmg = MOLOTOV_DPS * CAMPFIRE_BURN_TICK_SEC;
     while (fireBurnCd_ >= CAMPFIRE_BURN_TICK_SEC) {
         fireBurnCd_ -= CAMPFIRE_BURN_TICK_SEC; // keep the overshoot: no drift
         for (std::size_t i = 0; i < groundItems_.size();) {
-            if (groundItems_[i].type != ItemType::Molotov ||
-                groundItems_[i].durability <= 0) {
+            // The ONE burning-patch test: centre + radius come from
+            // firePatchCircle (live molotov only), and the overlap is the
+            // shared boxTouchesCircle. Damage, avoidance (updateEnemies) and
+            // the drawn ring all read these, so the circle that burns is the
+            // circle that scares the light bodies (rule 1). Centre first,
+            // into locals: the enemy loop below may reallocate groundItems_.
+            float cx, cy, rad;
+            if (!firePatchCircle(groundItems_[i], cx, cy, rad)) {
                 ++i;
                 continue;
             }
-            // Circle-to-box: the drawn radius IS the damaging radius (rule
-            // 1 — what you see is what burns). Centre first, into locals:
-            // the enemy loop below may reallocate groundItems_.
-            const float cx = groundItems_[i].x + ITEM_BOX * 0.5f;
-            const float cy = groundItems_[i].y + ITEM_BOX * 0.5f;
             const auto burns = [&](float l, float t, float r, float b) {
-                const float gx = std::max(0.f, std::max(l - cx, cx - r));
-                const float gy = std::max(0.f, std::max(t - cy, cy - b));
-                return gx * gx + gy * gy <= r2;
+                return boxTouchesCircle(l, t, r, b, cx, cy, rad);
             };
             for (Enemy& e : enemies_) {
                 if (!e.alive ||
@@ -771,6 +769,17 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
     // own step in the fire resolves in the same place — the death check
     // below still sees it).
     updateFirePatches(dt);
+    // Rebuild the live-patch list for the AI: groundItems_ filtered through
+    // firePatchCircle (a burning molotov with fuel left, nothing else).
+    // updateEnemies reads it so fire-shy bodies refuse to step into what
+    // actually burns; it is a scratch list rebuilt every frame and never
+    // serialized (it is derived from groundItems_).
+    firePatches_.clear();
+    for (const GroundItem& g : groundItems_) {
+        float cx, cy, rad;
+        if (firePatchCircle(g, cx, cy, rad))
+            firePatches_.push_back(g);
+    }
     // ── Enemy AI: alert/chase/wander/attack (Safe-district players are
     //    immune — updateEnemies itself enforces that and the haven no-entry
     //    rule). Damage feeds survival_ BEFORE the death check below. ──
@@ -792,7 +801,8 @@ bool Game::updateEnemiesStep(float dt, bool roomChanged, int rr, int rc) {
                                           sprites_.drawHeight(), dt,
                                           roomChanged, rr, rc,
                                           darkness(), nightDangerMul(days_),
-                                          burnGate(darkness(), torchHeld(inv_)));
+                                          burnGate(darkness(), torchHeld(inv_)),
+                                          firePatches_);
     if (enemyDmg > 0.f) {
         survival_.health = std::max(0.f, survival_.health - enemyDmg);
         hurtFlash_ = PLAYER_HURT_FLASH;

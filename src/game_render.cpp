@@ -123,6 +123,43 @@ void Game::drawGroundItems(sf::RenderTarget& target) {
         const GroundItem& it = groundItems_[i];
         const float sx = it.x + ox;
         const float sy = it.y + oy;
+
+        // ── Burning patch: draw the circle that burns, at the ONE radius
+        //    damage (updateFirePatches) and fire-shy avoidance
+        //    (updateEnemies) both read through firePatchCircle — what you
+        //    see is exactly what burns and what the light bodies walk
+        //    around (rule 1). It is drawn BEFORE the bodies
+        //    (drawGroundItems runs ahead of drawEntities), so a zombie
+        //    standing in the fire still reads on top of it. The alpha
+        //    fades with the remaining fuel: a dying patch dims before it
+        //    goes out. Own, wider cull — the ring reaches MOLOTOV_PATCH_RADIUS
+        //    (60 px) past the icon's 26. ──
+        float pcx, pcy, prad;
+        if (firePatchCircle(it, pcx, pcy, prad)) {
+            const float rx = pcx + ox, ry = pcy + oy;
+            if (rx + prad >= 0.f &&
+                rx - prad <= static_cast<float>(WIN_W) &&
+                ry + prad >= 0.f &&
+                ry - prad <= static_cast<float>(WIN_H)) {
+                const float fuel =
+                    std::min(1.f, static_cast<float>(it.durability) /
+                                      static_cast<float>(MOLOTOV_START_DUR));
+                const auto alpha = static_cast<std::uint8_t>(60.f + 110.f * fuel);
+                sf::CircleShape disc(prad);
+                disc.setOrigin({prad, prad});
+                disc.setPosition({rx, ry});
+                disc.setFillColor(sf::Color(230, 96, 24, alpha));
+                target.draw(disc);
+                sf::CircleShape ring(prad);
+                ring.setOrigin({prad, prad});
+                ring.setPosition({rx, ry});
+                ring.setFillColor(sf::Color::Transparent);
+                ring.setOutlineColor(sf::Color(255, 176, 64, alpha));
+                ring.setOutlineThickness(2.f);
+                target.draw(ring);
+            }
+        }
+
         if (sx + ITEM_BOX < 0.f || sx > static_cast<float>(WIN_W) ||
             sy + ITEM_BOX < 0.f || sy > static_cast<float>(WIN_H))
             continue; // culled: off the 800×800 view
