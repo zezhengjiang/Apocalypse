@@ -114,6 +114,49 @@ void Game::drawWorld(sf::RenderTarget& target) {
     }
 }
 
+// ── Rattle pulse: where the noise IS ────────────────────────────────────────
+// The diversion leaves nothing on the floor (no GroundItem — the effect
+// lives on the bodies as runtime-only divert fields), so the ringing point
+// is READ BACK from whichever bodies still carry the stamp: divertX/divertY
+// is the landing point and the longest timer left says how loud it still is.
+// Drawn in the ground layer, ahead of drawEntities like the fire ring, so a
+// body walking to its noise still reads on top of it. Two thin rings rather
+// than a filled disc: this is sound, not fire — the drawn thing has to say
+// what the mechanic is (rule 1) — and the alpha fades with the countdown, so
+// the pulse dies on the same frames the diversion does.
+void Game::drawDivertPulse(sf::RenderTarget& target) {
+    float left = 0.f, px = 0.f, py = 0.f;
+    for (const Enemy& e : enemies_) {
+        if (!e.alive || e.divertTimer <= left)
+            continue;
+        left = e.divertTimer;
+        px = e.divertX;
+        py = e.divertY;
+    }
+    if (left <= 0.f)
+        return; // nobody is under its spell: there is no ring to draw
+    const float ox = WIN_W * 0.5f - camera_.cx;
+    const float oy = WIN_H * 0.5f - camera_.cy;
+    const float rx = px + ox, ry = py + oy;
+    if (rx + RATTLE_PULSE_RADIUS < 0.f ||
+        rx - RATTLE_PULSE_RADIUS > static_cast<float>(WIN_W) ||
+        ry + RATTLE_PULSE_RADIUS < 0.f ||
+        ry - RATTLE_PULSE_RADIUS > static_cast<float>(WIN_H))
+        return; // culled: off the 800×800 view
+    const float loud = std::min(1.f, left / RATTLE_DIVERT_SEC);
+    const auto alpha = static_cast<std::uint8_t>(46.f + 130.f * loud);
+    const float radii[2] = {RATTLE_PULSE_RADIUS, RATTLE_PULSE_RADIUS * 0.58f};
+    for (const float r : radii) {
+        sf::CircleShape ring(r);
+        ring.setOrigin({r, r});
+        ring.setPosition({rx, ry});
+        ring.setFillColor(sf::Color::Transparent);
+        ring.setOutlineColor(sf::Color(150, 220, 255, alpha)); // sonar blue
+        ring.setOutlineThickness(2.f);
+        target.draw(ring);
+    }
+}
+
 void Game::drawGroundItems(sf::RenderTarget& target) {
     // World→screen offset, same transform the player sprite uses.
     const float ox = WIN_W * 0.5f - camera_.cx;

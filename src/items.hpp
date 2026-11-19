@@ -39,15 +39,17 @@ enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      Campfire,   // Placeable: outdoor night light, burns fuel
                      // ── combat prep: the thrown patch (append-only, v19) ──
                      Molotov,    // Throwable: E throws it toward `dir`, burns
+                     // ── diversion: the thrown rattle (append-only, v20) ──
+                     Rattle,     // Throwable: E rings it, the room diverts
                      Count };
 
 // The item categories are dispatched, never branched on by name:
 // Consumable → useSelected, Placeable → Game::placeTrap (campfire/bear
-// trap — set down), Throwable → Game::throwMolotov (spent the moment it
-// leaves your hand), Weapon/Material → craft and swing paths. A new
-// category is a new E branch in game_input plus a new craftRowStats verb;
-// every consumer below switches on the category, so the compiler finds
-// them all (see the static_asserts in items.cpp).
+// trap — set down), Throwable → Game::throwMolotov / Game::throwRattle
+// (spent the moment it leaves your hand), Weapon/Material → craft and swing
+// paths. A new category is a new E branch in game_input plus a new
+// craftRowStats verb; every consumer below switches on the category, so the
+// compiler finds them all (see the static_asserts in items.cpp).
 enum class ItemCategory { Consumable, Material, Weapon, Placeable, Throwable };
 
 // What an item IS, behaviorally — read by useSelected() (only Consumables

@@ -484,43 +484,23 @@ bool Game::placeTrap() {
     return true;
 }
 
-// ── Molotov: the field verb for a Throwable ─────────────────────────────
-// E on a Throwable spends ONE the moment it lands (never recoverable, never
-// re-thrown) and bursts a burning patch MOLOTOV_THROW_RANGE px ahead, in the
-// direction you FACE. OUTDOORS ONLY — same correctness gate as placeTrap
-// (interiors are a separate coordinate space). The landing point WALKS BACK
-// toward you in 10 px steps while it sits in a wall, the world edge or a
-// building footprint — a bottle smashes against what it hits — and the throw
-// is refused when no landing from full range down to the closest clear spot
-// is free: every closer one would put the burning circle on your own feet
-// (THROW_RANGE − PATCH_RADIUS already guarantees the far landing clears you,
-// so the refusal only fires when you are backed against something).
-// The patch is an ordinary GroundItem (type Molotov, remaining fuel in
-// `dur`, the v14 gitem row — no new wire), pickup never targets it, and
-// updateFirePatches burns it down to erasure.
-bool Game::throwMolotov() {
-    if (inv_.selected < 0 || inv_.selected >= HOTBAR_SLOTS)
-        return false;
-    ItemStack& st = inv_.slots[static_cast<std::size_t>(inv_.selected)];
-    if (st.count <= 0 || !itemThrowable(st.type))
-        return false;
-    if (inBuilding_ >= 0) {
-        toast_ = lang_ == Lang::ZH ? "室内无法投掷"
-                                   : "Can't throw that indoors";
-        toastTimer_ = 1.4f;
-        audio_.play(Sfx::Fail, 1.f);
-        return true; // the keypress was an answer; nothing was spent
-    }
+// ── Shared landing for the field throws ────────────────────────────────────
+// Both E-on-a-Throwable verbs need the same thing: a point ahead of the
+// player, in the direction they FACE, that is free of walls, the world edge
+// and building footprints — found by walking back from full range in 10 px
+// steps, so something in the way stops the throw instead of being landed on
+// — and never closer than `minRange` to the thrower. `minRange` is the piece
+// each caller brings: the molotov passes MOLOTOV_PATCH_RADIUS + 40 so the
+// burning circle can never touch your own box, the rattle passes
+// RATTLE_MIN_RANGE so the noise lands far enough out that the bodies it
+// draws cannot converge on top of you. False = every candidate from `range`
+// down to `minRange` is blocked; the caller refuses and spends nothing.
+bool Game::findThrowLanding(float range, float minRange, float& landX,
+                            float& landY) {
     const sf::Vector2f f = facingVec(player_.dir);
     const float cx0 = player_.x;
     const float cy0 = player_.y + sprites_.drawHeight() * 0.5f;
-    // Walk the landing back from full range to the closest clear point that
-    // is STILL at least PATCH_RADIUS + 40 px out — that floor is what keeps
-    // the patch's circle off your own box no matter where it lands.
-    float landX = 0.f, landY = 0.f;
-    bool clear  = false;
-    for (float d = MOLOTOV_THROW_RANGE;
-         d >= MOLOTOV_PATCH_RADIUS + 40.f && !clear; d -= 10.f) {
+    for (float d = range; d >= minRange; d -= 10.f) {
         const float px = cx0 + f.x * d;
         const float py = cy0 + f.y * d;
         if (isWallAt(px, py))
@@ -534,17 +514,50 @@ bool Game::throwMolotov() {
             }
         if (inB)
             continue;
-        // The save gate checks the row's TOP-LEFT corner (centre − BOX/2),
-        // so keep that corner inside the world too or the autosave after
-        // this throw would write a file its own reader rejects.
+        // Keep the point inside the world on ALL four sides: the molotov's
+        // landing becomes a ground row whose TOP-LEFT corner (centre −
+        // BOX/2) the save gate checks, so a landing near the edge would
+        // otherwise write a file its own reader rejects.
         if (px < ITEM_BOX * 0.5f || py < ITEM_BOX * 0.5f ||
             px > WORLD_PX - ITEM_BOX * 0.5f || py > WORLD_PX - ITEM_BOX * 0.5f)
             continue;
         landX = px;
         landY = py;
-        clear = true;
+        return true;
     }
-    if (!clear) {
+    return false;
+}
+
+// ── Molotov: the field verb for a Throwable ─────────────────────────────
+// E on a Molotov spends ONE the moment it lands (never recoverable, never
+// re-thrown) and bursts a burning patch MOLOTOV_THROW_RANGE px ahead, in the
+// direction you FACE. OUTDOORS ONLY — same correctness gate as placeTrap
+// (interiors are a separate coordinate space). The landing point WALKS BACK
+// toward you while it sits in a wall, the world edge or a building
+// footprint — a bottle smashes against what it hits — and the throw is
+// refused when no landing from full range down to the closest clear spot
+// is free: every closer one would put the burning circle on your own feet
+// (the +40 margin is findThrowLanding's `minRange` here, so the refusal only
+// fires when you are backed against something).
+// The patch is an ordinary GroundItem (type Molotov, remaining fuel in
+// `dur`, the v14 gitem row — no new wire), pickup never targets it, and
+// updateFirePatches burns it down to erasure.
+bool Game::throwMolotov() {
+    if (inv_.selected < 0 || inv_.selected >= HOTBAR_SLOTS)
+        return false;
+    ItemStack& st = inv_.slots[static_cast<std::size_t>(inv_.selected)];
+    if (st.count <= 0 || st.type != ItemType::Molotov)
+        return false;
+    if (inBuilding_ >= 0) {
+        toast_ = lang_ == Lang::ZH ? "室内无法投掷"
+                                   : "Can't throw that indoors";
+        toastTimer_ = 1.4f;
+        audio_.play(Sfx::Fail, 1.f);
+        return true; // the keypress was an answer; nothing was spent
+    }
+    float landX = 0.f, landY = 0.f;
+    if (!findThrowLanding(MOLOTOV_THROW_RANGE,
+                          MOLOTOV_PATCH_RADIUS + 40.f, landX, landY)) {
         toast_ = lang_ == Lang::ZH ? "前面被挡住了"
                                    : "Something's in the way";
         toastTimer_ = 1.4f;
@@ -558,6 +571,93 @@ bool Game::throwMolotov() {
     if (st.count <= 0)
         st = ItemStack{}; // the patch lives on the floor, slot is free
     toast_ = lang_ == Lang::ZH ? "燃烧瓶投出去了" : "Molotov away";
+    toastTimer_ = 1.4f;
+    audio_.play(Sfx::Confirm, 1.f);
+    return true;
+}
+
+// ── Rattles: the field verb for a diversion ────────────────────────────────
+// E on a Rattle spends ONE the moment it lands and RINGS at the landing
+// point RATTLE_THROW_RANGE px ahead, in the direction you FACE — same
+// outdoor-only gate and same walk-back landing as the molotov, but nothing
+// is left on the floor: the effect is the ringing itself, stamped onto the
+// bodies as runtime-only divert fields (no GroundItem, no `dur`, no save
+// row — the same policy as stunTimer, so a load mid-ring frees everyone).
+// REFUSED, nothing spent, unless at least one body in this room is BOTH
+// already hunting you and light enough to fall for it: a quiet room has
+// nobody to fool (the wake rule is still room-entry only) and a pack of
+// heavies does not care (enemyFallsForRattle), so a throw that cannot work
+// says why instead of eating the tool. The stamp itself goes on every
+// alerted body in the room — a brute standing in the ringing pack keeps
+// coming, which is exactly what enemyFallsForRattle decides at READ time
+// inside updateEnemies.
+bool Game::throwRattle() {
+    if (inv_.selected < 0 || inv_.selected >= HOTBAR_SLOTS)
+        return false;
+    ItemStack& st = inv_.slots[static_cast<std::size_t>(inv_.selected)];
+    if (st.count <= 0 || st.type != ItemType::Rattle)
+        return false;
+    if (inBuilding_ >= 0) {
+        toast_ = lang_ == Lang::ZH ? "室内无法投掷"
+                                   : "Can't ring that indoors";
+        toastTimer_ = 1.4f;
+        audio_.play(Sfx::Fail, 1.f);
+        return true; // the keypress was an answer; nothing was spent
+    }
+    // Same clamped room math as the alert and horde blocks: this ring only
+    // reaches the room the thrower is standing in.
+    const int myR =
+        std::clamp(static_cast<int>(player_.y / ROOM_PX), 0, ROOMS_N - 1);
+    const int myC =
+        std::clamp(static_cast<int>(player_.x / ROOM_PX), 0, ROOMS_N - 1);
+    const auto inMyRoom = [&](const Enemy& e) {
+        return std::clamp(static_cast<int>(e.y / ROOM_PX), 0,
+                          ROOMS_N - 1) == myR &&
+               std::clamp(static_cast<int>(e.x / ROOM_PX), 0,
+                          ROOMS_N - 1) == myC;
+    };
+    int alerted = 0, foolable = 0;
+    for (const Enemy& e : enemies_) {
+        if (!e.alive || !e.alerted || !inMyRoom(e))
+            continue;
+        ++alerted;
+        if (enemyFallsForRattle(e.id))
+            ++foolable;
+    }
+    if (alerted == 0 || foolable == 0) {
+        // Two refusals, two reasons: "nobody is after you" (the wake rule
+        // means you cannot pre-clear a quiet room with this) and "only
+        // heavies are" (the partition rule, taught by the refusal itself).
+        toast_ = alerted == 0
+                     ? (lang_ == Lang::ZH ? "没有可引开的目标"
+                                          : "Nothing to divert")
+                     : (lang_ == Lang::ZH ? "重家伙不吃这一套"
+                                          : "The heavy ones don't fall for it");
+        toastTimer_ = 1.4f;
+        audio_.play(Sfx::Fail, 1.f);
+        return true; // refused: nothing was spent
+    }
+    float landX = 0.f, landY = 0.f;
+    if (!findThrowLanding(RATTLE_THROW_RANGE, RATTLE_MIN_RANGE, landX,
+                          landY)) {
+        toast_ = lang_ == Lang::ZH ? "前面被挡住了"
+                                   : "Something's in the way";
+        toastTimer_ = 1.4f;
+        audio_.play(Sfx::Fail, 1.f);
+        return true; // refused: nothing was spent
+    }
+    for (Enemy& e : enemies_) {
+        if (!e.alive || !e.alerted || !inMyRoom(e))
+            continue;
+        e.divertTimer = RATTLE_DIVERT_SEC;
+        e.divertX = landX;
+        e.divertY = landY;
+    }
+    --st.count;
+    if (st.count <= 0)
+        st = ItemStack{}; // spent the moment it rings, slot is free
+    toast_ = lang_ == Lang::ZH ? "响罐!感染者被声音引开了"
+                               : "Rattle! They're drawn to the noise";
     toastTimer_ = 1.4f;
     audio_.play(Sfx::Confirm, 1.f);
     return true;

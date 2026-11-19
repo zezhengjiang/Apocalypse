@@ -174,7 +174,9 @@ void Game::loadItemArt() {
         // Combat prep (v18): the placed campfire.
         "Campfire",
         // Combat prep (v19): the thrown molotov.
-        "Molotov"};
+        "Molotov",
+        // Diversion (v20): the thrown rattle.
+        "Rattle"};
     // Per-entry: strip the white background at load time? True ONLY for
     // Water (the white-background one); every other shipped file has real
     // alpha (the four new ones arrive transparent or missing entirely).
@@ -184,6 +186,7 @@ void Game::loadItemArt() {
                                         false, false,
                                         false, false,
                                         false, false, false,
+                                        false,
                                         false,
                                         false,
                                         false};

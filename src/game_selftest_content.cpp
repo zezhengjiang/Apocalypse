@@ -1367,7 +1367,8 @@ int Game::contentSelfTest() {
                 ItemCategory::Throwable)
                 ++throwables;
         }
-        check(throwables == 1, "exactly one Throwable (the molotov)");
+        check(throwables == 2,
+              "exactly two Throwables (molotov and rattle)");
         // The E verb has to say THROW, not "use" — E is also "use" for
         // every consumable in the hotbar, so silence here would lie.
         check(craftRowStats(true, itemDef(ItemType::Molotov)).find("投掷") !=

@@ -480,6 +480,33 @@ static_assert(MOLOTOV_THROW_RANGE > MOLOTOV_PATCH_RADIUS + 40.f &&
                   MOLOTOV_DPS > 0.f,
               "a thrown patch must land clear of the thrower and actually burn");
 
+// ── Rattles (the outdoor kit's fourth leg: diversion) ──────────────────────
+// Crafted from Metal Parts ×1 + Cloth ×1 and thrown outdoors with E toward
+// the way you FACE: the can lands RATTLE_THROW_RANGE px ahead and RINGS for
+// RATTLE_DIVERT_SEC. Every infected ALREADY hunting you in this room turns
+// and walks to the landing point, and while the ringing lasts it neither
+// chases you nor bites — so the sound buys you a CROSSING, not a kill: the
+// countdown is runtime-only (no save field, like stunTimer), it runs out
+// wherever they got to and they resume exactly as before.
+// The two-way half: it costs a crafted tool per ring, it only works on
+// bodies that are already alerted (the wake rule is still room-entry only,
+// so a quiet room cannot be pre-cleared this way), the throw is refused —
+// nothing spent — when nobody in the room would fall for it, and the HEAVY
+// bodies (brute + elite, the same partition as fire) do not fall for it at
+// all. Range is longer than the molotov's on purpose: the whole point is
+// that they walk somewhere ELSE, and MIN_RANGE keeps "somewhere else" off
+// your own feet so converging bodies cannot box you in.
+constexpr float RATTLE_THROW_RANGE  = 240.f; // px from your centre (facing)
+constexpr float RATTLE_MIN_RANGE    = 120.f; // never lands closer than this
+constexpr float RATTLE_DIVERT_SEC   = 5.f;   // seconds of ringing (5 → 300 frames)
+constexpr float RATTLE_ARRIVE_PX    = 12.f;  // stand once this close to the point
+constexpr float RATTLE_PULSE_RADIUS = 46.f;  // drawn ring at the landing point
+static_assert(RATTLE_THROW_RANGE > RATTLE_MIN_RANGE && RATTLE_MIN_RANGE > 0.f &&
+                  RATTLE_DIVERT_SEC > 0.f && RATTLE_ARRIVE_PX > 0.f &&
+                  RATTLE_PULSE_RADIUS > 0.f,
+              "a rattle must land at a real distance, ring for a real time "
+              "and draw a real ring");
+
 // ── Attack VFX (tools/generate_effects.py → models/effects/*.png) ──────────────
 // Spawned ONLY by a swing (slash) and a connect (impact + sparks), so a
 // frame with no input costs one integer compare — see fxLive_ in game_fx.cpp.

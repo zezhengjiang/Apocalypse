@@ -271,10 +271,15 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 return;
             } else if (inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS &&
                        itemThrowable(inv_.slots[inv_.selected].type)) {
-                // A molotov in hand: E throws it the way you FACE (outdoors).
-                // Same rank as the placeable — the floor verb — because both
-                // spend a crafted tool on where you are standing.
-                throwMolotov();
+                // A Throwable in hand: E throws it the way you FACE
+                // (outdoors). Same rank as the placeable — the floor verb —
+                // because both spend a crafted tool on where you are
+                // standing. The TYPE picks the verb: the molotov bursts
+                // where it lands, the rattle rings and turns the room.
+                if (inv_.slots[inv_.selected].type == ItemType::Rattle)
+                    throwRattle();
+                else
+                    throwMolotov();
                 return;
             } else if (useSelected(inv_, survival_)) {
                 audio_.play(Sfx::Use, 1.f); // consumable actually applied

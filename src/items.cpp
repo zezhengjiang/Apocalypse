@@ -102,6 +102,13 @@ constexpr ItemDef kItemDefs[] = {
     // patch's `dur` (MOLOTOV_START_DUR) once it exists, so the loader's
     // dur-in-[1,max] gate applies only where fuel is real.
     {"燃烧瓶", "Molotov",     ItemCategory::Throwable,    sf::Color(226, 121,  58), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
+    // ── Combat prep: the thrown rattle (v20, append-only) ───────────────────
+    // Throwable like the molotov: E spends it the moment it leaves your hand
+    // and NOTHING lands on the floor — the effect is the ringing itself
+    // (enemy divert fields, runtime-only), so there is no ground row for
+    // pickup to vacuum back and no lifetime of its own: 0 durability, the
+    // same "no lifetime" mark an unthrown molotov carries.
+    {"响罐",   "Rattle",      ItemCategory::Throwable,    sf::Color(222, 184,  92), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
 };
 static_assert(kItemDefs[static_cast<int>(ItemType::Poultice)].heal <
                   kItemDefs[static_cast<int>(ItemType::Bandage)].heal,
@@ -159,6 +166,9 @@ static_assert(kItemDefs[static_cast<int>(ItemType::Campfire)].category ==
 static_assert(kItemDefs[static_cast<int>(ItemType::Molotov)].category ==
                   ItemCategory::Throwable,
               "Molotov is a throwable; category drives E and pickup");
+static_assert(kItemDefs[static_cast<int>(ItemType::Rattle)].category ==
+                  ItemCategory::Throwable,
+              "Rattle is a throwable; category drives E and pickup");
 // The four legacy rows are consumables with IDENTICAL effects to the
 // pre-refactor hard-coded table (step A: byte-for-byte behavior parity —
 // save round-trip and drop distribution must not move).
@@ -222,6 +232,14 @@ constexpr Recipe kRecipes[] = {
     // use: the same still that dresses a wound now burns one. Arguing with
     // the world instead of looting around it is the whole economy.
     {{{ItemType::Alcohol, 1}, {ItemType::Cloth, 1}}, ItemType::Molotov, 1},
+    // ── Combat prep: the rattle ─────────────────────────────────────────
+    // The two cheapest night materials — one Metal Parts (the repair
+    // currency, so every ring competes with a fixed weapon) and one Cloth
+    // (the bandage/rope currency) — spent on the ONE tool that wins
+    // without a fight. It does no damage and the heavy bodies laugh at it,
+    // so it is a crossing, not a shortcut: still worth carrying, because
+    // nothing else moves a pack off your back.
+    {{{ItemType::MetalParts, 1}, {ItemType::Cloth, 1}}, ItemType::Rattle, 1},
 };
 
 

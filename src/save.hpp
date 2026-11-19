@@ -93,6 +93,12 @@
 //        (an unthrown bottle is never on the floor), so the gitem reader
 //        grows a Molotov case beside the fuel check; maxTypeFor also moves,
 //        so a v≤18 file naming type 20 is rejected instead of mis-read.
+//   v20 — no line changes AND no ground row: the rattle (ItemType 21) is
+//        spent the moment it rings (its effect is runtime-only enemy state,
+//        never serialized), so `gitem 21` cannot exist in an honest file.
+//        Only maxTypeFor moves, so a v≤19 file naming type 21 is rejected
+//        instead of mis-read — and a v19 file naming its OWN newest type,
+//        the molotov 20, still has to load.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -133,15 +139,16 @@
 // The player is stored FLAT rather than as `Player` because Player::moving
 // is input-derived and must never ride along in a save (updateGame
 // recomputes it from the keys every frame). Survival, Inventory and
-// GroundItem map 1:1 onto the format. Enemy does NOT: `alerted`, `bitOnce`
-// and `bitThisFrame` are runtime-only flags, so a load rebuilds the body but
-// resets its alert to "asleep" and hands it a fresh first-contact mercy
-// window — the same treatment a freshly spawned zombie gets.
+// GroundItem map 1:1 onto the format. Enemy does NOT: `alerted`, `bitOnce`,
+// `bitThisFrame` and the rattle's `divert*` stamp are runtime-only, so a
+// load rebuilds the body but resets its alert to "asleep", drops any ringing
+// diversion and hands it a fresh first-contact mercy window — the same
+// treatment a freshly spawned zombie gets.
 // Format version written by this build. Readers accept every version from
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 19;
+inline constexpr int SAVE_VERSION = 20;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──

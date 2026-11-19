@@ -129,6 +129,13 @@ private:
     bool useClinicTriage();               // E at the cot: meters -> wound closed
     bool placeTrap();                     // E outdoors: set the selected Placeable
     bool throwMolotov();                  // E outdoors: throw toward player_.dir
+    bool throwRattle();                   // E outdoors: ring it, divert the room
+    // Shared landing search for both field throws: walk back from `range`
+    // toward the player in 10 px steps and return the first point that is
+    // clear of walls, the world edge and building footprints AND still at
+    // least `minRange` px out. False = nothing legal, caller spends nothing.
+    bool findThrowLanding(float range, float minRange, float& landX,
+                          float& landY);
     bool litByCampfire() const;           // burning fire within CAMPFIRE_LIGHT_RADIUS
     void updateBuildingTarget();          // door under the player
     void enterBuilding(int idx);          // step inside (generates the interior)
@@ -289,6 +296,7 @@ private:
     void drawBuildings(sf::RenderTarget& target);
     void drawInterior(sf::RenderTarget& target);
     void drawGroundItems(sf::RenderTarget& target); // world-space loot squares (+ pickup highlight)
+    void drawDivertPulse(sf::RenderTarget& target); // rattle's ringing point (under the bodies)
     void drawNPCs(sf::RenderTarget& target);        // static survivors (+ talk highlight)
     void drawChests(sf::RenderTarget& target);      // world containers (+ open highlight)
     // Zombies + the player, feet-Y sorted so the "lower" body draws on top.

@@ -119,6 +119,7 @@ bool Game::captureSlotShot(const std::filesystem::path& png) {
         drawWorld(tmp);
         if (inBuilding_ < 0) {
             drawBuildings(tmp);   // structures stand on the ground
+            drawDivertPulse(tmp); // rattle's ringing point on the floor
             drawGroundItems(tmp); // world loot under the player sprite
             drawNPCs(tmp);        // survivors stand on the ground like loot
         }

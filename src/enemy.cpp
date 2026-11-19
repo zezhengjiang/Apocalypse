@@ -297,6 +297,22 @@ float updateEnemies(std::vector<Enemy>& enemies,
             continue;
         }
 
+        // ── Rattle diversion: while the can rings, the RINGING POINT is
+        //    where this body is going and it does not bite (see the attack
+        //    gate below). The countdown is decremented BEFORE the movement
+        //    decision — same ordering as stunTimer above — so the frame that
+        //    hits 0 already resumes the chase and the pinned duration stays
+        //    deterministic instead of dt-dependent. The body-type gate is
+        //    read HERE as well as at the throw: the stamp only says "the
+        //    noise is over there", and a heavy body does not care, so the
+        //    immunity never depends on the single caller that writes the
+        //    field. Fire avoidance below reads the same dc/dr, so a
+        //    diverted fire-shy body still walks the noise AROUND a patch. ──
+        if (e.divertTimer > 0.f)
+            e.divertTimer = std::max(0.f, e.divertTimer - dt);
+        const bool diverted =
+            e.divertTimer > 0.f && enemyFallsForRattle(e.id);
+
         // Per-body step. The cap is >= the shambler's unscaled worst case,
         // so for a shambler this is exactly the pre-variant expression; it
         // only starts biting for runners at night/danger/torch extremes.
@@ -313,11 +329,29 @@ float updateEnemies(std::vector<Enemy>& enemies,
         //    any two identical simulations stay bit-identical).
         int dc = 0, dr = 0;
         const bool chasing = e.alerted;
+        // Where a chaser walks THIS frame: the ringing point while the
+        // rattle lasts, the player's live position otherwise — the
+        // undiverted expression is literally the old dx/dy again, so a
+        // chase nobody interrupted stays bit-for-bit unchanged.
+        const float tx = diverted ? e.divertX : pcx;
+        const float ty = diverted ? e.divertY : pcy;
         if (chasing) {
-            if (std::fabs(dx) > std::fabs(dy))
-                dc = dx > 0.f ? 1 : -1; // dominant axis, like the player
-            else
-                dr = dy > 0.f ? 1 : -1;
+            const float tdx = tx - ecx;
+            const float tdy = ty - ecy;
+            // Arrived at the noise: STAND on it. Targeting by the sign of
+            // the offset alone would flip every frame a step overshoots and
+            // shuffle the body across the point forever — the exact jitter
+            // trap the fire sidestep documents — so the arrival radius is
+            // explicit (RATTLE_ARRIVE_PX > one frame's step).
+            const bool arrived =
+                diverted && tdx * tdx + tdy * tdy <=
+                               RATTLE_ARRIVE_PX * RATTLE_ARRIVE_PX;
+            if (!arrived) {
+                if (std::fabs(tdx) > std::fabs(tdy))
+                    dc = tdx > 0.f ? 1 : -1; // dominant axis, like the player
+                else
+                    dr = tdy > 0.f ? 1 : -1;
+            }
         } else {
             e.wanderTimer -= dt;
             if (e.wanderTimer <= 0.f) {
@@ -424,8 +458,18 @@ float updateEnemies(std::vector<Enemy>& enemies,
                     const float ovNow = std::min(pr, e.x + halfW) -
                                         std::max(pl, e.x - halfW);
                     const float ovNew = std::min(pr, nx + halfW) -
-                                        std::max(pl, nx - halfW);
-                    const bool capOk = ovNew <= ENEMY_PLAYER_MAX_OVERLAP ||
+                                        std::max(pl, nx + halfW - (dc * step));
+                    // Contact needs BOTH axes to overlap, so a widening
+                    // projection on THIS axis only matters while the OTHER
+                    // axis (here: y) still overlaps the player — two boxes
+                    // a room apart in y are not touching, and the cap used
+                    // to freeze a body that had walked AROUND something and
+                    // merely shared the player's height band (the rattle's
+                    // divert-to-an-anywhere-noise exposes exactly this).
+                    const bool crossing =
+                        std::min(pb, e.y + drawH) > std::max(pt, e.y);
+                    const bool capOk = !crossing ||
+                                       ovNew <= ENEMY_PLAYER_MAX_OVERLAP ||
                                        ovNew <= ovNow; // backing off is free
                     if (inRoom && capOk &&
                         !isWallAt(tx, e.y) && !isWallAt(tx, e.y + drawH))
@@ -439,7 +483,13 @@ float updateEnemies(std::vector<Enemy>& enemies,
                                         std::max(pt, e.y);
                     const float ovNew = std::min(pb, ny + drawH) -
                                         std::max(pt, ny);
-                    const bool capOk = ovNew <= ENEMY_PLAYER_MAX_OVERLAP ||
+                    // Same crossing rule on the y axis: while the boxes are
+                    // apart in x (walking the noise around a fire, say) no
+                    // y step can deepen a contact that does not exist.
+                    const bool crossing =
+                        std::min(pr, e.x + halfW) > std::max(pl, e.x - halfW);
+                    const bool capOk = !crossing ||
+                                       ovNew <= ENEMY_PLAYER_MAX_OVERLAP ||
                                        ovNew <= ovNow; // backing off is free
                     if (inRoom && capOk &&
                         !isWallAt(e.x - halfW, ty) && !isWallAt(e.x + halfW, ty))
@@ -470,8 +520,12 @@ float updateEnemies(std::vector<Enemy>& enemies,
 
         e.hitFlash = std::max(0.f, e.hitFlash - dt);
 
-        // ── Attack: contact + no wall between centres + cooldown ready ──
-        //    (pl/pr/pt/pb are hoisted above the enemy loop — same values.)
+        // ── Attack: contact + not diverted + no wall between centres +
+        //    cooldown ready (pl/pr/pt/pb are hoisted above the enemy loop —
+        //    same values). A diverted body is staring at the noise, so it
+        //    deals no damage even with your box inside its own: that
+        //    refusal IS the rattle's payoff (the crossing), and it ends on
+        //    the same frame the countdown does. ──
         const float el = e.x - halfW, er = e.x + halfW;
         const float et = e.y, eb = e.y + drawH;
         const bool touching = pl < er && pr > el && pt < eb && pb > et;
@@ -493,7 +547,7 @@ float updateEnemies(std::vector<Enemy>& enemies,
                 (1.f + night * (NIGHT_FIRST_HIT_MULT - 1.f));
             e.attackCd = std::min(e.attackCd, mercy);
         }
-        if (!playerSafe && e.attackCd <= 0.f && touching &&
+        if (!playerSafe && !diverted && e.attackCd <= 0.f && touching &&
             !isWallAt((pcx + ecx) * 0.5f, (pcy + ecy) * 0.5f)) {
             damage += ENEMY_DAMAGE * enemyDamageMul(e.id);
             e.attackCd = ENEMY_ATTACK_CD;

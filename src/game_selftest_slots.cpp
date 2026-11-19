@@ -878,6 +878,75 @@ int Game::slotsSelfTest() {
             }
         }
 
+        // v19 → v20: the rattle changes NO wire shape — an unthrown rattle
+        // never rests on the floor (it is spent the instant it rings, and
+        // its effect is runtime-only enemy state, never serialized), so an
+        // honest v19 or v20 file cannot carry `gitem 21` at all. The version
+        // exists only to move the VALUE GATE: a v19 body must be refused if
+        // it names type 21, while v19's OWN newest type — the molotov, 20 —
+        // still has to load, or every real save from the previous build
+        // would be rejected by its own successor.
+        {
+            std::string good = strip(19);
+            const std::filesystem::path v19Path = upgDir / "old_v19.apoc";
+            {
+                std::ofstream o(v19Path, std::ios::binary | std::ios::trunc);
+                o << good;
+            }
+            SaveState v19s;
+            check(saveRead(v19Path, v19s),
+                  "v19 file parses under the current SAVE_VERSION");
+            check(v19s.groundItems.size() == 2 &&
+                      v19s.groundItems[0].type == ItemType::Bread &&
+                      v19s.survival.bleedStacks == 2,
+                  "v19→v20: unchanged payload rides through intact");
+
+            const auto at = good.find("gitem 0 ");
+            check(at != std::string::npos,
+                  "v19 fixture still carries the Bread ground row");
+            if (at != std::string::npos) {
+                // Compat half: v19's OWN newest type must still load. The
+                // molotov's ground row is a burning patch, so `dur` must be
+                // real fuel — Bread's 0 would be rejected for the wrong
+                // reason and prove nothing about the gate.
+                std::string withBottle = good;
+                withBottle.replace(at + 6, 1, "20"); // Bread → Molotov
+                {
+                    const std::size_t lineEnd = withBottle.find('\n', at);
+                    const std::size_t lastSp  = withBottle.rfind(' ', lineEnd);
+                    withBottle.replace(lastSp + 1, lineEnd - lastSp - 1,
+                                        std::to_string(MOLOTOV_START_DUR));
+                }
+                const std::filesystem::path okPath =
+                    upgDir / "v19_with_molotov.apoc";
+                {
+                    std::ofstream o(okPath,
+                                    std::ios::binary | std::ios::trunc);
+                    o << withBottle;
+                }
+                SaveState okS;
+                check(saveRead(okPath, okS),
+                      "v19 gitem naming the v19-only Molotov (20) accepted");
+
+                // Gate half: the row naming v20's type is refused. Nothing
+                // else about it is wrong — a rattle ground row is never
+                // honest, but the VALUE GATE is what fires first, and that
+                // is the entire reason the version was bumped.
+                std::string bad = good;
+                bad.replace(at + 6, 1, "21"); // Bread → Rattle (v20-only)
+                const std::filesystem::path badPath =
+                    upgDir / "v19_with_rattle.apoc";
+                {
+                    std::ofstream o(badPath,
+                                    std::ios::binary | std::ios::trunc);
+                    o << bad;
+                }
+                SaveState bads;
+                check(!saveRead(badPath, bads),
+                      "v19 gitem naming the v20-only Rattle (21) rejected");
+            }
+        }
+
         // Version above the build still fails gracefully (corrupt-contract).
         const std::filesystem::path v9Path = upgDir / "from_future.apoc";
         {
@@ -899,7 +968,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v1..v19 upgrades + item-type value gate, "
+                    "v1..v20 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

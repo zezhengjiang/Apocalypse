@@ -247,7 +247,8 @@ void Game::renderGameAndPause(float dt) {
     drawWorld(*target);
     const auto s1 = tick();
     if (inBuilding_ < 0) {
-        drawBuildings(*target); // structures stand on the ground
+        drawBuildings(*target);   // structures stand on the ground
+        drawDivertPulse(*target); // rattle's ringing point on the floor
         drawGroundItems(*target); // world loot under the player sprite
         drawNPCs(*target);        // survivors stand on the ground like loot
     }

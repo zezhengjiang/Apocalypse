@@ -1445,12 +1445,217 @@ int Game::nightSelfTest() {
         }
     }
 
+    // ── 10. Rattles: while the can rings, the RINGING POINT is where an
+    //    alerted LIGHT body walks, it deals no contact damage, and it
+    //    resumes the chase on expiry — while a heavy body reads straight
+    //    past the stamp and the fire-shy walk still applies to the diverted
+    //    step. Game::throwRattle (the writer, room/alert/partition rules)
+    //    is the items gate's job; this gate owns the AI half, so the stamp
+    //    is set by hand. Every fixture sits on the proven y=400 lane of
+    //    room (0,0) — Hazard, not Safe, so contact damage is real. ──
+    {
+        const auto makeChaser = [&](unsigned id) {
+            std::vector<Enemy> foes(1);
+            Enemy& e = foes[0];
+            e.id = id;
+            e.x = 100.f;
+            e.y = 400.f;
+            e.hp = enemyMaxHp(id);
+            e.alive = true;
+            e.alerted = true;
+            e.attackCd = ENEMY_FIRST_HIT_DELAY;
+            e.rng = id | 1u;
+            return foes;
+        };
+        const auto step = [&](std::vector<Enemy>& foes,
+                              const std::vector<GroundItem>& fire) {
+            return updateEnemies(foes, kPX, kPY, halfW, drawH, kDt,
+                                 /*roomChanged=*/false, 0, 0, 0.f, 1.f, false,
+                                 fire);
+        };
+
+        // (a) Who falls for it. The same partition as fire, behind ONE rule
+        //     (enemyIsHeavyBody) — so "the heavy bodies shrug off what you
+        //     throw" can never hold for one tool and not the other.
+        check(enemyFearsFire(idSham) && enemyFearsFire(idRun) &&
+                  !enemyFearsFire(idBrute) &&
+                  !enemyFearsFire(idSham | ELITE_ID_BIT),
+              "fire split: the two light bodies fear it, the two heavy ones "
+              "don't (unchanged)");
+        check(enemyFallsForRattle(idSham) && enemyFallsForRattle(idRun) &&
+                  !enemyFallsForRattle(idBrute) &&
+                  !enemyFallsForRattle(idSham | ELITE_ID_BIT),
+              "rattle split: the two light bodies fall for it, the two heavy "
+              "ones don't");
+        check(enemyFearsFire(idSham) == enemyFallsForRattle(idSham) &&
+                  enemyFearsFire(idBrute) == enemyFallsForRattle(idBrute) &&
+                  enemyFearsFire(idSham | ELITE_ID_BIT) ==
+                      enemyFallsForRattle(idSham | ELITE_ID_BIT),
+              "both field tricks read the ONE heavy-body partition");
+
+        // (b) A diverted chaser walks to the NOISE and STANDS on it, with
+        //     the player far behind it: a chase would have turned it round
+        //     instead. The noise is placed DUE WEST at this body's own
+        //     centre height, so the whole walk is the proven y=400 lane.
+        {
+            std::vector<Enemy> foes = makeChaser(idSham);
+            Enemy& e = foes[0];
+            e.x = 350.f; // east of the noise, west of the player
+            e.divertTimer = 60.f;
+            e.divertX = 110.f;
+            e.divertY = e.y + drawH * 0.5f; // due west, no vertical move
+            for (int i = 0; i < 600 && e.divertTimer > 0.f; ++i)
+                step(foes, kNoFire);
+            check(e.x > 110.f && e.x <= 110.f + RATTLE_ARRIVE_PX,
+                  "a diverted chaser walks all the way to the ringing point");
+            check(e.y == 400.f,
+                  "…along its own lane (only the target changed, not the "
+                  "wall rules)");
+            check(e.x < kPX - 200.f,
+                  "…and stops nowhere near the player — a chase would have "
+                  "turned it round");
+            check(!e.moving && e.divertTimer > 0.f,
+                  "STANDING on the point while the countdown keeps running");
+        }
+
+        // (c) No bite while the ring is up, bite back the moment it stops —
+        //     A/B/A on ONE body in contact, so the refusal can only come
+        //     from the diversion (the first probe is the fixture proof: with
+        //     no stamp this same frame IS a bite).
+        {
+            std::vector<Enemy> foes = makeChaser(idSham);
+            Enemy& e = foes[0];
+            e.x = kPX; // boxes coincide: touching, no wall between centres
+            e.y = kPY;
+            e.divertX = e.x; // noise under its own feet: it stands there
+            e.divertY = e.y + drawH * 0.5f;
+            e.divertTimer = 0.f;
+            e.attackCd = 0.f;
+            check(step(foes, kNoFire) > 0.f,
+                  "fixture: in contact with no stamp, the bite lands");
+            e.divertTimer = 60.f;
+            e.attackCd = 0.f;
+            check(step(foes, kNoFire) == 0.f,
+                  "with the ring up the SAME contact deals no damage");
+            e.divertTimer = 0.f;
+            e.attackCd = 0.f;
+            check(step(foes, kNoFire) > 0.f,
+                  "…and the frame the ring stops, it bites again");
+        }
+
+        // (d) The countdown is decremented every frame and the chase
+        //     resumes on the very frame it reaches 0 (the stamp stands on
+        //     its own spot meanwhile, so nothing else moves during the
+        //     countdown and the turn-around is unambiguous).
+        {
+            std::vector<Enemy> foes = makeChaser(idSham);
+            Enemy& e = foes[0];
+            e.divertTimer = 3.f * kDt;
+            e.divertX = e.x;
+            e.divertY = e.y + drawH * 0.5f;
+            int frames = 0;
+            while (e.divertTimer > 0.f && frames < 600) {
+                step(foes, kNoFire);
+                ++frames;
+            }
+            check(frames < 600 && e.divertTimer == 0.f,
+                  "the ringing countdown runs down to exactly 0");
+            const float x0 = e.x;
+            step(foes, kNoFire);
+            check(e.x > x0,
+                  "…and the body chases the PLAYER again on the next frame");
+        }
+
+        // (e) The heavy bodies read straight past the stamp: a brute walks
+        //     at the player with the ring blaring and still bites — the
+        //     immunity lives at the READ site, so it cannot be lost by a
+        //     caller that forgets to filter.
+        {
+            std::vector<Enemy> foes = makeChaser(idBrute);
+            Enemy& e = foes[0];
+            e.divertTimer = 60.f;
+            e.divertX = 30.f; // the noise is BEHIND it, the player ahead
+            e.divertY = e.y + drawH * 0.5f;
+            const float x0 = e.x;
+            for (int i = 0; i < 30; ++i)
+                step(foes, kNoFire);
+            check(e.x > x0 && e.divertTimer > 0.f,
+                  "a brute with a stamp still walks at the PLAYER");
+            e.x = kPX;
+            e.y = kPY;
+            e.attackCd = 0.f;
+            check(step(foes, kNoFire) > 0.f,
+                  "…and a brute still bites while the ring is up");
+        }
+
+        // (f) The stamp only redirects a CHASE: a wanderer whose held roll
+        //     says "stand" stands, even with a ringing point on the far side
+        //     of the room (the diversion is applied inside the `chasing`
+        //     branch only).
+        {
+            std::vector<Enemy> foes = makeChaser(idSham);
+            Enemy& e = foes[0];
+            e.alerted = false;  // wander, not chase
+            e.wanderC = 0;      // held roll: stand still
+            e.wanderR = 0;
+            e.wanderTimer = 60.f; // no reroll during this probe
+            e.divertTimer = 60.f;
+            e.divertX = 350.f; // a real distance away: it WOULD have to move
+            e.divertY = e.y + drawH * 0.5f;
+            const float x0 = e.x, y0 = e.y;
+            for (int i = 0; i < 60; ++i)
+                step(foes, kNoFire);
+            check(e.x == x0 && e.y == y0,
+                  "the stamp never moves a wanderer (only a chase is "
+                  "redirected)");
+        }
+
+        // (g) Fire-shy still applies to the DIVERTED step: the patch sits
+        //     squarely between this body and its ringing point, so "walk to
+        //     the noise" and "never enter the fire" can only both hold by
+        //     going round it — and the noise is 290 px from the player, so
+        //     the finish line proves the target was the noise at all.
+        {
+            GroundItem patch;
+            patch.type = ItemType::Molotov;
+            patch.x = 200.f; // centre (213,430), radius 60 — right across
+            patch.y = 400.f; // the lane between x=350 and the noise
+            patch.durability = MOLOTOV_START_DUR;
+            const std::vector<GroundItem> fire{patch};
+            const float fcx = patch.x + ITEM_BOX * 0.5f;
+            const float fcy = patch.y + ITEM_BOX * 0.5f;
+            const float frad = MOLOTOV_PATCH_RADIUS;
+            std::vector<Enemy> foes = makeChaser(idSham);
+            Enemy& e = foes[0];
+            e.x = 350.f;
+            e.divertTimer = 120.f; // outlasts the whole probe
+            e.divertX = 110.f;
+            e.divertY = e.y + drawH * 0.5f;
+            bool everIn = false;
+            for (int i = 0; i < 600 && !everIn; ++i) {
+                step(foes, fire);
+                if (boxTouchesCircle(e.x - halfW, e.y, e.x + halfW,
+                                     e.y + drawH, fcx, fcy, frad))
+                    everIn = true;
+            }
+            check(!everIn,
+                  "a diverted fire-shy body NEVER steps into the burning "
+                  "circle");
+            check(e.x > 110.f && e.x <= 110.f + RATTLE_ARRIVE_PX,
+                  "…and still reaches the ringing point the other side of it");
+            check(boxTouchesCircle(e.x - halfW, e.y, e.x + halfW, e.y + drawH,
+                                   fcx, fcy, frad) == false &&
+                      e.x + halfW < fcx - frad,
+                  "…by walking ROUND it, not through");
+        }
+    }
+
     if (fails == 0)
         std::printf("[night] PASS (speed/alert-invariance/mercy/cadence/"
                     "safe-heal/dusk-hint-window/night-drops/"
                     "survival-economy+dehydration/rest-until-dawn/"
                     "midnight-horde/bear-trap/campfire-unmarked/"
-                    "fire-avoidance "
+                    "fire-avoidance/rattle-diversion "
                     "asserted at noon, dusk and midnight)\n");
     else
         std::printf("[night] FAIL (%d check(s) failed)\n", fails);

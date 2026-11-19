@@ -65,6 +65,7 @@ ICONS = {
     "BearTrap":   ((120, 116, 112), (168, 166, 160)),
     "Campfire":   ((240, 170,  60), (168,  92,  40)),
     "Molotov":    ((226, 121,  58), (150,  64,  30)),
+    "Rattle":     ((222, 184,  92), (150, 112,  48)),
 }
 
 SIZE = 128          # authored 4x the 32 px draw size (see the module docstring)
@@ -374,6 +375,25 @@ def draw_icon(name, fill, accent):
         paint(c, flame, (245, 150, 55))
         paint(c, lambda x, y: sd_capsule(x, y, 16.0 * K, 8.0 * K, 16.0 * K, 6.0 * K, 1.1 * K),
               (255, 226, 138), 0.95)
+    elif name == "Rattle":
+        # A tin can on a string with a sound arc on each side: the fourth
+        # outdoor leg (v20), spent to pull the pack off your back. All
+        # geometry stays inside 1..31 grid units — the verifier treats a
+        # cut-off border pixel as a failure.
+        body(lambda x, y: sd_round_box(x, y, 16.0 * K, 18.5 * K, 7.0 * K, 7.0 * K, 2.0 * K))
+        # Lid seam across the top of the can.
+        paint(c, lambda x, y: sd_round_box(x, y, 16.0 * K, 12.6 * K, 7.0 * K, 1.3 * K, 0.5 * K),
+              accent, 0.95)
+        # The string loop it hangs from (top edge at 3.8 grid units).
+        paint(c, lambda x, y: abs(sd_circle(x, y, 16.0 * K, 7.4 * K, 3.2 * K)) - 0.9 * K,
+              accent, 0.95)
+        # Two sound arcs, one each side, clipped to the bands beside the can
+        # so they never wrap around it: the ring you can SEE.
+        arc = lambda x, y: abs(sd_circle(x, y, 16.0 * K, 18.5 * K, 10.6 * K)) - 0.9 * K
+        for band in (27.0, 5.0):
+            clip = lambda x, y, band=band: sd_round_box(
+                x, y, band * K, 18.5 * K, 4.0 * K, 7.5 * K, 1.0 * K)
+            paint(c, arc, accent, 0.95, clip=clip)
     else:  # generic block (future types)
         body(lambda x, y: sd_round_box(x, y, 16.0 * K, 16.0 * K, 10.0 * K, 10.0 * K, 2.4 * K))
 

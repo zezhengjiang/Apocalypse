@@ -24,6 +24,14 @@
 //     (standing or moving alike); an alerted zombie keeps chasing the
 //     player's live position along the dominant axis, colliding with walls
 //     exactly like the player does, until the next room change;
+//   • RATTLE DIVERSION: while an alerted body's divertTimer > 0 (see
+//     Enemy::divertTimer, stamped by Game::throwRattle) the chased
+//     position is the RINGING POINT instead of the player, it stands on
+//     that point once it arrives, and its contact damage is refused — a
+//     body staring at a noise is not biting anyone. The timer runs down
+//     every frame and the chase resumes on expiry; a heavy body
+//     (enemyFallsForRattle) reads straight through the stamp and keeps
+//     coming at you. Runtime-only: a load mid-ring frees every body;
 //   • ROOM-LOCKED: a zombie can never enter another room — its whole
 //     collision box is kept inside the room it currently occupies (anchor
 //     room), so chasing AND wandering both stop flush at the threshold,
@@ -99,6 +107,18 @@ struct Enemy {
     // body as if freshly spawned, exactly like `alerted`/`bitOnce`. While
     // > 0 the body neither moves nor bites (see updateEnemies' stun gate).
     float    stunTimer = 0.f;
+    // ── Rattle diversion (runtime-only, never serialized — same policy as
+    //    `alerted`/`stunTimer`, so a load mid-ring frees every body exactly
+    //    like a fresh spawn). Game::throwRattle stamps every ALIVE+ALERTED
+    //    body in the thrower's room with the ringing point and
+    //    RATTLE_DIVERT_SEC; updateEnemies then walks it THERE instead of to
+    //    the player and refuses its contact damage for as long as the
+    //    timer lasts. The stamp is a fact about the WORLD (the can is
+    //    ringing over there), not about this body's intent, so a heavy may
+    //    carry one — enemyFallsForRattle is checked at READ time and a
+    //    brute/elite keeps chasing and biting regardless. ──
+    float    divertTimer = 0.f; // seconds of ringing left (0 = not diverted)
+    float    divertX = 0.f, divertY = 0.f; // where the noise IS (centre)
     float    wanderTimer = 0.f;
     int      wanderC = 0;       // idle direction held between rng rolls
     int      wanderR = 0;       //   (roll sets both, timer keeps them stable)
@@ -215,11 +235,24 @@ inline int enemyBleedStacks(unsigned id) {
 // molotov's answer to "a brute is coming" is the thing you most want to stop
 // keeps coming. An elite reports Shambler through enemyVariant(), so the
 // elite check MUST come first — exactly like the stat helpers above.
-inline bool enemyFearsFire(unsigned id) {
+//
+// The partition itself is enemyIsHeavyBody — ONE rule, two field tricks read
+// it (fire is marched through, a thrown rattle is ignored), so "the heavy
+// bodies shrug off what you throw at them" can never be true for one tool
+// and false for the other by accident.
+inline bool enemyIsHeavyBody(unsigned id) {
     if (isEliteId(id))
-        return false;
-    return enemyVariant(id) != EnemyVariant::Brute;
+        return true;
+    return enemyVariant(id) == EnemyVariant::Brute;
 }
+
+inline bool enemyFearsFire(unsigned id) { return !enemyIsHeavyBody(id); }
+
+// Does this body FALL FOR a thrown rattle? The mirror of enemyFearsFire on
+// the same partition: shamblers and runners turn and walk to the ringing
+// point, while a brute or an elite keeps coming at YOU — the outdoor kit's
+// second tool that the heavy bodies simply refuse to be fooled by.
+inline bool enemyFallsForRattle(unsigned id) { return !enemyIsHeavyBody(id); }
 
 // Sum the wounds opened this frame. The enemy step marks `bitThisFrame` on
 // every body that actually applied contact damage; this is the one place
@@ -319,6 +352,17 @@ void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
 // traps its own victim — same rule as the player-body gate), and the heavy
 // bodies ignore the list entirely and pay the burn. Geometry comes from the
 // ONE shared boxTouchesCircle, so the avoided circle is the drawn circle.
+//
+// `divert*` fields (no parameter — they ride on the bodies themselves): an
+// alerted body carrying divertTimer > 0 walks to (divertX, divertY) instead
+// of to the player, stands on it once within RATTLE_ARRIVE_PX, and applies
+// NO contact damage until the timer runs out. The countdown is decremented
+// here, before the movement decision, exactly like stunTimer, so the frame
+// that hits 0 already resumes the chase (deterministic, not dt-dependent).
+// enemyFallsForRattle gates the whole thing at read time: a heavy body with
+// a stamp still chases and still bites, so the immunity does not depend on
+// the one caller that writes the field. Fire avoidance above applies to the
+// diverted step unchanged — a fire-shy body walks the noise AROUND a patch.
 //
 // NONE OF THE FOUR HAS A DEFAULT, ON PURPOSE. The first two used to, and the
 // only PRODUCT call site simply never passed `night` — so the whole night buff

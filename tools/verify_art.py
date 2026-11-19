@@ -39,15 +39,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 THINGS = os.path.join(ROOT, "models", "things")
 SKIP = 77
 
-# The fourteen types generate_item_placeholders.py covers. The curated artworks
-# are deliberately NOT in this list: their resolution is a curation decision,
-# and Bread.png (348x192) would fail a "square icon" expectation by design.
+# The types generate_item_placeholders.py covers — its ICONS table is the
+# source of truth, so a new placeholder belongs in BOTH lists. The curated
+# artworks are deliberately NOT in this list: their resolution is a curation
+# decision, and Bread.png (348x192) would fail a "square icon" expectation
+# by design.
 PLACEHOLDERS = ["Cloth", "Plank", "MetalParts", "Alcohol", "Bat", "IronPipe",
                 "Knife", "Bandage", "Torch", "Herb", "Poultice",
                 # content batch 2: rope → spear line + the antiseptic heal
                 "Rope", "Spear", "Antiseptic",
                 # combat prep: the placed bear trap + campfire, thrown molotov
-                "BearTrap", "Campfire", "Molotov"]
+                "BearTrap", "Campfire", "Molotov",
+                # diversion: the thrown rattle
+                "Rattle"]
 
 MIN_SIDE = 64        # 2x the 32 px hotbar box: the floor for high-DPI use
 MIN_PARTIAL = 20     # see the note in the report about rectilinear icons

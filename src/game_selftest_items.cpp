@@ -1381,6 +1381,244 @@ int Game::itemsSelfTest() {
               "boxTouchesCircle: a corner centre measures to the corner");
     }
 
+    // ── Rattle (v20): the outdoor kit's fourth leg — diversion ────────────
+    // The writer's half of the contract (the AI half is the night gate's):
+    // same outdoor-only E and shared landing as the molotov, but NOTHING
+    // lands on the floor — the effect is the ringing itself, stamped onto
+    // alive+alerted+same-room bodies as runtime-only divert fields (zero
+    // save fields, same policy as stunTimer). Three refusals, each costing
+    // nothing: a quiet room has nobody to fool (the wake rule stays
+    // room-entry only), a pack of heavies does not fall for it
+    // (enemyFallsForRattle = the SAME heavy partition as fire), and a
+    // blocked landing is a blocked throw.
+    {
+        groundItems_.clear();
+        enemies_.clear();
+        buildings_.clear();
+        clearAllSaves();
+
+        // Same id-table rule as the night gate: never ASSUME a body type —
+        // find one id the rattle falls for and one it does not.
+        unsigned idLight = 0, idHeavy = 0;
+        for (unsigned id = 1; id < 100000u && !(idLight && idHeavy); ++id) {
+            if (enemyFallsForRattle(id)) {
+                if (!idLight)
+                    idLight = id;
+            } else if (!idHeavy) {
+                idHeavy = id;
+            }
+        }
+        check(idLight && idHeavy,
+              "the id table reaches both sides of the rattle partition");
+
+        // Recipe + category: Metal Parts ×1 + Cloth ×1, a Throwable (the
+        // category is what routes E to throwRattle in game_input) and never
+        // a Placeable (the rattle never rests on the floor).
+        const Recipe* ratR = nullptr;
+        for (int i = 0; i < recipeCount(); ++i)
+            if (recipeAt(i).out == ItemType::Rattle)
+                ratR = &recipeAt(i);
+        bool inputsOk = ratR != nullptr &&
+                        ratR->in[0].type == ItemType::MetalParts &&
+                        ratR->in[0].count == 1 &&
+                        ratR->in[1].type == ItemType::Cloth &&
+                        ratR->in[1].count == 1 && ratR->outCount == 1;
+        check(inputsOk, "craft: Metal Parts ×1 + Cloth ×1 → Rattle ×1");
+        check(itemThrowable(ItemType::Rattle) &&
+                  !itemPlaceable(ItemType::Rattle),
+              "the rattle is a Throwable, not a Placeable");
+
+        // The craft consumes exactly the listed inputs and hands back one.
+        inv_ = Inventory{};
+        inv_.add(ItemType::MetalParts, -1);
+        inv_.add(ItemType::Cloth, -1);
+        check(ratR && canCraftRecipe(inv_, *ratR) && craftRecipe(inv_, *ratR) &&
+                  have(inv_, ItemType::Rattle) == 1 &&
+                  have(inv_, ItemType::MetalParts) == 0 &&
+                  have(inv_, ItemType::Cloth) == 0,
+              "the rattle craft consumes exactly the listed inputs");
+
+        // Outdoors with a foolable pack in the room: E spends one and
+        // stamps every one of them — the landing sits RATTLE_THROW_RANGE px
+        // ahead in the facing direction, and no ground row appears.
+        player_.x = 400.f;
+        player_.y = 400.f;
+        player_.dir = Dir::Right;
+        inBuilding_ = -1;
+        {
+            // One foolable (id 1 = a light body through enemyFallsForRattle)
+            // and one heavy brute: BOTH get the stamp at the write site (the
+            // heavy reads past it at the READ site — the night gate pins
+            // that), so the count proves "same room + alive + alerted" only.
+            Enemy fool;
+            fool.id = idLight;
+            fool.alive = true;
+            fool.alerted = true;
+            fool.hp = enemyMaxHp(fool.id);
+            check(enemyFallsForRattle(idLight),
+                  "fixture: the first id IS a foolable light body");
+            Enemy heavy;
+            heavy.id = idHeavy;
+            heavy.alive = true;
+            heavy.alerted = true;
+            heavy.hp = enemyMaxHp(heavy.id);
+            check(!enemyFallsForRattle(idHeavy),
+                  "fixture: the second id IS a heavy body");
+            // Two out-of-room bodies must NOT be stamped: same room is the
+            // ring's only reach (the alert rule's own room math).
+            Enemy far1 = fool;
+            far1.x = 2000.f;
+            far1.y = 2000.f;
+            Enemy far2 = fool;
+            far2.x = 400.f;
+            far2.y = 400.f;
+            far2.alerted = false; // never alerted: the wake rule's half
+            enemies_ = {fool, heavy, far1, far2};
+
+            int slotR = -1;
+            for (int i = 0; i < INV_SLOTS; ++i)
+                if (inv_.slots[static_cast<std::size_t>(i)].count > 0 &&
+                    inv_.slots[static_cast<std::size_t>(i)].type ==
+                        ItemType::Rattle)
+                    slotR = i;
+            inv_.selected = slotR;
+            toastTimer_ = 0.f;
+            const bool thrown = throwRattle();
+            const float cyR = player_.y + sprites_.drawHeight() * 0.5f;
+            int stamped = 0;
+            bool landingOk = true;
+            for (const Enemy& e : enemies_) {
+                if (e.divertTimer > 0.f) {
+                    ++stamped;
+                    landingOk = landingOk &&
+                                e.divertTimer == RATTLE_DIVERT_SEC &&
+                                e.divertX ==
+                                    player_.x + RATTLE_THROW_RANGE &&
+                                e.divertY == cyR;
+                }
+            }
+            check(thrown && slotR >= 0 &&
+                      have(inv_, ItemType::Rattle) == 0 &&
+                      toastTimer_ > 0.f,
+                  "outdoors E rings one rattle and spends it");
+            check(stamped == 2 && landingOk,
+                  "…stamping exactly the alive+alerted bodies in this room, "
+                  "each with the landing point at full range ahead");
+            check(groundItems_.empty(),
+                  "…and leaving NOTHING on the floor (zero save fields)");
+        }
+
+        // ── The three refusals, each costing nothing ──
+        // (a) Nobody after you: the wake rule is still room-entry only, so
+        //     a quiet room cannot be pre-cleared with this.
+        enemies_.clear();
+        groundItems_.clear();
+        inv_ = Inventory{};
+        inv_.add(ItemType::Rattle, -1);
+        inv_.selected = 0;
+        toastTimer_ = 0.f;
+        check(throwRattle() && have(inv_, ItemType::Rattle) == 1 &&
+                  toastTimer_ > 0.f && groundItems_.empty(),
+              "no alerted body in the room: refused, nothing spent");
+
+        // (b) Only heavies after you: the partition rule, taught by the
+        //     refusal itself (fire is the other half of the same rule).
+        {
+            Enemy heavy;
+            heavy.id = idHeavy;
+            heavy.alive = true;
+            heavy.alerted = true;
+            heavy.hp = enemyMaxHp(heavy.id);
+            enemies_ = {heavy};
+            toastTimer_ = 0.f;
+            check(throwRattle() && have(inv_, ItemType::Rattle) == 1 &&
+                      toastTimer_ > 0.f &&
+                      enemies_[0].divertTimer == 0.f,
+                  "a pack of heavies: refused, nothing stamped");
+            enemies_.clear();
+        }
+
+        // (c) Indoors: refused, and the refusal costs nothing — the
+        //     interiors are a separate coordinate space (same gate as the
+        //     molotov and the placeables).
+        inBuilding_ = 0;
+        toastTimer_ = 0.f;
+        const bool refusedIn = throwRattle();
+        check(refusedIn && have(inv_, ItemType::Rattle) == 1 &&
+                  toastTimer_ > 0.f,
+              "indoors: E refuses to ring and spends nothing");
+        inBuilding_ = -1;
+
+        // (d) A non-throwable never reaches the throwing path: the E
+        //     dispatch routes by category, and throwRattle itself demands
+        //     an exact Rattle in hand.
+        inv_ = Inventory{};
+        inv_.add(ItemType::Medkit, -1);
+        inv_.selected = 0;
+        toastTimer_ = 0.f;
+        check(!throwRattle() && have(inv_, ItemType::Medkit) == 1 &&
+                  toastTimer_ == 0.f,
+              "a consumable in hand is never rung");
+
+        // (e) A molotov in hand goes down the MOLTOTOV path, never the
+        //     rattle's: throwRattle is an exact-type match, so E on a
+        //     molotov cannot stamp anything even with a pack waiting.
+        inv_ = Inventory{};
+        inv_.add(ItemType::Molotov, -1);
+        inv_.selected = 0;
+        {
+            Enemy fool;
+            fool.id = idLight;
+            fool.alive = true;
+            fool.alerted = true;
+            fool.hp = enemyMaxHp(fool.id);
+            enemies_ = {fool};
+            check(!throwRattle() && have(inv_, ItemType::Molotov) == 1 &&
+                      enemies_[0].divertTimer == 0.f,
+                  "throwRattle refuses a molotov: the E dispatch picks the "
+                  "verb by exact type");
+            enemies_.clear();
+        }
+
+        // (f) Blocked landing: the shared walk-back finds nothing between
+        //     RATTLE_MIN_RANGE and RATTLE_THROW_RANGE, so the throw is
+        //     refused and the tool survives.
+        groundItems_.clear();
+        inv_ = Inventory{};
+        inv_.add(ItemType::Rattle, -1);
+        inv_.selected = 0;
+        player_.x = 400.f;
+        player_.y = 400.f;
+        player_.dir = Dir::Right;
+        {
+            // A foolable pack so the only reason left is the landing.
+            Enemy fool;
+            fool.id = idLight;
+            fool.alive = true;
+            fool.alerted = true;
+            fool.hp = enemyMaxHp(fool.id);
+            enemies_ = {fool};
+            const float cyB = player_.y + sprites_.drawHeight() * 0.5f;
+            Building b;
+            b.x = player_.x + RATTLE_MIN_RANGE - 10.f; // swallows 120..240
+            b.y = cyB - BUILDING_H * 0.5f;
+            buildings_.push_back(b);
+            toastTimer_ = 0.f;
+            const bool blocked = throwRattle();
+            check(blocked && have(inv_, ItemType::Rattle) == 1 &&
+                      enemies_[0].divertTimer == 0.f && toastTimer_ > 0.f,
+                  "backed against a building: the landing is refused, "
+                  "nothing spent and nobody stamped");
+            buildings_.pop_back();
+            enemies_.clear();
+        }
+        groundItems_.clear();
+        buildings_.clear();
+        enemies_.clear();
+        inv_ = Inventory{};
+        clearAllSaves();
+    }
+
     if (fails == 0)
         std::printf("[items] PASS (determinism, flavour placement, Safe rule, "
                     "spawn kit, E-gate, weapons, craft+modal: consume/"
@@ -1388,7 +1626,8 @@ int Game::itemsSelfTest() {
                     "bear-trap craft/place/pickup/save/trigger, "
                     "campfire craft/place/fuel/save, "
                     "molotov craft/throw/burn/save, "
-                    "fire-patch geometry)\n");
+                    "fire-patch geometry, "
+                    "rattle craft/throw/stamp/three-refusals)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
     window_.close();
