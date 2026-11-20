@@ -102,6 +102,12 @@ private:
     // loadRun reset airdropDay_ to 0 first, then call it with announce=false
     // (a spawn or a load is not an event the player just watched happen).
     void syncAirdrop(bool announce);
+    // HUD compass gate: true only while TODAY's crate exists AND still holds
+    // something. Before the first dawn there is no crate, and a crate you
+    // already emptied is not a destination — the chip must never advertise
+    // an errand with nothing at the end of it (the R sleep hint's rule:
+    // the surface only ever shows affordances that work).
+    bool airdropHudVisible() const;
     // Midnight horde: consumes hordePending_ (armed by updateClock at the
     // midnight wrap). Runs AFTER updateDistrictAndRoom so the Safe/indoors
     // denial reads THIS frame's district, not last frame's.

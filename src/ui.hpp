@@ -512,6 +512,16 @@ struct HudParams {
 void drawHud(sf::RenderWindow& window, const sf::Font& font,
              const sf::View& baseView, const HudParams& p);
 
+// ── Airdrop compass (top-right): today's crate as bearing + distance ──────
+// The one free HUD corner — bars own top-left, the district banner
+// top-centre, the toast/hotbar the bottom — so the chip never lands on
+// anything the player is already reading. The caller decides WHETHER to draw
+// (Game::airdropHudVisible) and hands over the already-computed bearing:
+// this function only paints, it owns no state of its own.
+void drawAirdropIndicator(sf::RenderWindow& window, const sf::Font& font,
+                          bool fontOk, Lang lang, float alpha,
+                          const AirdropBearing& b);
+
 // ── Death overlay (GameState::Dead; drawn last, no clear) ────────────
 void drawDeathOverlay(sf::RenderWindow& window, const sf::Font& font,
                        bool fontOk, Lang lang);

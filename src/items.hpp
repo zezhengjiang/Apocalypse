@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>  // airdropLabel
 #include <vector>
 
 // ── Items & inventory ────────────────────────────────────────────────
@@ -378,6 +379,32 @@ constexpr float AIRDROP_LOCAL_Y = 40.f;
 // save/load (the caller only re-syncs when the day actually changes).
 // day <= 0 means "no crate": nothing is added, every crate is pruned.
 void syncAirdropChest(std::vector<Chest>& out, int day);
+
+// ── HUD compass read-out for today's crate ─────────────────────────────────
+// The top-right indicator is DERIVED, never stored: every frame it is
+// recomputed from two positions (the player and airdropPos(day)), so there
+// is nothing to save, load or re-sync — a save round-trip cannot desync it.
+//   deg       compass bearing: degrees CLOCKWISE from north, and north is UP
+//             (screen y grows downward) → 0 = north, 90 = east, 180 = south.
+//             Exactly the angle a north-pointing arrow is rotated by, and
+//             exactly what the Tab map's own orientation implies.
+//   rooms     Euclidean distance in whole room cells — the map's unit, so
+//             the chip and the map grid speak the same numbers.
+//   sameRoom  both positions in the same ROOM_PX cell ⟺ rooms == 0. Without
+//             it, opposite corners of ONE room (up to 1131 px apart) would
+//             round to "1 room away" and the label could never say "here".
+struct AirdropBearing {
+    float deg;
+    int   rooms;
+    bool  sameRoom;
+};
+AirdropBearing airdropBearing(sf::Vector2f from, sf::Vector2f to);
+
+// The chip's single line of text, bilingual and singular-aware ("1 room"
+// vs "12 rooms"). Lives beside the bearing on purpose: the wording is part
+// of the same contract the arithmetic is, so a test pins both — rewriting
+// the label is a behaviour change, not a paint change.
+std::string airdropLabel(Lang lang, const AirdropBearing& b);
 
 // The interior partition for one archetype/layout, in 0..INTERIOR_PX screen
 // space. Always includes the four perimeter walls with the bottom-centre exit

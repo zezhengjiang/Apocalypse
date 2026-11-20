@@ -2,7 +2,9 @@
 #include "district.hpp"
 
 #include <algorithm>
+#include <cmath>  // atan2/sqrt/floor/lround — airdropBearing's compass math
 #include <cstdint>
+#include <string> // std::to_string — airdropLabel's distance number
 
 namespace {
 
@@ -1176,6 +1178,57 @@ sf::Vector2f airdropPos(int day) {
     const int c = static_cast<int>((h >> 8) % static_cast<std::uint32_t>(ROOMS_N));
     return {static_cast<float>(c) * ROOM_PX + AIRDROP_LOCAL_X,
             static_cast<float>(r) * ROOM_PX + AIRDROP_LOCAL_Y};
+}
+
+// The compass the HUD chip paints with. Pure: two positions in, three
+// numbers out — no state, no clock, no crate lookup, so a test (and the
+// renderer) can both derive the same arrow from the same world.
+AirdropBearing airdropBearing(sf::Vector2f from, sf::Vector2f to) {
+    const float dx = to.x - from.x;
+    const float dy = to.y - from.y;
+
+    // atan2(dx, −dy): screen y is DOWN, so −dy points north. That single
+    // sign IS the whole convention — with +dy the bearing still "works" but
+    // north reads 180°, every arrow points the wrong way, and no test that
+    // only checks lengths would notice. atan2 returns (−180°, 180°]; bearings
+    // live in [0°, 360°).
+    // Standing ON the crate (dx = dy = 0) is handled before atan2, because
+    // atan2(+0, −0) is π by IEEE-754's signed-zero rule — the arrow would
+    // claim "south" while the label says "here". Directionless means 0°.
+    float deg = 0.f;
+    if (dx != 0.f || dy != 0.f) {
+        deg = std::atan2(dx, -dy) * (180.f / 3.14159265358979323846f);
+        if (deg < 0.f)
+            deg += 360.f;
+    }
+
+    // The cell test (floor, not truncation) is the map's own room math: the
+    // label says "here" exactly when the crate shares your room.
+    const auto cell = [](float v) { return static_cast<int>(std::floor(v / ROOM_PX)); };
+    const bool sameRoom =
+        cell(from.x) == cell(to.x) && cell(from.y) == cell(to.y);
+    // Two cells apart can still be 2 px across the seam, so a non-zero
+    // distance is floored up to ONE room: rooms == 0 ⟺ sameRoom, and the
+    // label can never claim "here" for a crate one step across the border.
+    const int rooms =
+        sameRoom
+            ? 0
+            : std::max(1, static_cast<int>(
+                              std::lround(std::sqrt(dx * dx + dy * dy) /
+                                          static_cast<float>(ROOM_PX))));
+    return {deg, rooms, sameRoom};
+}
+
+std::string airdropLabel(Lang lang, const AirdropBearing& b) {
+    if (lang == Lang::ZH) {
+        if (b.sameRoom)
+            return "空投 · 本房间";
+        return "空投 · " + std::to_string(b.rooms) + " 房间外";
+    }
+    if (b.sameRoom)
+        return "Airdrop · same room";
+    return "Airdrop · " + std::to_string(b.rooms) +
+           (b.rooms == 1 ? " room away" : " rooms away");
 }
 
 namespace {

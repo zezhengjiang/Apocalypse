@@ -15,6 +15,7 @@
 #include "story.hpp" // intro pages + epilogue bands // districtAtRoom / LootFlavor (herb law)
 
 #include <algorithm> // std::clamp
+#include <cmath>     // std::fabs/sin/cos — the compass bearing checks
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -1380,13 +1381,15 @@ int Game::contentSelfTest() {
     }
 
     // ── The daily airdrop crate ────────────────────────────────────────
-    // The whole contract in one place, because four separate systems agree
+    // The whole contract in one place, because five separate systems agree
     // on it: the POSITION (a proof against every generator's footprint band,
     // so a crate can never overlap or become unreachable), the CONTENTS
     // (ration + exactly one bonus, never a weapon), the LIFETIME (06:00 →
-    // 06:00, swapped by updateClock at dawn) and the NO-REFILL rule (a
-    // looted box stays looted — that is what lets the crate ride the
-    // existing chest wire with no save field of its own).
+    // 06:00, swapped by updateClock at dawn), the NO-REFILL rule (a looted
+    // box stays looted — that is what lets the crate ride the existing chest
+    // wire with no save field of its own) and the HUD COMPASS (bearing +
+    // distance derived fresh from two positions, shown only while the crate
+    // is still worth walking to).
     {
         const auto crateAt = [&](const sf::Vector2f& p) -> Chest* {
             for (Chest& c : chests_)
@@ -1469,6 +1472,10 @@ int Game::contentSelfTest() {
         check(bonus == ItemType::Molotov || bonus == ItemType::Rattle ||
                   bonus == ItemType::MetalParts || bonus == ItemType::Cloth,
               "the bonus is a tool or stock, never a weapon");
+        // …and a crate full of loot IS a destination: the HUD compass is
+        // on screen the moment the run starts pointing somewhere.
+        check(airdropHudVisible(),
+              "a fresh crate puts the HUD compass on screen");
 
         // (c) NO REFILL: re-syncing the SAME day must not touch a looted
         //     box. This is the whole reason the crate needs no save field —
@@ -1480,6 +1487,10 @@ int Game::contentSelfTest() {
         crate = crateAt(airdropPos(1));
         check(crate != nullptr && crate->empty(),
               "re-syncing the same day never refills a looted crate");
+        // The compass follows: with nothing left in the box, pointing at it
+        // would advertise an errand that has no payoff (dead affordance).
+        check(!airdropHudVisible(),
+              "an emptied crate takes the HUD compass off screen");
 
         // (d) The LIFETIME, driven through the real clock: the crate survives
         //     the midnight wrap (want = days_ - 1 before 06:00) and is
@@ -1510,6 +1521,8 @@ int Game::contentSelfTest() {
                   toast_ != "pre-dawn sentinel" &&
                   toast_.find("Tab") != std::string::npos,
               "dawn announces the drop AND the key that finds it");
+        check(airdropHudVisible(),
+              "the new day's full crate brings the compass back");
 
         // …exactly once: the next frames are plain day, no re-pop.
         toastTimer_ = 0.f;
@@ -1517,11 +1530,77 @@ int Game::contentSelfTest() {
         check(toastTimer_ == 0.f && airdropDay_ == 2,
               "the dawn toast fires once per day");
 
+        // (e) THE COMPASS READ-OUT. Pure math, so it is pinned as arithmetic:
+        //     the bearing is CLOCKWISE from north with screen-y DOWN (0 =
+        //     north = up the screen, 90 = east), it always lands in [0,360),
+        //     the distance is whole rooms — and "0 rooms" is EXACTLY "same
+        //     room", so the label can neither claim "here" for opposite
+        //     corners of one 800-px room nor "1 room" for a crate 2 px over
+        //     the border.
+        {
+            const auto near = [](float a, float b) {
+                return std::fabs(a - b) < 0.01f;
+            };
+            check(near(airdropBearing({0.f, 800.f}, {0.f, 0.f}).deg, 0.f),
+                  "due north (up the screen) reads 0°");
+            check(near(airdropBearing({0.f, 0.f}, {800.f, 0.f}).deg, 90.f),
+                  "due east reads 90°");
+            check(near(airdropBearing({0.f, 0.f}, {0.f, 800.f}).deg, 180.f),
+                  "due south reads 180°");
+            check(near(airdropBearing({0.f, 0.f}, {-800.f, 0.f}).deg, 270.f),
+                  "due west reads 270°");
+
+            // Full sweep: every bearing round-trips back to its own angle,
+            // which is the wrap ([0,360)) AND the y-flip in one assertion —
+            // a mirrored convention fails HERE, not just at one cardinal.
+            bool sweep = true;
+            for (int i = 0; i < 360; i += 7) {
+                const float rad = static_cast<float>(i) * 3.14159265f / 180.f;
+                const sf::Vector2f to{std::sin(rad) * 1000.f,
+                                      -std::cos(rad) * 1000.f}; // north = −y
+                const AirdropBearing b = airdropBearing({0.f, 0.f}, to);
+                if (b.deg < 0.f || b.deg >= 360.f || !near(b.deg, static_cast<float>(i)))
+                    sweep = false;
+            }
+            check(sweep, "every bearing round-trips in [0,360), none mirrored");
+
+            const AirdropBearing corners =
+                airdropBearing({100.f, 100.f}, {700.f, 700.f});
+            check(corners.sameRoom && corners.rooms == 0,
+                  "opposite corners of one room read HERE, not 1 room away");
+            const AirdropBearing seam =
+                airdropBearing({799.f, 400.f}, {801.f, 400.f});
+            check(!seam.sameRoom && seam.rooms == 1,
+                  "2 px across the seam is 1 room — never 0, never 'here'");
+            const AirdropBearing three =
+                airdropBearing({0.f, 0.f}, {2400.f, 0.f});
+            check(three.rooms == 3 && !three.sameRoom,
+                  "3 rooms of world px read as 3 rooms");
+            const AirdropBearing same = airdropBearing({0.f, 0.f}, {0.f, 0.f});
+            check(same.deg == 0.f && same.rooms == 0 && same.sameRoom,
+                  "standing on the crate is a harmless degenerate bearing");
+
+            // The words the player actually reads: bilingual, singular-
+            // aware, and pinned because wording is behaviour here too.
+            check(airdropLabel(Lang::ZH, corners) == "空投 · 本房间",
+                  "ZH same-room label names the room you are in");
+            check(airdropLabel(Lang::ZH, three) == "空投 · 3 房间外",
+                  "ZH distance label carries the room count");
+            check(airdropLabel(Lang::EN, same) == "Airdrop · same room",
+                  "EN same-room label");
+            check(airdropLabel(Lang::EN, seam) == "Airdrop · 1 room away",
+                  "EN singular: '1 room', never '1 rooms'");
+            check(airdropLabel(Lang::EN, three) == "Airdrop · 3 rooms away",
+                  "EN plural: the count and the word 'away'");
+        }
+
         // Leave the run in its fresh-run shape for anything that runs after.
         days_        = 1;
         timeOfDay_   = MC_DAY_START_T;
         toastTimer_  = 0.f;
         airdropDay_  = 0;
+        check(!airdropHudVisible(),
+              "before the first dawn (airdropDay_ 0) there is no compass");
         syncAirdrop(false);
         check(airdropCrateCount() == 1 && crateAt(airdropPos(1)) != nullptr,
               "the world re-seeds to exactly day 1's crate");
@@ -1533,7 +1612,7 @@ int Game::contentSelfTest() {
                     "v9 round-trip, craft window pins, building laws, "
                     "workshop repair, clinic cot, infected body types, "
                     "bear-trap + campfire + molotov recipes, Placeable/"
-                    "Throwable chips, daily airdrop)\n");
+                    "Throwable chips, daily airdrop, airdrop compass)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

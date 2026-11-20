@@ -366,6 +366,20 @@ void Game::renderGameAndPause(float dt) {
     const auto sHud1 = tick();
     drawHotbar(window_, uiFont_, uiFontOk_, lang_, inv_, hudAlpha_,
                itemTex_, itemTexOk_);
+    // Airdrop compass (top-right): today's crate as bearing + distance, so
+    // the Tab map's marker stays useful ON THE WALK there. Indoors it
+    // measures from where the body stands OUTSIDE (the same position the
+    // map shows) — the crate is out there, not in the interior. Gated on
+    // the crate still holding loot: a box you already emptied is not a
+    // destination, and the surface never advertises dead errands (the same
+    // rule as the R sleep hint below).
+    if (airdropHudVisible() && uiFontOk_)
+        drawAirdropIndicator(
+            window_, uiFont_, uiFontOk_, lang_, hudAlpha_,
+            airdropBearing(inBuilding_ >= 0 ? sf::Vector2f(outX_, outY_)
+                                            : sf::Vector2f(player_.x,
+                                                           player_.y),
+                           airdropPos(airdropDay_)));
     // Contextual sleep hint: printed ONLY where R works (a Safe district or
     // a HOME/CLINIC bed at night, no modal), so the surface never advertises
     // a dead key. Sits in the free band between the pause list and the

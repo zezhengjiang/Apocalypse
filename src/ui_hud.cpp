@@ -311,6 +311,69 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
     // base view; the caller restores whatever it needs next).
 }
 
+// ── Airdrop compass ────────────────────────────────────────────────────────
+// Today's crate as an amber chip in the top-right corner: a north-pointing
+// chevron rotated onto the bearing, then the distance in rooms — "开地图"
+// told you WHERE once; this keeps telling you ON THE WAY there. Same amber
+// (255,170,60) as the crate box on the Tab map, so the two read as one
+// object: the map's marker, following you.
+// The chip fades with the rest of the HUD (alpha), prints through the
+// cachedText path like every other per-frame string (a fresh sf::Text per
+// frame is a measured 1.4 ms regression), and is drawn ONLY when the caller
+// found a crate worth pointing at — no crate or an emptied one, no chip.
+void drawAirdropIndicator(sf::RenderWindow& window, const sf::Font& font,
+                          bool fontOk, Lang lang, float alpha,
+                          const AirdropBearing& b) {
+    if (!fontOk)
+        return;
+    CachedText ct = cachedText(font, airdropLabel(lang, b), 15);
+
+    constexpr float RIGHT  = static_cast<float>(WIN_W) - 16.f; // HUD margin
+    constexpr float BOX_Y  = 14.f;  // same ink-top as the status bars
+    constexpr float BOX_H  = 26.f;
+    constexpr float PAD    = 8.f;
+    constexpr float ARROW  = 22.f;  // reserved width for the chevron
+    const float     boxW   = PAD + ARROW + 6.f + ct.bounds.size.x + PAD;
+    const float     boxX   = RIGHT - boxW;
+
+    const auto A = [&](sf::Color c) {
+        c.a = static_cast<std::uint8_t>(std::clamp(alpha, 0.f, 255.f) *
+                                        c.a / 255.f);
+        return c;
+    };
+
+    // Backing plate: the floor can be any colour under here (snow, fire,
+    // night), so the number always has its own contrast — same trick as the
+    // toast, at HUD strength.
+    sf::RectangleShape bg({boxW, BOX_H});
+    bg.setPosition({boxX, BOX_Y});
+    bg.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(
+                                            std::clamp(alpha, 0.f, 255.f) *
+                                            150.f / 255.f)));
+    bg.setOutlineColor(A(sf::Color(255, 170, 60, 130)));
+    bg.setOutlineThickness(1.f);
+    window.draw(bg);
+
+    // The chevron: drawn pointing UP, i.e. its own 0° IS north, so the
+    // bearing rotates it with no offset to remember anywhere. Origin sits on
+    // the bounding-box centre, otherwise the spin would swing the arrow
+    // around a corner of itself instead of in place.
+    sf::ConvexShape tip(3);
+    tip.setPoint(0, {0.f, -7.f});
+    tip.setPoint(1, {-5.5f, 5.f});
+    tip.setPoint(2, {5.5f, 5.f});
+    tip.setOrigin({0.f, -1.f});
+    tip.setPosition({boxX + PAD + ARROW * 0.5f, BOX_Y + BOX_H * 0.5f});
+    tip.setRotation(sf::degrees(b.deg));
+    tip.setFillColor(A(sf::Color(255, 170, 60)));
+    window.draw(tip);
+
+    ct.text.setFillColor(A(sf::Color(255, 214, 150)));
+    placeText(ct, boxX + PAD + ARROW + 6.f - ct.bounds.position.x,
+              BOX_Y + (BOX_H - ct.bounds.size.y) * 0.5f - ct.bounds.position.y);
+    window.draw(ct.text);
+}
+
 void drawWinOverlay(sf::RenderWindow& window, const sf::Font& font,
                        bool fontOk, Lang lang) {
     // Heavy dim, but softer than death — victory is relief, not dread.

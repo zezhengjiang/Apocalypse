@@ -160,6 +160,21 @@ void Game::syncAirdrop(bool announce) {
     }
 }
 
+// The HUD compass is live exactly while today's crate is a real errand:
+// no crate yet (before the first dawn), no crate on the ground, or a crate
+// you already emptied → nothing to point at. Looked up by POSITION, the same
+// rule syncAirdrop uses to prune, so this cannot disagree with what the
+// world actually holds.
+bool Game::airdropHudVisible() const {
+    if (airdropDay_ <= 0)
+        return false; // day 1 before 06:00: nothing has dropped yet
+    const sf::Vector2f p = airdropPos(airdropDay_);
+    for (const Chest& c : chests_)
+        if (c.x == p.x && c.y == p.y)
+            return !c.empty(); // an emptied crate is not a destination
+    return false;
+}
+
 bool Game::canRest() const {
     if (state_ != GameState::Game || uiMode_ != UiModal::None)
         return false; // a menu/modal owns the frame; R must not act behind it
