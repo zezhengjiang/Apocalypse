@@ -108,6 +108,12 @@ void Game::updateClock(float dt) {
         }
     }
 
+    // ── Daily airdrop (the crate lives 06:00 → 06:00): the swap belongs to
+    //    the ONE place time advances, and it runs BEFORE the victory check
+    //    so an ending run can never leave a dawn toast on screen — the
+    //    victory card speaks for itself. ──
+    syncAirdrop(true);
+
     // ── Victory: surviving WIN_DAYS nights ends the run WELL ──
     // Checked here because this function is the only writer of days_, so the
     // goal is evaluated exactly when the counter can cross it — no polling in
@@ -122,6 +128,35 @@ void Game::updateClock(float dt) {
         audio_.play(Sfx::Confirm, 1.f);
         toastTimer_ = 0.f; // the victory card speaks for itself
         std::printf("[win] survived %d days — Last Sanctuary reached\n", days_);
+    }
+}
+
+// ── Daily airdrop ────────────────────────────────────────────────────────
+// `want` is the day the crate on the ground belongs to: from 06:00 of day N
+// until 06:00 of day N+1 (night included — yesterday's drop is still there
+// when you leave shelter at dawn). It only ever steps forward AT dawn,
+// because the midnight wrap bumps days_ while tod is still before 06:00, so
+// `days_ - 1` is unchanged there. That single fact is why the announce below
+// can fire exactly once per day with no extra latch: the forward step IS
+// the dawn.
+void Game::syncAirdrop(bool announce) {
+    const int want = timeOfDay_ >= MC_DAY_START_T ? days_ : days_ - 1;
+    if (want == airdropDay_)
+        return; // every other frame of the day: no scan, no alloc, no toast
+
+    // The toast fires only on a real FORWARD step — never on a spawn, a load
+    // (both reset airdropDay_ to 0 first) or a clock a test rewound.
+    const bool dawn = announce && airdropDay_ > 0 && want == airdropDay_ + 1;
+    syncAirdropChest(chests_, want); // prune the old day's crate, fill today's
+    airdropDay_ = want;
+    if (dawn) {
+        // Names the KEY, because the destination is invisible without it.
+        toast_ = lang_ == Lang::ZH
+                     ? "空投补给已落地 · 按 Tab 打开地图"
+                     : "Airdrop landed — Tab for the map";
+        toastTimer_ = AIRDROP_TOAST_SEC;
+        const sf::Vector2f p = airdropPos(want);
+        std::printf("[airdrop] day %d crate at (%.0f, %.0f)\n", want, p.x, p.y);
     }
 }
 

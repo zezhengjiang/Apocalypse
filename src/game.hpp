@@ -95,6 +95,13 @@ private:
     // it works (the HUD's no-dead-keys rule).
     bool canRest() const;
     void restUntilDawn();               // skips to 06:00 through updateClock
+    // Daily airdrop: keeps chests_ holding EXACTLY the crate for the day the
+    // clock shows (a crate lives 06:00 → 06:00). updateClock calls it every
+    // tick with announce=true — the dawn swap is the only moment airdropDay_
+    // moves forward, so the toast fires exactly once per day. startRun and
+    // loadRun reset airdropDay_ to 0 first, then call it with announce=false
+    // (a spawn or a load is not an event the player just watched happen).
+    void syncAirdrop(bool announce);
     // Midnight horde: consumes hordePending_ (armed by updateClock at the
     // midnight wrap). Runs AFTER updateDistrictAndRoom so the Safe/indoors
     // denial reads THIS frame's district, not last frame's.
@@ -548,6 +555,12 @@ private:
     // it — re-deriving from the clock would double-spawn a horde the save
     // already contains on every load of that night.
     bool  hordePending_ = false;
+    // Day whose airdrop crate is on the ground (0 = none). NOT serialized:
+    // loadRun re-derives it from days_/timeOfDay_ (syncAirdrop), so the save
+    // never has to agree with a field it didn't write — the crate itself
+    // lives in chests_ and rides the existing v10 container wire format.
+    // Runtime bookkeeping for "did the day change" only.
+    int   airdropDay_ = 0;
     // Torch fuel timer (task 4): runtime-only accumulator — dur on the
     // STACK is the serialized truth (save v7); this resets in startRun like
     // every other transient and never reaches a file. ONE counter: the tick

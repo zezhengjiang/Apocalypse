@@ -94,6 +94,23 @@ int Game::saveSelfTest() {
     timeOfDay_ = 0.723f;
     nightWarned_ = true; // dusk-hint latch (save format v3 — the bit a
                          // load MUST restore, or a 21:05 load re-toasts)
+    // The airdrop crate must travel with the day the save CLAIMS: startRun
+    // left day 1's box on the ground, so re-seat it on day 42 (the day this
+    // step saves) and LOOT it. Step 6 then proves both halves of the crate's
+    // contract through a real file: exactly one crate after the load, still
+    // empty. That is what lets the crate ride the existing v10 chest wire
+    // with no field of its own — looting is just the chest's own slots.
+    airdropDay_ = 0;
+    syncAirdrop(false);
+    {
+        const sf::Vector2f ap = airdropPos(42);
+        for (Chest& c : chests_) {
+            if (c.x != ap.x || c.y != ap.y)
+                continue;
+            for (ItemStack& st : c.slots)
+                st = ItemStack{};
+        }
+    }
     const float wantX = player_.x;
     const float wantY = player_.y;
 
@@ -176,6 +193,29 @@ int Game::saveSelfTest() {
             fail("timeOfDay did not round-trip");
         if (nightWarned_ != true)
             fail("nightWarned (v3 latch) did not round-trip");
+
+        // The airdrop crate, through the same file: exactly ONE box (the
+        // load pruned nothing and invented nothing), on day 42's pure spot,
+        // still EMPTY — a looted crate never refills from a save.
+        const sf::Vector2f ap = airdropPos(42);
+        int         crates    = 0;
+        const Chest* found    = nullptr;
+        for (const Chest& c : chests_) {
+            for (int d = 1; d <= WIN_DAYS + 1; ++d) {
+                const sf::Vector2f p = airdropPos(d);
+                if (c.x == p.x && c.y == p.y) {
+                    ++crates;
+                    found = &c;
+                    break;
+                }
+            }
+        }
+        if (crates != 1)
+            fail("the airdrop crate did not round-trip as exactly one box");
+        if (!found || found->x != ap.x || found->y != ap.y)
+            fail("the crate sits on the day-42 spot after the load");
+        if (found && !found->empty())
+            fail("a LOOTED airdrop crate refilled from the save");
     }
 
     // 7. Always clear the whole store when the harness is done.
@@ -186,6 +226,7 @@ int Game::saveSelfTest() {
                     "enemy hp, ground items, days/timeOfDay round-tripped "
                     "through a slot; nightWarned v3 latch round-tripped; "
                     "held_ omitted (load lands empty-handed); "
+                    "airdrop crate single + still looted; "
                     "header current version)\n");
     else
         std::printf("[savetest] FAIL (%d check(s) failed)\n", fails);

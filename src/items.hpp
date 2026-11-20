@@ -351,6 +351,34 @@ void generateBuildings(std::vector<Building>& out,
 // same every visit). Called once, when the building is first entered.
 void generateBuildingInterior(Building& b, int districtSeed);
 
+// ── The daily airdrop crate ────────────────────────────────────────────────
+// One supply crate per run-day, dropped at 06:00 and cleared when the NEXT
+// dawn lands (so a crate lives exactly 06:00 → 06:00). It exists to give the
+// scavenge-craft loop a destination: the box is far from wherever you are,
+// the trip costs daylight and night risk, and the map (Tab) is how you find
+// it — never a free lunch, always a reason to leave the room you're in.
+//
+// The spot is the room-top RIGHT corner (local 752, 40), and that number is
+// a proof, not a taste: every generator's footprint band stops short of it —
+// buildings occupy local x ≤ 724 (76 + span − BUILDING_W + BUILDING_W),
+// world chests and survivors sit in [100, 700] + ITEM_BOX ≤ 726 — so the
+// crate can never overlap a structure, can never be unreachable, and NO
+// generated chest can ever land on an airdrop position. That last property
+// is what lets syncAirdropChest prune by position without a tag in the save.
+sf::Vector2f airdropPos(int day);
+
+// Room-local corner the crate always lands on (see the proof above):
+// x is past every footprint band, y is above them all.
+constexpr float AIRDROP_LOCAL_X = 752.f;
+constexpr float AIRDROP_LOCAL_Y = 40.f;
+
+// Makes `out` hold EXACTLY `day`'s crate: every other day's crate is pruned
+// and the wanted one is filled if missing. Idempotent — a crate already
+// present keeps its contents, so a looted box stays looted across a
+// save/load (the caller only re-syncs when the day actually changes).
+// day <= 0 means "no crate": nothing is added, every crate is pruned.
+void syncAirdropChest(std::vector<Chest>& out, int day);
+
 // The interior partition for one archetype/layout, in 0..INTERIOR_PX screen
 // space. Always includes the four perimeter walls with the bottom-centre exit
 // gap; the archetype then adds its own furniture/walls. Each archetype owns

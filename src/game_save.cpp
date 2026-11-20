@@ -269,6 +269,14 @@ void Game::applySaveState(SaveState&& s) {
     lang_ = s.lang;
     days_ = s.days;           // v1 saves keep SaveState's defaults (1 / 0 /
     timeOfDay_ = s.timeOfDay; // — see the version branch in saveRead
+    // The airdrop crate travels INSIDE chests_ (v10 container wire), so the
+    // only thing a load must rebuild is which day it belongs to. Re-seeding
+    // airdropDay_ to 0 makes syncAirdrop re-place the crate the clock asks
+    // for: a v≤9 file regenerated it above, an older v10+ file simply has
+    // none yet, and a file whose crate is still there keeps its contents —
+    // a looted box stays looted (sync only fills a MISSING crate).
+    airdropDay_ = 0;
+    syncAirdrop(false);
     // A horde request is a within-frame hand-off, never run state: a save
     // is written before or after the midnight wrap, so a load must not
     // inherit a pending request from the session it replaced.

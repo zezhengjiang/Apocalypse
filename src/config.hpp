@@ -152,6 +152,9 @@ constexpr float MC_RAMP_T        = MC_TRANSITION_HOURS / 24.f; // 0.02083 → 30
 constexpr float MC_DUSK_WARN_T     = MC_NIGHT_START_T - MC_RAMP_T; // 0.85417 → 20:30
 constexpr float MC_DUSK_WARN_END_T = MC_NIGHT_START_T;             // 0.87500 → 21:00
 constexpr float DUSK_TOAST_SEC     = 2.5f;  // seconds the dusk hint stays on screen
+// The dawn airdrop announcement: longer than the dusk hint because it names
+// a KEY and a destination ("Tab for the map"), not just a mood.
+constexpr float AIRDROP_TOAST_SEC  = 3.0f;
 
 // ── Night gameplay (all lerp on Game::darkness() ∈ [0,1]) ─────────────────
 // The pacing rules behind "scavenge by day, hide by night". Every multiplier

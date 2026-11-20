@@ -224,9 +224,12 @@ void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // room as a crosshair, the current district NAME + tag under the grid. Read
 // from live state only (buildings are regenerable and never serialized), so
 // nothing here can disagree with the world behind it. Closes on any key.
+// `airdropDay` is the day whose supply crate is on the ground (0 = none):
+// the crate's spot is a pure function of that day, so the marker needs no
+// extra state and can never drift from the box the world actually holds.
 void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                   Lang lang, float playerX, float playerY,
-                  const std::vector<Building>& buildings);
+                  const std::vector<Building>& buildings, int airdropDay);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger

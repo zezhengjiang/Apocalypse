@@ -281,6 +281,45 @@ int Game::slotsSelfTest() {
                 if (toVersion < 12 &&
                     (l.rfind("chest ", 0) == 0 || l.rfind("cs ", 0) == 0))
                     continue;
+                // v12+ chest rows: `cs <idx> <type> <count> <dur>` names its
+                // type under the SAME value gate as the bag (save.cpp runs
+                // both through validStack), so a type the target version
+                // predates must be DEMOTED, not kept — the rule the gitem
+                // branch below states: positions/counts stay byte-true, only
+                // the type the old build couldn't represent changes. What hit
+                // this was the daily airdrop crate: its Molotov bonus (20)
+                // lives in a CHEST now, and v14..v18 gates stop at 17..19,
+                // so stamping those versions over a current body failed to
+                // parse for a reason no upgrade test is about. Ladder
+                // mirrors save.cpp's maxTypeFor; the gate itself is pinned
+                // by the parse assertions BELOW, so a drifted ladder fails
+                // them, not this table.
+                if (toVersion >= 12 && l.rfind("cs ", 0) == 0) {
+                    std::istringstream csIn(l);
+                    std::string kw5;
+                    int idx = -1, typ = 0, cnt = 0, dur = 0;
+                    csIn >> kw5 >> idx >> typ >> cnt >> dur;
+                    const int allowed =
+                        toVersion <= 16
+                            ? static_cast<int>(ItemType::Antiseptic)
+                            : toVersion <= 17
+                                  ? static_cast<int>(ItemType::BearTrap)
+                            : toVersion <= 18
+                                  ? static_cast<int>(ItemType::Campfire)
+                            : toVersion <= 19
+                                  ? static_cast<int>(ItemType::Molotov)
+                                  : static_cast<int>(ItemType::Rattle);
+                    if (typ > allowed) {
+                        // Water — legal on every version — and no lifetime,
+                        // which is exactly what validStack demands of it.
+                        typ = static_cast<int>(ItemType::Water);
+                        dur = 0;
+                        char buf[64];
+                        std::snprintf(buf, sizeof buf, "cs %d %d %d %d", idx,
+                                      typ, cnt, dur);
+                        l = buf;
+                    }
+                }
                 // v13 added the looted-buildings line. Same rule as the other
                 // format growths: an older BODY has no such line at all, so
                 // stamping an older version means dropping it — otherwise the

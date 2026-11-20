@@ -174,14 +174,15 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // 800 px window gave the player no way to know WHERE they were: 25 district
 // blocks in their own floor colours (the SAME palette the world draws, so
 // the map and the ground cannot disagree), Safe/Hazard rings on the blocks
-// that matter, buildings as dots, the player as a crosshair on their room
-// and the district NAME read live underneath. Everything is derived state —
+// that matter, buildings as dots, the day's supply crate as an amber box,
+// the player as a crosshair on their room and the district NAME read live
+// underneath. Everything is derived state —
 // buildings regenerate per run and are never serialized, so there is no
 // save format here (same rule as kind/condition/layout). Tab (or any key /
 // a click) closes it: a reference screen, not a game state.
 void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                   Lang lang, float playerX, float playerY,
-                  const std::vector<Building>& buildings) {
+                  const std::vector<Building>& buildings, int airdropDay) {
     ui_draw::modalDim(window, 224);
     if (!fontOk)
         return;
@@ -197,11 +198,15 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     ui_draw::textMid(window, font, zh ? "世界地图" : "WORLD MAP", 30,
                      sf::Color(240, 200, 80), WIN_W * 0.5f, 62.f);
 
-    // 25×25 cells → 25 px each: the whole world fits the panel with a
-    // margin for the legend. One rect per ROOM in its district colour (the
-    // exact districtFloorColor the walk draws), then the tag rings on the 4
-    // Safe + 4 Hazard blocks, buildings, and the player on top.
-    constexpr float MAP_X = 90.f, MAP_Y = 106.f, CELL = 25.f;
+    // 25×25 cells → 21 px each: the grid, the district read-out, the legend
+    // AND the close line all have to fit INSIDE the 720 px panel — at the
+    // first cut's 25 px the grid bottom (731) pushed the legend to 775 and
+    // the close line to 809, i.e. OFF the 800 px window. The grid is
+    // centred on the panel (137.5 + 525 = 662.5, margins 97.5 each side).
+    // One rect per ROOM in its district colour (the exact districtFloorColor
+    // the walk draws), then the tag rings on the 4 Safe + 4 Hazard blocks,
+    // buildings, the airdrop crate and the player on top.
+    constexpr float MAP_X = 137.5f, MAP_Y = 106.f, CELL = 21.f;
     constexpr int   N     = ROOMS_N;
     auto rect = [&](float x, float y, float w, float h, sf::Color c) {
         sf::RectangleShape r({w, h});
@@ -250,6 +255,25 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
              sf::Color(228, 228, 236, 235));
     }
 
+    // The daily supply crate: one amber box on its room, drawn ABOVE the
+    // building dots (it is the destination, not decoration) and UNDER the
+    // player's crosshair. The spot is a pure function of `airdropDay`, so
+    // the marker cannot drift from the crate chests_ actually holds — and
+    // day 0 (nothing dropped yet) draws nothing at all.
+    if (airdropDay > 0) {
+        const sf::Vector2f ap = airdropPos(airdropDay);
+        const int ac = std::min(N - 1, static_cast<int>(ap.x / ROOM_PX));
+        const int ar = std::min(N - 1, static_cast<int>(ap.y / ROOM_PX));
+        const float ax = MAP_X + ac * CELL + CELL * 0.5f;
+        const float ay = MAP_Y + ar * CELL + CELL * 0.5f;
+        sf::RectangleShape crate({13.f, 13.f});
+        crate.setPosition({ax - 6.5f, ay - 6.5f});
+        crate.setFillColor(sf::Color(255, 170, 60));
+        crate.setOutlineColor(sf::Color(52, 28, 8));
+        crate.setOutlineThickness(1.5f);
+        window.draw(crate);
+    }
+
     // The player: a crosshair on their room, drawn last so it never hides
     // under a building dot. Indoors the position is the OUTSIDE one (the
     // game state stores outX/outY there) — the map shows where you ARE.
@@ -292,6 +316,11 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     window.draw(hRing);
     ui_draw::textLeft(window, font, zh ? "污染区" : "Hazard", 15,
                       sf::Color(232, 232, 238), 532.f, ly + 3.f);
+    // The airdrop crate: the same amber box the grid draws, so the legend
+    // and the marker read as ONE object.
+    rect(604.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 170, 60));
+    ui_draw::textLeft(window, font, zh ? "空投" : "Airdrop", 15,
+                      sf::Color(232, 232, 238), 624.f, ly + 3.f);
 
     ui_draw::textMid(window, font,
                      zh ? "任意键 / 点击 关闭" : "Any key or click: close",

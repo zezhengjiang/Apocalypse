@@ -1379,13 +1379,161 @@ int Game::contentSelfTest() {
               "EN chip: E: throw");
     }
 
+    // ── The daily airdrop crate ────────────────────────────────────────
+    // The whole contract in one place, because four separate systems agree
+    // on it: the POSITION (a proof against every generator's footprint band,
+    // so a crate can never overlap or become unreachable), the CONTENTS
+    // (ration + exactly one bonus, never a weapon), the LIFETIME (06:00 →
+    // 06:00, swapped by updateClock at dawn) and the NO-REFILL rule (a
+    // looted box stays looted — that is what lets the crate ride the
+    // existing chest wire with no save field of its own).
+    {
+        const auto crateAt = [&](const sf::Vector2f& p) -> Chest* {
+            for (Chest& c : chests_)
+                if (c.x == p.x && c.y == p.y)
+                    return &c;
+            return nullptr;
+        };
+        const auto airdropCrateCount = [&] {
+            int n = 0;
+            for (const Chest& c : chests_) {
+                for (int d = 1; d <= WIN_DAYS + 1; ++d) {
+                    const sf::Vector2f p = airdropPos(d);
+                    if (c.x == p.x && c.y == p.y) {
+                        ++n;
+                        break;
+                    }
+                }
+            }
+            return n;
+        };
+
+        // (a) The position proof, as arithmetic: the crate sits past every
+        //     footprint band (buildings reach ROOM_PX − (WALL_THICK+60) = 724,
+        //     chests/survivors 100+600+ITEM_BOX = 726) and above them all
+        //     (min top 76), while staying INSIDE the walkable room.
+        bool proof = true, inRoom = true;
+        for (int d = 1; d <= WIN_DAYS; ++d) {
+            const sf::Vector2f p = airdropPos(d);
+            const int col = static_cast<int>(p.x / ROOM_PX);
+            const int row = static_cast<int>(p.y / ROOM_PX);
+            if (col < 0 || col >= ROOMS_N || row < 0 || row >= ROOMS_N)
+                inRoom = false;
+            const float lx = p.x - static_cast<float>(col) * ROOM_PX;
+            const float ly = p.y - static_cast<float>(row) * ROOM_PX;
+            if (lx != AIRDROP_LOCAL_X || ly != AIRDROP_LOCAL_Y)
+                proof = false; // the corner is a constant, not a hash jitter
+            // The rightmost anything reaches inside a room: a building's
+            // footprint ends at ROOM_PX − (WALL_THICK+60) = 724, a loot box
+            // or survivor at 100+599+ITEM_BOX ≤ 726.
+            const float footRight =
+                std::max(ROOM_PX - (WALL_THICK + 60.f), 700.f + ITEM_BOX);
+            if (lx < footRight)
+                proof = false; // …inside a building or a loot box's band
+            if (ly + ITEM_BOX > WALL_THICK + 60.f)
+                proof = false; // …buried under the lowest footprint top
+            if (lx + ITEM_BOX > ROOM_PX - WALL_THICK)
+                proof = false; // …or past the wall: unreachable
+        }
+        check(inRoom, "every day's crate lands inside a real room");
+        check(proof,
+              "the corner clears every footprint band and stays walkable");
+
+        // (b) A fresh run (startRun, part 1) holds EXACTLY day 1's crate —
+        //     never zero, never two.
+        check(airdropCrateCount() == 1, "exactly one crate in a fresh run");
+        Chest* crate = crateAt(airdropPos(1));
+        check(crate != nullptr, "the crate is on day 1's spot");
+        int bread = 0, water = 0, med = 0, stacks = 0, bonusN = 0;
+        ItemType bonus = ItemType::Bread;
+        if (crate)
+            for (const ItemStack& st : crate->slots) {
+                if (st.count <= 0)
+                    continue;
+                ++stacks;
+                if (st.type == ItemType::Bread)
+                    bread += st.count;
+                else if (st.type == ItemType::Water)
+                    water += st.count;
+                else if (st.type == ItemType::Medkit)
+                    med += st.count;
+                else {
+                    bonus  = st.type;
+                    bonusN = st.count;
+                }
+            }
+        check(bread == 2 && water == 2 && med == 1,
+              "the ration is Bread x2 + Water x2 + Medkit x1");
+        check(stacks == 4 && bonusN >= 1 && bonusN <= 2,
+              "four stacks: the ration plus exactly one bonus");
+        check(bonus == ItemType::Molotov || bonus == ItemType::Rattle ||
+                  bonus == ItemType::MetalParts || bonus == ItemType::Cloth,
+              "the bonus is a tool or stock, never a weapon");
+
+        // (c) NO REFILL: re-syncing the SAME day must not touch a looted
+        //     box. This is the whole reason the crate needs no save field —
+        //     if it refilled, a save/load cycle would duplicate loot.
+        if (crate)
+            for (ItemStack& st : crate->slots)
+                st = ItemStack{};
+        syncAirdropChest(chests_, 1);
+        crate = crateAt(airdropPos(1));
+        check(crate != nullptr && crate->empty(),
+              "re-syncing the same day never refills a looted crate");
+
+        // (d) The LIFETIME, driven through the real clock: the crate survives
+        //     the midnight wrap (want = days_ - 1 before 06:00) and is
+        //     swapped — old pruned, new filled, toast fired — AT dawn.
+        toastTimer_ = 0.f;
+        days_      = 1;
+        timeOfDay_ = 1.f - 0.001f;
+        updateClock(0.002f * MC_DAY_CYCLE_SEC); // crosses midnight
+        check(days_ == 2 && airdropDay_ == 1,
+              "the crate belongs to the OLD day until dawn");
+        check(crateAt(airdropPos(1)) != nullptr &&
+                  crateAt(airdropPos(2)) == nullptr && toastTimer_ == 0.f,
+              "midnight swaps nothing and announces nothing");
+
+        // Sentinel FIRST: an earlier airdrop toast (or any banner mentioning
+        // Tab) would otherwise satisfy find("Tab") even if THIS dawn never
+        // spoke — the assertion has to prove the line was REWRITTEN, not
+        // that some stale string happens to contain the key.
+        toast_ = "pre-dawn sentinel";
+        timeOfDay_ = MC_DAY_START_T - 0.001f;
+        updateClock(0.002f * MC_DAY_CYCLE_SEC); // crosses 06:00
+        check(airdropDay_ == 2 && airdropCrateCount() == 1,
+              "dawn swaps to ONE crate for the new day");
+        check(crateAt(airdropPos(1)) == nullptr &&
+                  crateAt(airdropPos(2)) != nullptr,
+              "the old crate is pruned, the new one is placed");
+        check(toastTimer_ == AIRDROP_TOAST_SEC &&
+                  toast_ != "pre-dawn sentinel" &&
+                  toast_.find("Tab") != std::string::npos,
+              "dawn announces the drop AND the key that finds it");
+
+        // …exactly once: the next frames are plain day, no re-pop.
+        toastTimer_ = 0.f;
+        updateClock(0.01f * MC_DAY_CYCLE_SEC);
+        check(toastTimer_ == 0.f && airdropDay_ == 2,
+              "the dawn toast fires once per day");
+
+        // Leave the run in its fresh-run shape for anything that runs after.
+        days_        = 1;
+        timeOfDay_   = MC_DAY_START_T;
+        toastTimer_  = 0.f;
+        airdropDay_  = 0;
+        syncAirdrop(false);
+        check(airdropCrateCount() == 1 && crateAt(airdropPos(1)) != nullptr,
+              "the world re-seeds to exactly day 1's crate");
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
                     "v9 round-trip, craft window pins, building laws, "
                     "workshop repair, clinic cot, infected body types, "
                     "bear-trap + campfire + molotov recipes, Placeable/"
-                    "Throwable chips)\n");
+                    "Throwable chips, daily airdrop)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

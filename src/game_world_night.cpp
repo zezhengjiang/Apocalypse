@@ -491,10 +491,12 @@ void Game::renderGameAndPause(float dt) {
     } else if (uiMode_ == UiModal::Map) {
         // Read-only reference over the frozen frame: the player's OUTSIDE
         // position (indoors the game state parks outX/outY there — that is
-        // where the body physically is), the regenerable building list.
+        // where the body physically is), the regenerable building list, and
+        // the day whose supply crate is on the ground (0 = none).
         drawMapPanel(window_, uiFont_, uiFontOk_, lang_,
                      inBuilding_ >= 0 ? outX_ : player_.x,
-                     inBuilding_ >= 0 ? outY_ : player_.y, buildings_);
+                     inBuilding_ >= 0 ? outY_ : player_.y, buildings_,
+                     airdropDay_);
     }
 
     // Death overlay drawn last (after the banner, so both could coexist —

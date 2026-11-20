@@ -250,6 +250,11 @@ void Game::startRun() {
     days_      = 1;
     nightWarned_ = false; // no dusk seen yet — tonight's hint is still owed
     hordePending_ = false; // a fresh run inherits no horde request
+    // Day 1's supply crate lands with the run: the clock is already at the
+    // dawn it belongs to, so syncAirdrop only has to place it (announce off —
+    // the spawn toast and the opening narration own the first seconds).
+    airdropDay_ = 0;
+    syncAirdrop(false);
     updateCameraTarget(camera_, player_);
     camera_.cx = camera_.tx;
     camera_.cy = camera_.ty;

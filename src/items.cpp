@@ -1160,6 +1160,99 @@ void generateChests(std::vector<Chest>& out) {
     }
 }
 
+// ── The daily airdrop crate ─────────────────────────────────────────────
+// The contract lives in items.hpp (position proof, 06:00→06:00 lifetime);
+// this is the mechanics: a PURE day→room hash (no state, no save field —
+// the loader finds the crate by position), a prune that keeps the world at
+// exactly one crate, and contents that refill ONLY when a crate is created.
+
+sf::Vector2f airdropPos(int day) {
+    // Day alone picks the room: same day → same room on every platform and
+    // build (uint32 math), which is exactly what position-based lookup and
+    // pruning need. The multiplier/XOR just decorrelate day from room.
+    const std::uint32_t h =
+        hash32(static_cast<std::uint32_t>(day) * 0x9E3779B9u ^ 0x517CC1B7u);
+    const int r = static_cast<int>(h % static_cast<std::uint32_t>(ROOMS_N));
+    const int c = static_cast<int>((h >> 8) % static_cast<std::uint32_t>(ROOMS_N));
+    return {static_cast<float>(c) * ROOM_PX + AIRDROP_LOCAL_X,
+            static_cast<float>(r) * ROOM_PX + AIRDROP_LOCAL_Y};
+}
+
+namespace {
+
+// The crate's contents: the three survival meters' currencies (food, water,
+// meds) plus ONE bonus picked by the day's hash — half tools, half raw
+// material. The trip is the price (daylight + night risk across up to 25
+// rooms), so the reward speeds the crafting loop up without ever replacing
+// it: nothing here is a weapon, and nothing here removes a reason to craft.
+void fillAirdropChest(Chest& c, int day) {
+    const std::uint32_t h =
+        hash32(static_cast<std::uint32_t>(day) ^ 0xA17E10A5u);
+    for (int i = 0; i < 2; ++i)
+        chestAdd(c, ItemType::Bread, 1);
+    for (int i = 0; i < 2; ++i)
+        chestAdd(c, ItemType::Water, 1);
+    chestAdd(c, ItemType::Medkit, 1);
+    switch ((h >> 3) % 4u) {
+    case 0:
+        chestAdd(c, ItemType::Molotov, 1); // a tool for tonight
+        break;
+    case 1:
+        chestAdd(c, ItemType::Rattle, 1); // …or a way around it
+        break;
+    case 2:
+        chestAdd(c, ItemType::MetalParts, 1); // …or stock for the bench
+        chestAdd(c, ItemType::MetalParts, 1);
+        break;
+    default:
+        chestAdd(c, ItemType::Cloth, 1);
+        chestAdd(c, ItemType::Cloth, 1);
+        break;
+    }
+}
+
+// Exact float match on purpose: positions are pure functions of `day`, so
+// equality is bit-stable, and NO generated chest can sit on an airdrop spot
+// (their bands stop at local x 700+26 < 752) — a match can only be a crate.
+bool isAirdropAt(const Chest& c, const sf::Vector2f& p) {
+    return c.x == p.x && c.y == p.y;
+}
+
+} // namespace
+
+void syncAirdropChest(std::vector<Chest>& out, int day) {
+    // 1. Prune every OTHER day's crate. Skipping `d == day` (and, when the
+    //    day has a spot, any position equal to it) is what keeps a looted
+    //    box looted: two days CAN share a room, and the live crate must
+    //    never be eaten by its neighbour's prune.
+    const bool hasDay = day > 0;
+    const sf::Vector2f keep =
+        hasDay ? airdropPos(day) : sf::Vector2f{-1.f, -1.f};
+    for (int d = 1; d <= WIN_DAYS + 1; ++d) {
+        if (d == day)
+            continue;
+        const sf::Vector2f p = airdropPos(d);
+        if (hasDay && p.x == keep.x && p.y == keep.y)
+            continue; // same room as the live crate: leave it alone
+        out.erase(std::remove_if(out.begin(), out.end(),
+                                 [&](const Chest& c) { return isAirdropAt(c, p); }),
+                  out.end());
+    }
+    if (!hasDay)
+        return; // no crate today: pruning was the whole job
+
+    // 2. Create it only if missing — an existing crate keeps its contents,
+    //    which is the entire looted-state contract (no save field needed).
+    for (const Chest& c : out)
+        if (isAirdropAt(c, keep))
+            return;
+    Chest c;
+    c.x = keep.x;
+    c.y = keep.y;
+    fillAirdropChest(c, day);
+    out.push_back(std::move(c));
+}
+
 // ── Solid world entities (chests + survivors) ───────────────────────────
 bool blockedByWorldEntities(const std::vector<Chest>& chests,
                             const std::vector<NPC>& npcs,
