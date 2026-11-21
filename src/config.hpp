@@ -153,8 +153,21 @@ constexpr float MC_DUSK_WARN_T     = MC_NIGHT_START_T - MC_RAMP_T; // 0.85417 �
 constexpr float MC_DUSK_WARN_END_T = MC_NIGHT_START_T;             // 0.87500 → 21:00
 constexpr float DUSK_TOAST_SEC     = 2.5f;  // seconds the dusk hint stays on screen
 // The dawn airdrop announcement: longer than the dusk hint because it names
-// a KEY and a destination ("Tab for the map"), not just a mood.
+// a KEY and a destination ("Tab for the map"), not just a mood. The sentries'
+// arrival reuses the same lane and the same 3 s (see syncAirdropGuards).
 constexpr float AIRDROP_TOAST_SEC  = 3.0f;
+
+// ── Airdrop guards ────────────────────────────────────────────────────────
+// How many sentries watch a crate that landed OUTSIDE a Safe district. The
+// trip was already the price of the box; this is the price of the box itself
+// — you fight for the loot instead of collecting it (rule 2: no free
+// benefits, and the daily airdrop is the biggest free benefit there was).
+// Two HEAVY bodies (the ids are re-rolled to the Brute table, see
+// airdropGuardId) means fists alone will not clear them while they bite, yet
+// at 120 px/s they are half your walk: breaking off, leaving the room and
+// coming back with a spear is always an option. A sentry you could not
+// disengage from would be a wall, not a price.
+constexpr int   AIRDROP_GUARD_COUNT = 2;
 
 // ── Night gameplay (all lerp on Game::darkness() ∈ [0,1]) ─────────────────
 // The pacing rules behind "scavenge by day, hide by night". Every multiplier

@@ -1604,6 +1604,311 @@ int Game::contentSelfTest() {
         syncAirdrop(false);
         check(airdropCrateCount() == 1 && crateAt(airdropPos(1)) != nullptr,
               "the world re-seeds to exactly day 1's crate");
+
+        // (f) THE GUARDS — the crate's price. Pinned as behaviour: WHO may
+        //     post them (never a haven, never indoors, never a box you
+        //     already emptied), WHEN they appear (only once you STAND in the
+        //     crate's room — revealed like every other zombie, never
+        //     simulated in a room nobody is watching) and WHAT they are
+        //     (AIRDROP_GUARD_COUNT heavy bodies, born alert, deterministic,
+        //     and once killed they stay killed).
+        {
+            const auto countGuards = [&](int day) {
+                int n = 0;
+                for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i) {
+                    const unsigned id = airdropGuardId(day, i);
+                    for (const Enemy& e : enemies_)
+                        if (e.id == id)
+                            ++n;
+                }
+                return n;
+            };
+            const auto postBody = [](const Enemy& e) {
+                return e.alive && e.alerted &&
+                       enemyVariant(e.id) == EnemyVariant::Brute &&
+                       !isEliteId(e.id) && e.hp == enemyMaxHp(e.id);
+            };
+
+            // The ids, over EVERY day the run can reach: valid (non-zero,
+            // never the elite bit), the heavy body (the re-roll terminates
+            // for all of them) and UNIQUE — two posts sharing an id would
+            // post once, and that day's crate would be free.
+            bool idsOk = true, idsUnique = true;
+            std::vector<unsigned> seen;
+            for (int d = 1; d <= WIN_DAYS; ++d)
+                for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i) {
+                    const unsigned id = airdropGuardId(d, i);
+                    if (id == 0 || isEliteId(id) ||
+                        enemyVariant(id) != EnemyVariant::Brute)
+                        idsOk = false;
+                    if (std::find(seen.begin(), seen.end(), id) != seen.end())
+                        idsUnique = false;
+                    seen.push_back(id);
+                }
+            check(idsOk,
+                  "every sentry id is non-zero, non-elite and the Brute body");
+            check(idsUnique, "sentry ids never collide across the whole run");
+
+            // The haven rule, walked over the whole run: guards are refused
+            // exactly where the world already promises no bodies — the
+            // district test itself, not a hardcoded list of lucky days.
+            bool havenRule = true;
+            int havenDays = 0;
+            for (int d = 1; d <= WIN_DAYS; ++d) {
+                const sf::Vector2f p = airdropPos(d);
+                const int r = std::clamp(static_cast<int>(p.y / ROOM_PX), 0,
+                                         ROOMS_N - 1);
+                const int c = std::clamp(static_cast<int>(p.x / ROOM_PX), 0,
+                                         ROOMS_N - 1);
+                const bool safe =
+                    district(r / 5, c / 5).tag == DistrictTag::Safe;
+                if (airdropGuarded(d) == safe)
+                    havenRule = false; // guarded ⟺ NOT inside a haven
+                if (safe)
+                    ++havenDays;
+            }
+            check(havenRule,
+                  "guards are refused exactly where the world holds no bodies");
+            check(havenDays == 7,
+                  "7 of the run's 50 crates land in a haven (the free ones)");
+            check(!airdropGuarded(13) && airdropGuarded(1),
+                  "day 13 drops into a haven, day 1 does not");
+
+            // The spawn as a pure function: same day, same pack — and a
+            // second pass adds nobody, so re-entering a room can never
+            // double the guard.
+            std::vector<Enemy> a, b;
+            spawnAirdropGuards(a, 1);
+            spawnAirdropGuards(b, 1);
+            bool same =
+                a.size() == b.size() &&
+                a.size() == static_cast<std::size_t>(AIRDROP_GUARD_COUNT);
+            for (std::size_t i = 0; i < a.size() && i < b.size(); ++i)
+                same = same && a[i].id == b[i].id && a[i].x == b[i].x &&
+                       a[i].y == b[i].y;
+            check(same,
+                  "the same day posts the same pack, id for id and px for px");
+            spawnAirdropGuards(a, 1);
+            check(a.size() == static_cast<std::size_t>(AIRDROP_GUARD_COUNT),
+                  "re-posting into the same list adds nobody");
+            std::vector<Enemy> havenPack;
+            spawnAirdropGuards(havenPack, 13);
+            check(havenPack.empty(), "a haven day posts no sentries at all");
+
+            // Against the LIVE world for every day: a sentry id colliding
+            // with a body already out there would post nothing (and that
+            // day's crate would be free), so the ids must be new every time.
+            std::vector<Enemy> base;
+            generateEnemies(base);
+            bool collide = false;
+            for (int d = 1; d <= WIN_DAYS; ++d) {
+                std::vector<Enemy> v = base;
+                const std::size_t want =
+                    v.size() + (airdropGuarded(d)
+                                    ? static_cast<std::size_t>(
+                                          AIRDROP_GUARD_COUNT)
+                                    : 0u);
+                spawnAirdropGuards(v, d);
+                if (v.size() != want)
+                    collide = true;
+            }
+            check(!collide,
+                  "no day's sentry id collides with a body already in the world");
+
+            // The STANCE over the WHOLE run: the [100,700] clamp is what
+            // keeps every post off the rim and clear of the crate, and day 1
+            // alone cannot prove it — day 1's raw hash already lands inside
+            // the band, so a dropped clamp would pass a single-day check
+            // while most of the other 49 days stand in a wall.
+            bool stanceOk = true, apart = true;
+            for (int d = 1; d <= WIN_DAYS; ++d) {
+                std::vector<Enemy> v;
+                spawnAirdropGuards(v, d);
+                if (v.empty())
+                    continue; // haven day: nobody posted, nothing to stand
+                const sf::Vector2f cp = airdropPos(d);
+                const int cr = std::clamp(static_cast<int>(cp.y / ROOM_PX), 0,
+                                          ROOMS_N - 1);
+                const int cc = std::clamp(static_cast<int>(cp.x / ROOM_PX), 0,
+                                          ROOMS_N - 1);
+                if (v.size() != static_cast<std::size_t>(AIRDROP_GUARD_COUNT)) {
+                    stanceOk = false;
+                    continue;
+                }
+                for (const Enemy& e : v) {
+                    const int er = std::clamp(
+                        static_cast<int>(e.y / ROOM_PX), 0, ROOMS_N - 1);
+                    const int ec = std::clamp(
+                        static_cast<int>(e.x / ROOM_PX), 0, ROOMS_N - 1);
+                    const float lx =
+                        e.x - static_cast<float>(ec) * ROOM_PX;
+                    const float ly =
+                        e.y - static_cast<float>(er) * ROOM_PX;
+                    if (er != cr || ec != cc || lx < 100.f || lx > 700.f ||
+                        ly < 100.f || ly > 700.f)
+                        stanceOk = false;
+                }
+                const float dx = v[0].x - v[1].x;
+                const float dy = v[0].y - v[1].y;
+                if (std::sqrt(dx * dx + dy * dy) < 80.f)
+                    apart = false;
+            }
+            check(stanceOk,
+                  "every day's posts stand in the walkable band, in the "
+                  "crate's room (the clamp is load-bearing)");
+            check(apart,
+                  "no day's pack stacks — the pair is ≥80 px apart everywhere");
+
+            // The product hook. Day 1's crate sits in room (19,13) and the
+            // run starts in the spawn room, so "somewhere else" is the
+            // default state — and must post NOTHING.
+            const Player keepPlayer = player_;
+            const int keepDays  = days_;
+            const float keepTod = timeOfDay_;
+            inBuilding_ = -1;
+            player_.x = 400.f;
+            player_.y = 400.f;
+            syncAirdropGuards();
+            check(countGuards(1) == 0,
+                  "no guards while the crate is in another room");
+
+            // Indoors the player's coordinates are the INTERIOR's screen:
+            // compared against a world room they would post guards into a
+            // shop, so the whole step is refused instead.
+            const sf::Vector2f ap = airdropPos(1);
+            player_.x = ap.x - 120.f; // room (19,13), off the crate's box
+            player_.y = ap.y + 120.f;
+            inBuilding_ = 0;
+            syncAirdropGuards();
+            check(countGuards(1) == 0,
+                  "indoors never posts (world rooms do not apply)");
+
+            // Outdoors in the crate's room: both sentries, announced once.
+            inBuilding_ = -1;
+            toast_      = "guard sentinel";
+            toastTimer_ = 0.f;
+            syncAirdropGuards();
+            check(countGuards(1) == AIRDROP_GUARD_COUNT,
+                  "standing in the crate's room posts both sentries");
+            check(toastTimer_ == AIRDROP_TOAST_SEC &&
+                      toast_ != "guard sentinel",
+                  "the arrival speaks in the airdrop toast lane");
+            syncAirdropGuards();
+            check(countGuards(1) == AIRDROP_GUARD_COUNT,
+                  "the post is one-shot per day");
+
+            // WHAT they are: alive, born alert, heavy, full HP, in the
+            // crate's room, inside the walkable band every generator uses,
+            // clear of the crate's own box — and far enough apart that the
+            // pair reads as two bodies, whatever the day hashed to.
+            const float halfW = sprites_.halfWidth();
+            bool posted = true, band = true, clearBox = true;
+            std::vector<sf::Vector2f> spots;
+            for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i) {
+                const unsigned id = airdropGuardId(1, i);
+                for (const Enemy& e : enemies_) {
+                    if (e.id != id)
+                        continue;
+                    const int er = std::clamp(
+                        static_cast<int>(e.y / ROOM_PX), 0, ROOMS_N - 1);
+                    const int ec = std::clamp(
+                        static_cast<int>(e.x / ROOM_PX), 0, ROOMS_N - 1);
+                    posted = posted && postBody(e) && er == 19 && ec == 13;
+                    const float lx =
+                        e.x - static_cast<float>(ec) * ROOM_PX;
+                    const float ly =
+                        e.y - static_cast<float>(er) * ROOM_PX;
+                    band = band && lx >= 100.f && lx <= 700.f &&
+                           ly >= 100.f && ly <= 700.f;
+                    clearBox = clearBox &&
+                               e.x + halfW * enemyDrawScale(e.id) <= ap.x;
+                    spots.push_back({e.x, e.y});
+                }
+            }
+            check(posted,
+                  "both sentries are alive, born alert, heavy, full HP, "
+                  "in the crate's room");
+            check(band, "they stand in the walkable band, off the rim");
+            check(clearBox, "nobody is posted inside the crate's own box");
+            check(spots.size() == static_cast<std::size_t>(AIRDROP_GUARD_COUNT),
+                  "exactly one body per post");
+            if (spots.size() == 2) {
+                const float dx = spots[0].x - spots[1].x;
+                const float dy = spots[0].y - spots[1].y;
+                check(std::sqrt(dx * dx + dy * dy) >= 80.f,
+                      "the pair never stacks (at least 80 px apart)");
+            }
+
+            // A KILLED sentry is a corpse that keeps its id, so re-entering
+            // the room never resurrects the pack — no latch, no save field.
+            for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i) {
+                const unsigned id = airdropGuardId(1, i);
+                for (Enemy& e : enemies_)
+                    if (e.id == id)
+                        e.alive = false;
+            }
+            syncAirdropGuards();
+            check(countGuards(1) == AIRDROP_GUARD_COUNT,
+                  "killed sentries are never respawned");
+
+            // An EMPTIED box has nothing left to guard: no free fight after
+            // the loot, and no second pack for a crate you already cleared.
+            Chest* box = crateAt(airdropPos(1));
+            decltype(box->slots) keepLoot{};
+            if (box) {
+                keepLoot = box->slots;
+                for (ItemStack& st : box->slots)
+                    st = ItemStack{};
+            }
+            enemies_.clear();
+            syncAirdropGuards();
+            check(countGuards(1) == 0, "an emptied crate posts nobody");
+            if (box)
+                box->slots = keepLoot;
+
+            // …and the haven rule reaches the hook too: day 13's crate sits
+            // in a Safe district, so standing on it posts nobody at all.
+            days_       = 13;
+            airdropDay_ = 0;
+            syncAirdrop(false);
+            const sf::Vector2f havenSpot = airdropPos(13);
+            player_.x = havenSpot.x - 120.f;
+            player_.y = havenSpot.y + 120.f;
+            syncAirdropGuards();
+            check(countGuards(13) == 0,
+                  "a haven day's crate is free of sentries");
+
+            // The DISPATCH is real: one actual updateGame frame must post
+            // the pack, so a deleted call in game.cpp fails HERE instead of
+            // only during a play session (rule 1). Clean world first — the
+            // check has to see the pack APPEAR, not just persist.
+            days_       = keepDays;
+            airdropDay_ = 0;
+            syncAirdrop(false);
+            generateEnemies(enemies_); // no pack posted yet
+            inBuilding_ = -1;
+            player_.x   = ap.x - 120.f; // outdoors, in the crate's room
+            player_.y   = ap.y + 120.f;
+            state_      = GameState::Game;
+            uiMode_     = UiModal::None;
+            toastTimer_ = 0.f;
+            updateGame(1.f / 60.f);
+            check(countGuards(1) == AIRDROP_GUARD_COUNT,
+                  "updateGame's frame posts the pack (the dispatch is wired)");
+
+            // Leave the run in its fresh-run shape for anything that runs
+            // after: day 1, spawn room, the generated world, no toast.
+            days_       = keepDays;
+            timeOfDay_  = keepTod;
+            airdropDay_ = 0;
+            inBuilding_ = -1;
+            player_     = keepPlayer;
+            generateEnemies(enemies_);
+            toastTimer_ = 0.f;
+            syncAirdrop(false);
+            check(countGuards(1) == 0 && airdropCrateCount() == 1,
+                  "the world re-seeds to a clean, unguarded day 1");
+        }
     }
 
     if (fails == 0)
@@ -1612,7 +1917,8 @@ int Game::contentSelfTest() {
                     "v9 round-trip, craft window pins, building laws, "
                     "workshop repair, clinic cot, infected body types, "
                     "bear-trap + campfire + molotov recipes, Placeable/"
-                    "Throwable chips, daily airdrop, airdrop compass)\n");
+                    "Throwable chips, daily airdrop, airdrop guards, "
+                    "airdrop compass)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

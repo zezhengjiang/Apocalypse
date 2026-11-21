@@ -22,8 +22,9 @@
 
 // ── Per-frame simulation: updateGame's ordered sub-steps ─────────────────────
 // updateGame() (game.cpp) is ONLY the dispatch: autosave → clock → input →
-// district/room alert → sprint+move → combat (BEFORE enemy AI) → survival →
-// enemies + death check → pickup → HUD timers → camera. Each sub-step below
+// district/room alert → horde + airdrop guards → sprint+move → combat
+// (BEFORE enemy AI) → survival → enemies + death check → pickup → HUD
+// timers → camera. Each sub-step below
 // holds the ORIGINAL block verbatim — including the FIX/design comments
 // that explain WHY the order matters. Do not re-order the dispatch.
 
@@ -173,6 +174,57 @@ bool Game::airdropHudVisible() const {
         if (c.x == p.x && c.y == p.y)
             return !c.empty(); // an emptied crate is not a destination
     return false;
+}
+
+// ── The airdrop's sentries ────────────────────────────────────────────────
+// Guards are REVEALED, not simulated: the pack is posted on a frame where the
+// player is standing outdoors in the crate's own room and the box still holds
+// something. That is the room-entry alert's own rule — the world reacts when
+// you arrive — and it is why nothing here runs from updateClock: a dawn swap
+// must not touch the enemy list in a room nobody is watching (the night
+// harness clears that list and counts it exactly), and guards that existed
+// from 06:00 in all 49 crate rooms would be a fight the player never chose.
+//
+// Every gate is a fact about the WORLD, so there is no latch to desync: the
+// spawn itself is idempotent (spawnAirdropGuards matches the day's exact ids,
+// and a killed sentry stays a corpse carrying its own), the haven rule lives
+// with the spawn, and an emptied box has nothing left to guard — no free fight
+// after the loot, and no second pack for a crate you already cleared.
+void Game::syncAirdropGuards() {
+    if (airdropDay_ <= 0 || inBuilding_ >= 0)
+        return; // no crate yet, or indoors (world rooms mean nothing there)
+    const sf::Vector2f p = airdropPos(airdropDay_);
+    const int pr =
+        std::clamp(static_cast<int>(player_.y / ROOM_PX), 0, ROOMS_N - 1);
+    const int pc =
+        std::clamp(static_cast<int>(player_.x / ROOM_PX), 0, ROOMS_N - 1);
+    const int cr = std::clamp(static_cast<int>(p.y / ROOM_PX), 0, ROOMS_N - 1);
+    const int cc = std::clamp(static_cast<int>(p.x / ROOM_PX), 0, ROOMS_N - 1);
+    if (pr != cr || pc != cc)
+        return; // the crate is elsewhere: this room has nothing to reveal
+
+    const Chest* crate = nullptr;
+    for (const Chest& c : chests_)
+        if (c.x == p.x && c.y == p.y) {
+            crate = &c;
+            break;
+        }
+    if (!crate || crate->empty())
+        return; // nothing on the ground (or nothing left in it)
+
+    const std::size_t before = enemies_.size();
+    spawnAirdropGuards(enemies_, airdropDay_);
+    if (enemies_.size() == before)
+        return; // already posted — or a haven day, which posts nobody
+
+    // Names the threat, in the lane the dawn announcement already uses. The
+    // heavy bodies are the tell: they shrug off rattle and fire, so the
+    // advice is distance and a real weapon, not a tool.
+    toast_ = lang_ == Lang::ZH ? "空投有守卫 · 重家伙守着箱子"
+                               : "Guards on the airdrop — the heavy ones";
+    toastTimer_ = AIRDROP_TOAST_SEC;
+    std::printf("[airdrop] day %d guards posted at (%.0f, %.0f)\n", airdropDay_,
+                p.x, p.y);
 }
 
 bool Game::canRest() const {

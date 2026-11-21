@@ -185,6 +185,115 @@ void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
     out.push_back(boss);
 }
 
+// ── Airdrop guards ────────────────────────────────────────────────────────
+// The contract lives in enemy.hpp (haven rule, exact-id identity, born alert);
+// this is the mechanics: three pure pieces over the DAY alone — no Game state,
+// no latch, no saved flag — which is exactly what lets a fresh run, a second
+// visit and a load all post the same pack without anything to disagree about.
+
+bool airdropGuarded(int day) {
+    if (day <= 0)
+        return false; // no crate, no guard duty
+    const sf::Vector2f p = airdropPos(day);
+    const int r = std::clamp(static_cast<int>(p.y / ROOM_PX), 0, ROOMS_N - 1);
+    const int c = std::clamp(static_cast<int>(p.x / ROOM_PX), 0, ROOMS_N - 1);
+    // The SAME predicate generateEnemies uses to keep havens empty: a crate
+    // landing in a Safe district must not smuggle bodies into a district that
+    // has already promised the player none. Those days are the free drops —
+    // that is what a haven MEANS, and rule 2 forbids inventing a new cost
+    // where the world promises safety.
+    return district(r / 5, c / 5).tag != DistrictTag::Safe;
+}
+
+unsigned airdropGuardId(int day, int i) {
+    // 31 bits on purpose: the top bit is the ELITE marker, so a sentry must
+    // never set it. | 1 keeps the id non-zero (an all-default Enemy has id 0).
+    unsigned s = (hash32(static_cast<std::uint32_t>(day) * 7919u +
+                         static_cast<std::uint32_t>(i) * 131u + 0xA1D0u) &
+                  0x7FFFFFFFu) | 1u;
+    // Re-roll until the id reads Brute. enemyVariant is an avalanche over the
+    // id, so the body cannot be COMPUTED — but it can be searched for, and
+    // the search is pure uint32 arithmetic, so it terminates on the same id
+    // on every platform and build. One id in ten lands in the Brute band, so
+    // 512 tries makes a miss negligible; the content gate walks every day of
+    // the run and fails the moment one exists.
+    for (int k = 0; k < 512 && enemyVariant(s) != EnemyVariant::Brute; ++k)
+        s = (hash32(s) & 0x7FFFFFFFu) | 1u;
+    return s;
+}
+
+void spawnAirdropGuards(std::vector<Enemy>& out, int day) {
+    if (!airdropGuarded(day))
+        return; // haven day: no bodies in a Safe district, crate or not
+
+    const sf::Vector2f crate = airdropPos(day);
+    const int roomR =
+        std::clamp(static_cast<int>(crate.y / ROOM_PX), 0, ROOMS_N - 1);
+    const int roomC =
+        std::clamp(static_cast<int>(crate.x / ROOM_PX), 0, ROOMS_N - 1);
+    const float baseX = static_cast<float>(roomC) * ROOM_PX;
+    const float baseY = static_cast<float>(roomR) * ROOM_PX;
+
+    // Post 0 stands on the crate's own doorstep; every later post is a fixed
+    // step further into the room FROM THE PREVIOUS ONE, jittered by at most a
+    // quarter of that step. Deriving them chain-wise (instead of giving each
+    // its own polar coordinates) is what makes "the pair never stacks"
+    // arithmetic rather than luck: 120×50 px of offset with ±25/±20 of jitter
+    // leaves ≥ 95 px on the x component alone, whatever the day hashes to.
+    constexpr float DEG = 3.14159265358979323846f / 180.f;
+    float px = 0.f, py = 0.f;
+    for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i) {
+        const std::uint32_t h =
+            hash32(static_cast<std::uint32_t>(day) * 7919u +
+                   static_cast<std::uint32_t>(i) * 131u + 0x5EEDu);
+        float x, y;
+        if (i == 0) {
+            // Down-LEFT into the room (screen y grows downward): the crate
+            // owns the top-right corner, so the sentries face the way you
+            // come in rather than the wall behind them.
+            const float ang = (110.f + static_cast<float>(h % 16u) - 7.f) * DEG;
+            const float rad = 110.f + static_cast<float>((h >> 5) % 31u);
+            x = crate.x + std::cos(ang) * rad;
+            y = crate.y + std::sin(ang) * rad;
+        } else {
+            x = px - 120.f + static_cast<float>((h >> 3) % 51u) - 25.f;
+            y = py - 50.f + static_cast<float>((h >> 9) % 41u) - 20.f;
+        }
+        // The same walkable band every generator clamps into: it keeps the
+        // body off the rim AND — because the crate sits at local x 752 —
+        // clear of the crate's own box, since a post never reaches x > 700
+        // while the box starts at 752.
+        px = std::clamp(x, baseX + 100.f, baseX + 700.f);
+        py = std::clamp(y, baseY + 100.f, baseY + 700.f);
+
+        // Identity first: a sentry already in the list is NEVER posted twice,
+        // and a KILLED one is still in the list (corpses are not erased), so
+        // "once posted, that pack exists for the rest of the day" falls out
+        // of the id check with no latch and no save field.
+        const unsigned id = airdropGuardId(day, i);
+        bool posted = false;
+        for (const Enemy& e : out)
+            if (e.id == id) {
+                posted = true;
+                break;
+            }
+        if (posted)
+            continue;
+
+        Enemy e;
+        e.id = id;
+        e.x = px;
+        e.y = py;
+        e.hp = enemyMaxHp(e.id); // the Brute table's health, at birth
+        e.alive = true;
+        e.alerted = true; // a sentry you must wake up is not guarding
+        e.attackCd = ENEMY_FIRST_HIT_DELAY;
+        e.rng = e.id | 1u;
+        e.wanderTimer = 0.4f + static_cast<float>(nextRng(e.rng) % 160u) / 100.f;
+        out.push_back(e);
+    }
+}
+
 float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,

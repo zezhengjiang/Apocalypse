@@ -319,6 +319,43 @@ inline float enemyMaxHp(unsigned id) {
 void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
                 int day);
 
+// ── Airdrop guards ────────────────────────────────────────────────────────
+// The daily crate is not left unattended: every drop OUTSIDE a Safe district
+// is watched by AIRDROP_GUARD_COUNT sentries. Three pieces, all pure, all
+// derived — nothing here is a new field and nothing here is a new save row:
+//
+//   airdropGuarded(day)    FALSE when the crate lands inside a Safe district.
+//                          Havens hold NO bodies at all (generateEnemies'
+//                          own rule, and a promise the world already makes
+//                          to the player), so a crate landing there must not
+//                          break it. Those days are the free drops — that is
+//                          what a haven MEANS.
+//   airdropGuardId(day, i) the i-th sentry's id: a hash of (day, i) re-rolled
+//                          until enemyVariant() reads Brute. The id IS the
+//                          body — every stat derives from it — so the heavy
+//                          identity costs no field, exactly like the elite
+//                          bit. No marker bit is used on purpose: generated
+//                          ids fill all 31 available bits, so ANY spare bit
+//                          would also flip ordinary zombies (and every old
+//                          save carrying one) into sentries. Identity is the
+//                          EXACT id instead, which is also why a killed
+//                          sentry — a corpse that keeps this id — can never
+//                          be posted twice.
+//   spawnAirdropGuards     appends the posts that are missing from `out`
+//                          (never duplicates a body already there), stands
+//                          them on an arc opened into the room from the
+//                          crate's corner, and appends NOTHING on a haven
+//                          day. Positions come from the day's hash alone, so
+//                          the same day posts the same pack everywhere.
+//
+// They are born ALERTED — a sentry that must be woken up is not guarding —
+// and from that frame on they are ordinary bodies: room-locked, released and
+// re-alerted by the room-entry rule, struck by the same combat, dropping the
+// same corpse loot. No enemy rule is special-cased for them.
+bool airdropGuarded(int day);
+unsigned airdropGuardId(int day, int i);
+void spawnAirdropGuards(std::vector<Enemy>& out, int day);
+
 // One frame of AI for every enemy within SIM_RANGE of the player (far ones
 // freeze — they cost a distance check and nothing else). `roomChanged` is
 // true on the frame the player's room index changed; `roomR`/`roomC` is the

@@ -108,6 +108,17 @@ private:
     // an errand with nothing at the end of it (the R sleep hint's rule:
     // the surface only ever shows affordances that work).
     bool airdropHudVisible() const;
+    // The crate's sentries (updateGame only, after updateHorde): posts
+    // AIRDROP_GUARD_COUNT guards for the day the crate belongs to — but ONLY
+    // on a frame where the player is standing outdoors in that crate's own
+    // room with loot still in the box. Revealed, never simulated: the room-
+    // entry alert already runs on "the world reacts when you arrive", and a
+    // spawn from updateClock would mutate the enemy list at dawn in a room
+    // nobody is watching (the night harness clears that list and counts it,
+    // and a fight no one can see is not a fight). Idempotent through
+    // spawnAirdropGuards' exact-id check; announces itself in the airdrop
+    // toast lane the first time the pack appears.
+    void syncAirdropGuards();
     // Midnight horde: consumes hordePending_ (armed by updateClock at the
     // midnight wrap). Runs AFTER updateDistrictAndRoom so the Safe/indoors
     // denial reads THIS frame's district, not last frame's.

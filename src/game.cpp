@@ -279,6 +279,7 @@ void Game::updateGame(float dt) {
     const auto [dirR, dirC] = updateInput();
     const auto [rr, rc, roomChanged] = updateDistrictAndRoom(dt);
     updateHorde(); // AFTER the district resolve: the denial reads this room
+    syncAirdropGuards(); // …and so do the crate's sentries (world coords)
     const auto [before, sprint] = updateSprint(dirR, dirC, dt);
     updateCombat(dt);
     updateSurvivalStep(dt, before, sprint);
