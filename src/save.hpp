@@ -99,6 +99,19 @@
 //        Only maxTypeFor moves, so a v≤19 file naming type 21 is rejected
 //        instead of mis-read — and a v19 file naming its OWN newest type,
 //        the molotov 20, still has to load.
+//   v21 — building INTERIORS are serialized (`bint <id>` then that many
+//        `bch <n>` + `bs <slot> <type> <count> <dur>` rows — the interior's
+//        chests, position and contents). v13 saved only the CLEARED list, so
+//        a partially looted interior was regenerated FULL on the next load:
+//        take one shelf, save, reload, the shelf refills — loot could be
+//        farmed straight out of the save file, and the counter/salvage
+//        economy printed "no restock" while the reload did exactly that.
+//        The cleared list rides along unchanged (a fully looted building
+//        still saves as a name, not as an empty chest list — same wire as
+//        v13, so the reader keeps its shape). v≤20 files carry no `bint`
+//        line: the interior a load has never seen is the one the lazy
+//        generator builds on first entry, i.e. exactly what those builds
+//        shipped; the next write upgrades the slot to v21.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -148,7 +161,7 @@
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 20;
+inline constexpr int SAVE_VERSION = 21;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──
@@ -193,6 +206,17 @@ struct SaveState {
     // is already emptied" has to survive, otherwise save/reload would refill
     // every interior and loot could be farmed.
     std::vector<int> clearedBuildings;
+    // v21: buildings whose interior exists but is NOT fully cleared — the
+    // PARTIALLY looted ones. Their chests travel verbatim so a save/load
+    // cannot refill the shelf you already stripped (the cleared list alone
+    // only covers buildings taken to zero). Keyed by building index, each
+    // with its own chest list; an interior never seen before stays absent
+    // and is generated lazily on first entry, exactly as before v21.
+    struct Interior {
+        int                id = -1; // index into Game's building list
+        std::vector<Chest> chests;
+    };
+    std::vector<Interior> interiorBuildings;
     std::vector<Enemy>      enemies;
 
     Lang lang = Lang::ZH;

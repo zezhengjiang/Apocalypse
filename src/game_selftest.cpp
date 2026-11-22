@@ -111,6 +111,55 @@ int Game::saveSelfTest() {
                 st = ItemStack{};
         }
     }
+
+    // v21: a PARTIALLY looted interior must ride the same file. Pick the
+    // first ENTERED interior (chests exist), strip ONE whole chest, and
+    // snapshot what is left — that is the state a v13-only save silently
+    // threw away: applySaveState saw `!cleared` and let the lazy generator
+    // rebuild the room FULL, so a save made mid-raid came back with the
+    // shelf you had already stripped. The wire contract pinned below: the
+    // surviving chests return BYTE-identical, and the building stays
+    // uncleared (a partial interior is by definition not done).
+    int              partialIdx = -1;
+    std::vector<int> wantChests; // per chest: count of non-empty slots
+    std::vector<int> wantTypes;  // …and a flat (chest,slot,type,count,dur)
+    std::vector<int> wantSlotIdx; //    digest of everything still inside
+    std::vector<int> wantCounts;
+    std::vector<int> wantDurs;
+    for (int i = 0; i < static_cast<int>(buildings_.size()); ++i) {
+        Building& b = buildings_[static_cast<std::size_t>(i)];
+        if (b.cleared)
+            continue; // partial = entered AND not fully cleared
+        if (b.chests.empty())
+            generateBuildingInterior(b,
+                b.kind * 7 + i); // the enterBuilding first-visit seed, so
+                                  // this IS what a real entry generates
+        partialIdx = i;
+        for (ItemStack& st : b.chests[0].slots)
+            st = ItemStack{}; // the shelf you walked out of, half taken
+        for (int ci = 0; ci < static_cast<int>(b.chests.size()); ++ci) {
+            int alive = 0;
+            for (int si = 0; si < CHEST_SLOTS; ++si) {
+                const ItemStack& st =
+                    b.chests[static_cast<std::size_t>(ci)]
+                        .slots[static_cast<std::size_t>(si)];
+                if (st.count <= 0)
+                    continue;
+                ++alive;
+                wantChests.push_back(ci);
+                wantTypes.push_back(static_cast<int>(st.type));
+                wantSlotIdx.push_back(si);
+                wantCounts.push_back(st.count);
+                wantDurs.push_back(st.durability);
+            }
+            (void)alive;
+        }
+        break;
+    }
+    if (partialIdx < 0)
+        fail("no entered interior available to partial-loot (v21 setup)");
+    else if (wantCounts.empty())
+        fail("stripping chest 0 left nothing — partial setup proves nothing");
     const float wantX = player_.x;
     const float wantY = player_.y;
 
@@ -216,6 +265,40 @@ int Game::saveSelfTest() {
             fail("the crate sits on the day-42 spot after the load");
         if (found && !found->empty())
             fail("a LOOTED airdrop crate refilled from the save");
+
+        // v21: the PARTIALLY looted interior — the shelf that a v13-only
+        // save silently regenerated FULL. Every surviving slot must come
+        // back byte-identical (type, count, durability) and the building
+        // must stay uncleared; if the interior block ever stops being
+        // written or restored, the lazy generator refills chest 0 and this
+        // digest no longer matches.
+        if (partialIdx >= 0) {
+            const Building& b =
+                buildings_[static_cast<std::size_t>(partialIdx)];
+            if (b.cleared)
+                fail("a partial interior came back CLEARED (state lost)");
+            std::vector<int> gotChests, gotTypes, gotSlotIdx, gotCounts,
+                gotDurs;
+            for (int ci = 0; ci < static_cast<int>(b.chests.size()); ++ci)
+                for (int si = 0; si < CHEST_SLOTS; ++si) {
+                    const ItemStack& st =
+                        b.chests[static_cast<std::size_t>(ci)]
+                            .slots[static_cast<std::size_t>(si)];
+                    if (st.count <= 0)
+                        continue;
+                    gotChests.push_back(ci);
+                    gotTypes.push_back(static_cast<int>(st.type));
+                    gotSlotIdx.push_back(si);
+                    gotCounts.push_back(st.count);
+                    gotDurs.push_back(st.durability);
+                }
+            const bool same = wantChests == gotChests &&
+                              wantTypes == gotTypes &&
+                              wantSlotIdx == gotSlotIdx &&
+                              wantCounts == gotCounts && wantDurs == gotDurs;
+            if (!same)
+                fail("a PARTIALLY looted interior refilled (v21 wire broken)");
+        }
     }
 
     // 7. Always clear the whole store when the harness is done.

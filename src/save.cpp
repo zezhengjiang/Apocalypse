@@ -182,6 +182,33 @@ bool saveWrite(const std::filesystem::path& path, const SaveState& s) {
         out << ' ' << id;
     out << '\n';
 
+    // v21: the PARTIALLY looted interiors — the shelf you have left, chest
+    // by chest. The cleared list above only covers buildings taken to zero,
+    // so without these a save made in the middle of a room came back FULL
+    // (the lazy generator saw chests.empty() && !cleared and rebuilt it):
+    // take one shelf, save, reload, the shelf refilled — loot straight out
+    // of the save file. Written as its own block after `cleared` so the
+    // v13 line keeps its shape byte-for-byte (an old reader stops at the
+    // block it knows; a v21 reader gates this on version).
+    out << "bint " << s.interiorBuildings.size() << '\n';
+    for (const SaveState::Interior& group : s.interiorBuildings) {
+        out << "bch " << group.id << ' ' << group.chests.size() << '\n';
+        for (const Chest& c : group.chests) {
+            int used = 0;
+            for (const ItemStack& st : c.slots)
+                if (st.count > 0)
+                    ++used;
+            out << "bchest " << c.x << ' ' << c.y << ' ' << used << '\n';
+            for (int i = 0; i < CHEST_SLOTS; ++i) {
+                const ItemStack& st = c.slots[static_cast<std::size_t>(i)];
+                if (st.count <= 0)
+                    continue;
+                out << "bs " << i << ' ' << static_cast<int>(st.type) << ' '
+                    << st.count << ' ' << st.durability << '\n';
+            }
+        }
+    }
+
     out << "enemy " << s.enemies.size() << '\n';
     for (const Enemy& e : s.enemies)
         out << "erec " << e.id << ' ' << e.x << ' ' << e.y << ' ' << e.hp << ' '
@@ -548,6 +575,64 @@ bool saveRead(const std::filesystem::path& path, SaveState& out) {
         is >> std::ws;
         if (!is.eof())
             return false;
+    }
+
+    // v21: the PARTIALLY looted interiors (`bint <m>` then m groups of
+    // `bch <id> <chests>` + `bchest <x> <y> <used>` + `used` × `bs <slot>
+    // <type> <count> <dur>` rows — the world chest shape, prefixed, so the
+    // v13 `cleared` line and a v≤20 file without this block both keep
+    // parsing unchanged). A v≤20 file has no `bint` line: the reader stops
+    // here exactly where an old build did, and the lazy generator builds
+    // any interior on first entry — the behaviour those builds shipped.
+    if (version >= 21) {
+        int m = 0;
+        if (!next() || !parseLine(line, "bint", m) || !inRange(m, 0, 64))
+            return false;
+        s.interiorBuildings.clear();
+        s.interiorBuildings.reserve(static_cast<std::size_t>(m));
+        for (int g = 0; g < m; ++g) {
+            int id = -1, nch = 0;
+            if (!next() || !parseLine(line, "bch", id, nch) ||
+                !inRange(id, 0, 1 << 20) || !inRange(nch, 0, 64))
+                return false;
+            SaveState::Interior group;
+            group.id = id;
+            for (int j = 0; j < nch; ++j) {
+                int   used = 0;
+                float x = 0.f, y = 0.f;
+                if (!next() || !parseLine(line, "bchest", x, y, used) ||
+                    !inRange(used, 0, CHEST_SLOTS) || !allFinite(x, y) ||
+                    x < 0.f || x >= INTERIOR_PX || y < 0.f || y >= INTERIOR_PX)
+                    return false; // interior coords: reject, don't reinterpret
+                Chest c;
+                c.x = x;
+                c.y = y;
+                for (int k = 0; k < used; ++k) {
+                    int idx = -1, type = 0, count = 0, dur = 0;
+                    if (!next() || !parseLine(line, "bs", idx, type, count, dur))
+                        return false;
+                    if (!inRange(idx, 0, CHEST_SLOTS - 1) ||
+                        !validStack(type, count, dur))
+                        return false;
+                    if (c.slots[static_cast<std::size_t>(idx)].count != 0)
+                        return false; // duplicate cell (same rule as `cs`)
+                    c.slots[static_cast<std::size_t>(idx)] = {
+                        static_cast<ItemType>(type), count, dur};
+                }
+                group.chests.push_back(std::move(c));
+            }
+            // The two lists are mutually exclusive by construction (a fully
+            // cleared building saves as a NAME, never as an interior group),
+            // so an id in both is a corrupt file — reject it here rather than
+            // let the apply order decide which one wins.
+            for (int cl : s.clearedBuildings)
+                if (cl == id)
+                    return false;
+            for (const SaveState::Interior& seen : s.interiorBuildings)
+                if (seen.id == id)
+                    return false; // duplicate group
+            s.interiorBuildings.push_back(std::move(group));
+        }
     }
 
     // enemy <count>

@@ -81,6 +81,23 @@ SaveState Game::makeSaveState() const {
     for (int i = 0; i < static_cast<int>(buildings_.size()); ++i)
         if (buildings_[static_cast<std::size_t>(i)].cleared)
             s.clearedBuildings.push_back(i);
+    // v21: the OTHER half of an interior's state — every building whose
+    // chests exist and still hold something, saved verbatim. A cleared
+    // building already travelled as a NAME above; one whose interior has
+    // never been generated has nothing to record (the lazy generator owns
+    // it until first entry). Without this list a save made mid-raid came
+    // back with the stripped shelf RESTORED: chests.empty() && !cleared
+    // refires generateBuildingInterior and loots refarm from the file.
+    s.interiorBuildings.clear();
+    for (int i = 0; i < static_cast<int>(buildings_.size()); ++i) {
+        const Building& b = buildings_[static_cast<std::size_t>(i)];
+        if (b.cleared || b.chests.empty())
+            continue; // emptied (name only) or never entered (regenerate)
+        SaveState::Interior g;
+        g.id     = i;
+        g.chests = b.chests;
+        s.interiorBuildings.push_back(std::move(g));
+    }
     // Saving from indoors writes the standing position OUTSIDE the door: an
     // interior's coordinates are its own screen, meaningless in the world map.
     if (inBuilding_ >= 0) {
@@ -264,6 +281,22 @@ void Game::applySaveState(SaveState&& s) {
             continue; // a save from a different world: ignore, do not crash
         buildings_[static_cast<std::size_t>(id)].chests.clear();
         buildings_[static_cast<std::size_t>(id)].cleared = true;
+    }
+    // v21: PARTIALLY looted interiors come back verbatim (their chests are
+    // the loot the file was written with). Applied AFTER the cleared list
+    // and gated on `!cleared`: the two are mutually exclusive by the
+    // writer's construction, and a corrupt file naming an id in both loses
+    // to the list — the emptied building stays emptied, never refilled.
+    // A v≤20 file has no groups: the empty-chests building above is the one
+    // the lazy generator refills on first entry, exactly as those builds did.
+    for (const SaveState::Interior& g : s.interiorBuildings) {
+        if (g.id < 0 || g.id >= static_cast<int>(buildings_.size()))
+            continue; // a save from a different world: ignore, do not crash
+        Building& b = buildings_[static_cast<std::size_t>(g.id)];
+        if (b.cleared)
+            continue;
+        b.chests  = g.chests;
+        b.cleared = false; // a partial interior is by definition not done
     }
     enemies_ = std::move(s.enemies);
     lang_ = s.lang;

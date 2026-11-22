@@ -329,6 +329,15 @@ int Game::slotsSelfTest() {
                 // the fixtures; the rule is now stated HERE, at the strip.)
                 if (toVersion < 13 && l.rfind("cleared ", 0) == 0)
                     continue;
+                // v21 added the partial-interior block (`bint` + `bch` +
+                // `bchest` + `bs` rows) — a real v≤20 file has none of it,
+                // so a stamped older body must drop them all or the reader
+                // meets `bint` where it expects `enemy` (the same rule as
+                // `cleared` above: structural trim, not a payload edit).
+                if (toVersion < 21 &&
+                    (l.rfind("bint ", 0) == 0 || l.rfind("bch ", 0) == 0 ||
+                     l.rfind("bchest ", 0) == 0 || l.rfind("bs ", 0) == 0))
+                    continue;
                 if (toVersion < 14 && l.rfind("gitem ", 0) == 0) {
                     std::istringstream gs(l);
                     std::string kw4;
@@ -994,6 +1003,128 @@ int Game::slotsSelfTest() {
         }
         SaveState v9s;
         check(!saveRead(v9Path, v9s), "version > SAVE_VERSION rejected");
+
+        // v21 grew the wire with the partial-interior block. The reject
+        // fixtures below all run on a STAMPED v21 body (strip(21) keeps the
+        // block and the header): on a v20 body the reader's own version
+        // gate skips the block entirely and EVERY fixture below fails for
+        // the wrong reason — a mutant would then pass them too.
+        //   (a) a v20 file (no `bint` line at all — strip already drops the
+        //       block, exactly what a real pre-v21 writer emitted) parses,
+        //       and its interior list reads at SaveState's default (empty):
+        //       the free-upgrade path every prior format growth pinned;
+        //   (b) a v21 file MISSING the line it must carry is corrupt — the
+        //       reader demands the block its version promises instead of
+        //       silently treating a partial interior as never-entered;
+        //   (c) one id claimed by BOTH the cleared list and the interior
+        //       block is a hand-forged file (the writer emits either a name
+        //       or chests, never both) — reject, don't let apply-order pick
+        //       a winner;
+        //   (d) an interior chest outside the room is rejected the same
+        //       way every other coordinate is ("reject, don't reinterpret");
+        //   (e) a `bs` row's stack runs the SAME validStack gate as the
+        //       world `cs` rows: a type the version cannot name is corrupt —
+        //       an interior must not be a value-gate-free lane into the run
+        //       (count 0..STACK_MAX is legal on both, an empty cell is a
+        //       cell);
+        //   (f) one building named twice: the second group would silently
+        //       overwrite the first in the apply loop.
+        {
+            const std::string body = strip(20);
+            const auto put = [&](const std::string& b, const char* name) {
+                const std::filesystem::path p = upgDir / name;
+                std::ofstream o(p, std::ios::binary | std::ios::trunc);
+                o << b;
+                return p;
+            };
+
+            const std::filesystem::path v20Path = put(body, "old_v20.apoc");
+            SaveState v20s;
+            check(saveRead(v20Path, v20s),
+                  "v20 file (no partial-interior block) parses");
+            check(v20s.interiorBuildings.empty(),
+                  "v20→v21: absent interior block reads at its default");
+
+            // …and the affirmative twin: a v21 file WITH its block parses.
+            // Without this the version gate is only pinned from the
+            // reject side — a gate that refuses every v21 file would pass
+            // every `!saveRead` above while the whole format went dead.
+            {
+                SaveState okS;
+                check(saveRead(put(strip(21), "honest_v21.apoc"), okS),
+                      "a full v21 file (with its block) parses");
+            }
+
+            std::string missing = body;
+            const auto  hdAt     = missing.find('\n');
+            missing.replace(0, hdAt, "apoc-save " + std::to_string(21));
+            SaveState bad1;
+            check(!saveRead(put(missing, "v21_missing_bint.apoc"), bad1),
+                  "v21 file missing its bint line rejected");
+
+            // v21 base for the rest: swap `cleared` to name id 0 and hand
+            // the SAME id an interior group — a forged file the writer can
+            // never emit (one name OR chests, never both).
+            std::string both = strip(21);
+            const auto  clAt = both.find("cleared ");
+            if (clAt != std::string::npos &&
+                both.find("bint 0\n") != std::string::npos) {
+                // Replace the BLOCK FIRST (it sits later in the file): the
+                // cleared line's rewrite changes the string's length, so a
+                // pre-computed offset into the block would go stale and land
+                // mid-word — which is exactly how the first run forged
+                // "cleared 1 bint 1" instead of two clean lines.
+                const auto bAt2 = both.find("bint 0\n");
+                both.replace(bAt2, 7, "bint 1\nbch 0 0\n");
+                const auto clEnd = both.find('\n', clAt);
+                both.replace(clAt, clEnd - clAt, "cleared 1 0");
+                SaveState bad2;
+                check(!saveRead(put(both, "v21_both_lists.apoc"), bad2),
+                      "an id in BOTH cleared and the interior block rejected");
+            }
+
+            // 900 ≥ INTERIOR_PX: the room is 800 px square, so a chest there
+            // cannot belong to any interior the generator makes.
+            {
+                std::string outside = strip(21);
+                const auto  at      = outside.find("bint 0\n");
+                if (at != std::string::npos)
+                    outside.replace(at, 7,
+                                    "bint 1\nbch 5 1\nbchest 900 50 0\n");
+                SaveState bad3;
+                check(!saveRead(put(outside, "v21_outside.apoc"), bad3),
+                      "an interior chest outside the room rejected");
+            }
+            {
+                std::string badType = strip(21);
+                const auto  at      = badType.find("bint 0\n");
+                if (at != std::string::npos)
+                    badType.replace(at, 7,
+                                    "bint 1\nbch 5 1\nbchest 100 100 1\n"
+                                    "bs 0 999 1 0\n");
+                SaveState bad4;
+                check(!saveRead(put(badType, "v21_badtype.apoc"), bad4),
+                      "a bs row naming an unknown item type rejected");
+            }
+            // (A zero-count `bs` row is NOT rejected: validStack's own range
+            // starts at 0 — an empty cell is a legal cell on the world `cs`
+            // rows too, and the interior runs the same gate, no stricter.)
+            {
+                // The same building claimed twice: the second group would
+                // silently overwrite the first in the apply loop, so the
+                // file names one interior while carrying two. The second
+                // group needs its own `bchest` row — nch=1 promises one.
+                std::string dup = strip(21);
+                const auto  at  = dup.find("bint 0\n");
+                if (at != std::string::npos)
+                    dup.replace(at, 7,
+                                "bint 2\nbch 5 0\nbch 5 1\n"
+                                "bchest 100 100 0\n");
+                SaveState bad6;
+                check(!saveRead(put(dup, "v21_dup.apoc"), bad6),
+                      "a duplicate interior group rejected");
+            }
+        }
         std::filesystem::remove_all(upgDir, ec);
     }
 
