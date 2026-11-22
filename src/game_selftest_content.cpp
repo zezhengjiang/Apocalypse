@@ -2033,6 +2033,24 @@ int Game::contentSelfTest() {
                         }
                     return false;
                 };
+                // The crate square's amber (255,170,60): red near-full AND
+                // green in a tight band. Nothing else on the map passes —
+                // the guard ring (235,70,70) and hazard rings (220,96,72)
+                // are short on red, the legend/crosshair golds (240,200,80)
+                // and (255,236,90) are out on green, and the brightest
+                // district floor tops out at (104,76,40). Sampled INSIDE
+                // the 13 px box (±5), clear of its dark outline.
+                const auto bandAmber = [&](const sf::Image& im, float x0,
+                                           float y0, float x1, float y1) {
+                    for (float y = y0; y <= y1; y += 1.f)
+                        for (float x = x0; x <= x1; x += 1.f) {
+                            const sf::Color c = pxAt(im, x, y);
+                            if (c.r >= 250 && c.g >= 150 && c.g <= 190 &&
+                                c.b <= 90)
+                                return true;
+                        }
+                    return false;
+                };
                 // drawMapPanel's own grid math (ui.cpp): 25 cells × 21 px,
                 // MAP_X/MAP_Y centred in the panel — duplicated here so the
                 // band lands on day 1's crate CELL, which is the only way
@@ -2076,6 +2094,34 @@ int Game::contentSelfTest() {
                         }
                     return best;
                 };
+                // The chip's PRESENCE (armed = box holds loot, gone =
+                // emptied): the world pixels behind the corner are the same
+                // frame-to-frame (only the grain phase moves, ±1.3/255), so
+                // any large channel swing IS the chip leaving. Taking the
+                // per-pixel MAX over all three channels keeps it honest on
+                // both backgrounds: a dark floor shows the red edge lifting
+                // red by ~110, a bright sky shows the black backing plate
+                // pulling every channel down by ~0.59·bg — one of the two
+                // is always large, and grain can fake at most 3.
+                const auto cornerSwing = [&](const sf::Image& armed,
+                                             const sf::Image& gone) {
+                    int best = 0;
+                    for (float y = 12.f; y <= 17.f; y += 1.f)
+                        for (float x = 783.f; x <= 787.f; x += 1.f) {
+                            const sf::Color a = pxAt(armed, x, y);
+                            const sf::Color g = pxAt(gone, x, y);
+                            best = std::max(
+                                best, std::max(
+                                    std::abs(static_cast<int>(a.r) -
+                                             static_cast<int>(g.r)),
+                                    std::max(
+                                        std::abs(static_cast<int>(a.g) -
+                                                 static_cast<int>(g.g)),
+                                        std::abs(static_cast<int>(a.b) -
+                                                 static_cast<int>(g.b)))));
+                        }
+                    return best;
+                };
 
                 uiMode_ = UiModal::None;
                 const sf::Image armedHud = frame();
@@ -2085,6 +2131,56 @@ int Game::contentSelfTest() {
                       "the map rings a guarded crate red (armed frame)");
                 check(bandRed(armedMap, LEG_X0, LEG_Y0, LEG_X1, LEG_Y1),
                       "the legend names the ring with its own red key");
+                check(bandAmber(armedMap, ax - 5.f, ay - 5.f, ax + 5.f,
+                                ay + 5.f),
+                      "the full box's amber square sits on its room");
+
+                // ── The crate's OWN state: emptied with the pack still up ──
+                // armedMap/armedHud above are the FULL box; these two frames
+                // differ ONLY in whether it still holds loot, sentries
+                // standing. The map must drop the amber square — and the red
+                // ring with it, because both live behind the chip's verdict
+                // (airdropHudVisible), not behind the guard count — while
+                // the legend keys stay: the vocabulary is not a state. A map
+                // gate of `day > 0` alone keeps the square and fails every
+                // pixel below while every pure check still passes.
+                {
+                    Chest* box = crateAt(airdropPos(airdropDay_));
+                    check(box != nullptr, "the crate sits on its spot");
+                    decltype(box->slots) keepLoot{};
+                    if (box) {
+                        keepLoot = box->slots;
+                        for (ItemStack& st : box->slots)
+                            st = ItemStack{};
+                    }
+                    check(airdropGuardsLeft(enemies_, airdropDay_) ==
+                              AIRDROP_GUARD_COUNT,
+                          "the pack still stands over the emptied box");
+                    check(!airdropHudVisible(),
+                          "an emptied crate takes the chip off screen even "
+                          "with the pack up");
+
+                    uiMode_ = UiModal::None;
+                    const sf::Image goneHud = frame();
+                    uiMode_ = UiModal::Map;
+                    const sf::Image goneMap = frame();
+                    check(!bandAmber(goneMap, ax - 5.f, ay - 5.f, ax + 5.f,
+                                     ay + 5.f),
+                          "the map drops the amber square the chip refused");
+                    check(!bandRed(goneMap, ringX0, ringY0, ringX1, ringY1),
+                          "no square and no ring: the watch rides the same "
+                          "gate as the chip");
+                    check(bandRed(goneMap, LEG_X0, LEG_Y0, LEG_X1, LEG_Y1),
+                          "the legend keys stay (vocabulary, not state)");
+                    check(cornerSwing(armedHud, goneHud) >= 25,
+                          "the chip's edge leaves the corner with the loot");
+
+                    if (box)
+                        box->slots = keepLoot; // the kill-the-pack pair below
+                                               // still runs on a full box
+                    check(airdropHudVisible(),
+                          "refilling the crate restores the destination");
+                }
 
                 for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i) {
                     const unsigned id = airdropGuardId(1, i);

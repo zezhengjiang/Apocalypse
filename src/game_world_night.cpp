@@ -376,9 +376,13 @@ void Game::renderGameAndPause(float dt) {
     // The watch count is taken ONCE here and handed to BOTH surfaces (the
     // map modal below reads the same variable): one number, so the chip's
     // suffix and the map's red ring can never disagree about whether the
-    // sentries still stand.
-    const int airdropGuards = airdropGuardsLeft(enemies_, airdropDay_);
-    if (airdropHudVisible() && uiFontOk_)
+    // sentries still stand. The same one-value-two-surfaces rule covers the
+    // DESTINATION itself: `airdropLive` is the chip's gate (crate exists,
+    // is today's, still holds loot) and the map reads the same bool, so an
+    // emptied crate drops the amber square and the chip together.
+    const int  airdropGuards = airdropGuardsLeft(enemies_, airdropDay_);
+    const bool airdropLive   = airdropHudVisible();
+    if (airdropLive && uiFontOk_)
         drawAirdropIndicator(
             window_, uiFont_, uiFontOk_, lang_, hudAlpha_,
             airdropBearing(inBuilding_ >= 0 ? sf::Vector2f(outX_, outY_)
@@ -513,12 +517,13 @@ void Game::renderGameAndPause(float dt) {
         // position (indoors the game state parks outX/outY there — that is
         // where the body physically is), the regenerable building list, and
         // the day whose supply crate is on the ground (0 = none). The watch
-        // count is the compass's own `airdropGuards` from above — ONE
-        // number per frame, both surfaces painted from it.
+        // count AND the destination verdict are the compass's own values
+        // from above — ONE per frame, both surfaces painted from them, so
+        // the map can never keep pointing at a crate the chip refused.
         drawMapPanel(window_, uiFont_, uiFontOk_, lang_,
                      inBuilding_ >= 0 ? outX_ : player_.x,
                      inBuilding_ >= 0 ? outY_ : player_.y, buildings_,
-                     airdropDay_, airdropGuards);
+                     airdropDay_, airdropLive, airdropGuards);
     }
 
     // Death overlay drawn last (after the banner, so both could coexist —

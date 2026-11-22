@@ -227,6 +227,11 @@ void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // `airdropDay` is the day whose supply crate is on the ground (0 = none):
 // the crate's spot is a pure function of that day, so the marker needs no
 // extra state and can never drift from the box the world actually holds.
+// `crateLive` is the SAME verdict Game::airdropHudVisible hands the compass
+// chip — the crate exists, is today's, and still holds loot. One gate on
+// both surfaces: an emptied crate drops its amber square (and the red ring
+// around it) exactly when the chip leaves the corner, so no surface can
+// advertise a dead errand the other one already refused.
 // `guardsLeft` is airdropGuardsLeft's count for that same day: above zero
 // the crate grows a red ring (and the legend names the ring), so "still
 // guarded" and "cleared" read on the map exactly as the compass says them.
@@ -241,7 +246,7 @@ inline constexpr sf::Color AIRDROP_GUARD_RED(235, 70, 70);
 void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                   Lang lang, float playerX, float playerY,
                   const std::vector<Building>& buildings, int airdropDay,
-                  int guardsLeft);
+                  bool crateLive, int guardsLeft);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger

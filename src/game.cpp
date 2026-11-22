@@ -502,6 +502,32 @@ int Game::run() {
                       << std::endl;
         }
 
+        // APOC_AIRDROP_EMPTY=1: empty today's crate the way looting does —
+        // every slot cleared — so the surfaces can be PHOTOGRAPHED on the
+        // other half of their shared gate: the chip leaves the corner AND
+        // the map drops its amber square (with the watch ring, and with
+        // the pack still standing if APOC_AIRDROP_GUARDS walked there too:
+        // an emptied box posts nobody, and syncAirdropGuards' early return
+        // never touches a pack already on post). Fires 20 frames before
+        // uiN — 25 AFTER the guards hook's walk — so the real updateGame
+        // has already posted the pack on a FULL crate, and the emptied box
+        // below meets sentries that are ALREADY standing. Nothing is faked:
+        // the crate's own slots are the only state a player emptying it
+        // changes.
+        if (const char* ae = std::getenv("APOC_AIRDROP_EMPTY");
+            ae && *ae && *ae != '0' && uiN >= 20 && frameIdx + 20 == uiN &&
+            uiMode_ == UiModal::None) {
+            if (state_ != GameState::Game)
+                startRun();
+            const sf::Vector2f ap = airdropPos(airdropDay_);
+            for (Chest& c : chests_)
+                if (c.x == ap.x && c.y == ap.y)
+                    for (ItemStack& st : c.slots)
+                        st = ItemStack{};
+            std::cout << "[airdrop] empty hook: today's crate emptied"
+                      << std::endl;
+        }
+
         // APOC_UI: arm the save-system UI once, before this frame's update.
         // state_ decides where it lands (menu → over the menu, autostart →
         // over the pause list), so both surfaces can be photographed.

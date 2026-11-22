@@ -183,7 +183,7 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                   Lang lang, float playerX, float playerY,
                   const std::vector<Building>& buildings, int airdropDay,
-                  int guardsLeft) {
+                  bool crateLive, int guardsLeft) {
     ui_draw::modalDim(window, 224);
     if (!fontOk)
         return;
@@ -262,12 +262,19 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     // the marker cannot drift from the crate chests_ actually holds — and
     // day 0 (nothing dropped yet) draws nothing at all.
     //
+    // `crateLive` is the compass chip's own verdict (airdropHudVisible),
+    // handed over by the caller: a crate you already emptied is not a
+    // destination, so the square (and its ring) leaves the map the moment
+    // the chip leaves the corner — the surface never advertises dead
+    // errands, on either surface. The LEGEND keys below stay unconditional:
+    // they are the vocabulary, not a state.
+    //
     // …and the watch: a red ring OUTSIDE the amber box while any sentry is
     // still alive — the same red the legend names (AIRDROP_GUARD_RED), the
     // amber staying the crate itself. Drawn only from airdropGuardsLeft's
     // number, so the ring dies exactly when the last sentry does (and never
     // appears on a haven day or before the pack is revealed).
-    if (airdropDay > 0) {
+    if (airdropDay > 0 && crateLive) {
         const sf::Vector2f ap = airdropPos(airdropDay);
         const int ac = std::min(N - 1, static_cast<int>(ap.x / ROOM_PX));
         const int ar = std::min(N - 1, static_cast<int>(ap.y / ROOM_PX));
