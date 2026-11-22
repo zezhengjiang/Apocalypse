@@ -305,7 +305,7 @@ int Game::itemsSelfTest() {
             for (int i = 0; i < HOTBAR_SLOTS; ++i)
                 if (inv_.slots[i].count == 0) { empty = i; break; }
             check(empty >= 0, "an empty slot exists for the fist control");
-            if (empty < 0) { window_.close(); return 1; }
+            if (empty < 0) { return 1; } // window stays open for the content half
             attackCd_ = 0.f;
             attackNow_ = true;
             inv_.selected = empty;
@@ -1630,6 +1630,13 @@ int Game::itemsSelfTest() {
                     "rattle craft/throw/stamp/three-refusals)\n");
     else
         std::printf("[items] FAIL (%d check(s) failed)\n", fails);
-    window_.close();
+    // Deliberately NOT window_.close() here: this battery is only ever run
+    // as the FIRST half of APOC_ITEMS_TEST, and the content half that
+    // follows renders REAL frames through the window. A closed window has
+    // no GL context, so sf::Window::setActive() fails SILENTLY (no err()
+    // line — the m_context == null branch) and sf::Texture::update(Window)
+    // is skipped entirely: every pixel read then comes back uninitialized
+    // black, which is exactly how the guard-surface assertions failed.
+    // contentSelfTest() closes the window on its way out instead.
     return fails == 0 ? 0 : 1;
 }

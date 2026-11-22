@@ -373,13 +373,19 @@ void Game::renderGameAndPause(float dt) {
     // the crate still holding loot: a box you already emptied is not a
     // destination, and the surface never advertises dead errands (the same
     // rule as the R sleep hint below).
+    // The watch count is taken ONCE here and handed to BOTH surfaces (the
+    // map modal below reads the same variable): one number, so the chip's
+    // suffix and the map's red ring can never disagree about whether the
+    // sentries still stand.
+    const int airdropGuards = airdropGuardsLeft(enemies_, airdropDay_);
     if (airdropHudVisible() && uiFontOk_)
         drawAirdropIndicator(
             window_, uiFont_, uiFontOk_, lang_, hudAlpha_,
             airdropBearing(inBuilding_ >= 0 ? sf::Vector2f(outX_, outY_)
                                             : sf::Vector2f(player_.x,
                                                            player_.y),
-                           airdropPos(airdropDay_)));
+                           airdropPos(airdropDay_)),
+            airdropGuards);
     // Contextual sleep hint: printed ONLY where R works (a Safe district or
     // a HOME/CLINIC bed at night, no modal), so the surface never advertises
     // a dead key. Sits in the free band between the pause list and the
@@ -506,11 +512,13 @@ void Game::renderGameAndPause(float dt) {
         // Read-only reference over the frozen frame: the player's OUTSIDE
         // position (indoors the game state parks outX/outY there — that is
         // where the body physically is), the regenerable building list, and
-        // the day whose supply crate is on the ground (0 = none).
+        // the day whose supply crate is on the ground (0 = none). The watch
+        // count is the compass's own `airdropGuards` from above — ONE
+        // number per frame, both surfaces painted from it.
         drawMapPanel(window_, uiFont_, uiFontOk_, lang_,
                      inBuilding_ >= 0 ? outX_ : player_.x,
                      inBuilding_ >= 0 ? outY_ : player_.y, buildings_,
-                     airdropDay_);
+                     airdropDay_, airdropGuards);
     }
 
     // Death overlay drawn last (after the banner, so both could coexist —

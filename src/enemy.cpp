@@ -294,6 +294,40 @@ void spawnAirdropGuards(std::vector<Enemy>& out, int day) {
     }
 }
 
+int airdropGuardsLeft(const std::vector<Enemy>& enemies, int day) {
+    // The schedule first: no crate, or a crate that dropped into a haven,
+    // posts nobody — so neither can ever read as "guarded", even if a body
+    // from some other day happened to carry the id (the defensive half of
+    // the contract: this function is the ONLY thing the UI trusts).
+    if (day <= 0 || !airdropGuarded(day))
+        return 0;
+
+    // The ids once, outside the loop: a frame walks the whole enemy list
+    // (both surfaces call this), so hashing per body would re-run the
+    // Brute re-roll a few hundred times for nothing.
+    unsigned ids[AIRDROP_GUARD_COUNT];
+    for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i)
+        ids[i] = airdropGuardId(day, i);
+
+    // Counted, not latched: the pack's state IS the enemy list — alive
+    // bodies mean a standing fight, corpses (same ids, alive == false) mean
+    // it was cleared, no bodies at all means the reveal has not happened
+    // yet. That last case reads 0 on purpose: the surfaces show what the
+    // world holds, they do not pre-announce a room nobody has walked into
+    // (the same reveal-not-simulate rule the spawn itself follows).
+    int left = 0;
+    for (const Enemy& e : enemies) {
+        if (!e.alive)
+            continue; // a corpse keeps its id but not its watch
+        for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i)
+            if (e.id == ids[i]) {
+                ++left;
+                break;
+            }
+    }
+    return left;
+}
+
 float updateEnemies(std::vector<Enemy>& enemies,
                     float playerX, float playerY,
                     float halfW, float drawH, float dt,

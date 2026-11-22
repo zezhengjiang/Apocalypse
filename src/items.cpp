@@ -1219,16 +1219,31 @@ AirdropBearing airdropBearing(sf::Vector2f from, sf::Vector2f to) {
     return {deg, rooms, sameRoom};
 }
 
-std::string airdropLabel(Lang lang, const AirdropBearing& b) {
+std::string airdropLabel(Lang lang, const AirdropBearing& b, int guards) {
+    std::string s;
     if (lang == Lang::ZH) {
         if (b.sameRoom)
-            return "空投 · 本房间";
-        return "空投 · " + std::to_string(b.rooms) + " 房间外";
+            s = "空投 · 本房间";
+        else
+            s = "空投 · " + std::to_string(b.rooms) + " 房间外";
+    } else {
+        if (b.sameRoom)
+            s = "Airdrop · same room";
+        else
+            s = "Airdrop · " + std::to_string(b.rooms) +
+                (b.rooms == 1 ? " room away" : " rooms away");
     }
-    if (b.sameRoom)
-        return "Airdrop · same room";
-    return "Airdrop · " + std::to_string(b.rooms) +
-           (b.rooms == 1 ? " room away" : " rooms away");
+    // The threat, appended only when there IS one: guards == 0 (not yet
+    // revealed, cleared, or a haven day) must produce byte-identical text
+    // to the original label — the chip's baseline wording is a pinned
+    // contract, and an empty suffix would silently rewrite every check.
+    if (guards > 0) {
+        s += lang == Lang::ZH
+                 ? " · " + std::to_string(guards) + " 守卫"
+                 : " · " + std::to_string(guards) +
+                       (guards == 1 ? " guard" : " guards");
+    }
+    return s;
 }
 
 namespace {

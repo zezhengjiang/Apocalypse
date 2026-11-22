@@ -321,12 +321,15 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
 // cachedText path like every other per-frame string (a fresh sf::Text per
 // frame is a measured 1.4 ms regression), and is drawn ONLY when the caller
 // found a crate worth pointing at — no crate or an emptied one, no chip.
+// `guards` rides into the LABEL only (airdropLabel owns the wording, so the
+// suffix is pinned by the content gate like every other string): zero keeps
+// the pre-change line byte-for-byte, a standing pack appends its count.
 void drawAirdropIndicator(sf::RenderWindow& window, const sf::Font& font,
                           bool fontOk, Lang lang, float alpha,
-                          const AirdropBearing& b) {
+                          const AirdropBearing& b, int guards) {
     if (!fontOk)
         return;
-    CachedText ct = cachedText(font, airdropLabel(lang, b), 15);
+    CachedText ct = cachedText(font, airdropLabel(lang, b, guards), 15);
 
     constexpr float RIGHT  = static_cast<float>(WIN_W) - 16.f; // HUD margin
     constexpr float BOX_Y  = 14.f;  // same ink-top as the status bars
@@ -350,7 +353,17 @@ void drawAirdropIndicator(sf::RenderWindow& window, const sf::Font& font,
     bg.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(
                                             std::clamp(alpha, 0.f, 255.f) *
                                             150.f / 255.f)));
-    bg.setOutlineColor(A(sf::Color(255, 170, 60, 130)));
+    // The edge carries the watch, in the SAME red the map rings the crate
+    // with (AIRDROP_GUARD_RED): amber edge = the crate reads unguarded,
+    // red edge = the sentries still stand. Alpha stays 130 like the
+    // original amber — the edge sits over live world pixels and must read
+    // as an edge, not a wall. Zero guards keeps the pre-change amber
+    // byte-for-byte, so an uncleared chip cannot look dangerous.
+    const sf::Color edge =
+        guards > 0 ? sf::Color(AIRDROP_GUARD_RED.r, AIRDROP_GUARD_RED.g,
+                               AIRDROP_GUARD_RED.b, 130)
+                   : sf::Color(255, 170, 60, 130);
+    bg.setOutlineColor(A(edge));
     bg.setOutlineThickness(1.f);
     window.draw(bg);
 

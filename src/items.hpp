@@ -404,7 +404,11 @@ AirdropBearing airdropBearing(sf::Vector2f from, sf::Vector2f to);
 // vs "12 rooms"). Lives beside the bearing on purpose: the wording is part
 // of the same contract the arithmetic is, so a test pins both — rewriting
 // the label is a behaviour change, not a paint change.
-std::string airdropLabel(Lang lang, const AirdropBearing& b);
+// `guards` is airdropGuardsLeft's count: 0 appends NOTHING (the pre-change
+// wording is pinned as-is, so a fresh run's chip cannot drift), and above
+// zero the line grows the threat — "· 2 守卫" / "· 1 guard" — singular in
+// EN like the room count already is.
+std::string airdropLabel(Lang lang, const AirdropBearing& b, int guards);
 
 // The interior partition for one archetype/layout, in 0..INTERIOR_PX screen
 // space. Always includes the four perimeter walls with the bottom-centre exit

@@ -227,9 +227,21 @@ void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // `airdropDay` is the day whose supply crate is on the ground (0 = none):
 // the crate's spot is a pure function of that day, so the marker needs no
 // extra state and can never drift from the box the world actually holds.
+// `guardsLeft` is airdropGuardsLeft's count for that same day: above zero
+// the crate grows a red ring (and the legend names the ring), so "still
+// guarded" and "cleared" read on the map exactly as the compass says them.
+
+// THE watch's red — the ring around a guarded crate on the Tab map, the
+// legend key naming that ring, and the compass chip's edge while the pack
+// stands. One constant on purpose: amber is the crate on every surface, so
+// red must be the same fight everywhere, and a hue that drifts between the
+// two surfaces would read as two different threats.
+inline constexpr sf::Color AIRDROP_GUARD_RED(235, 70, 70);
+
 void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                   Lang lang, float playerX, float playerY,
-                  const std::vector<Building>& buildings, int airdropDay);
+                  const std::vector<Building>& buildings, int airdropDay,
+                  int guardsLeft);
 
 // ── Save-slot browser (modal over the main menu or the pause overlay) ─
 // Rows on the left (thumbnail · location · status · save time), a larger
@@ -518,9 +530,12 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
 // anything the player is already reading. The caller decides WHETHER to draw
 // (Game::airdropHudVisible) and hands over the already-computed bearing:
 // this function only paints, it owns no state of its own.
+// `guards` (airdropGuardsLeft) only reaches the label: the line grows
+// "· 2 守卫" while the sentries stand and shrinks back as they die, so the
+// chip carries the map's threat in the same words the map does.
 void drawAirdropIndicator(sf::RenderWindow& window, const sf::Font& font,
                           bool fontOk, Lang lang, float alpha,
-                          const AirdropBearing& b);
+                          const AirdropBearing& b, int guards);
 
 // ── Death overlay (GameState::Dead; drawn last, no clear) ────────────
 void drawDeathOverlay(sf::RenderWindow& window, const sf::Font& font,

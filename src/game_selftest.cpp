@@ -622,12 +622,19 @@ int Game::harnessDispatch() {
     // Item/loot contracts (APOC_ITEMS_TEST=1): material drop placement by
     // district flavour (determinism + legacy Safe/General rules), the
     // non-consumable E gate, and a save-format-v4 round-trip.
-    if (const char* it = std::getenv("APOC_ITEMS_TEST"); it && *it && *it != '0')
+    if (const char* it = std::getenv("APOC_ITEMS_TEST"); it && *it && *it != '0') {
         // Two halves under ONE env var (contentSelfTest split off when the
         // content batch pushed part 1 past 600 lines): sum the results so
         // either half failing fails the test (both are 0/1) — an assertion
         // counts wherever it runs, the split moved text, not coverage.
-        return itemsSelfTest() + contentSelfTest();
+        // The halves SHARE the window, so the order is written out instead
+        // of left to `a + b` (operand order is unspecified): items runs
+        // first and leaves the window OPEN — only the content half closes
+        // it, on its way out.
+        const int items   = itemsSelfTest();
+        const int content = contentSelfTest();
+        return items + content;
+    }
 
     // Rolling slot store (APOC_SLOTS_TEST=1): legacy migration, the
     // 8-slot prune, full round-trip, corrupt-slot removal and clearAll —

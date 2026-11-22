@@ -182,7 +182,8 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // a click) closes it: a reference screen, not a game state.
 void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                   Lang lang, float playerX, float playerY,
-                  const std::vector<Building>& buildings, int airdropDay) {
+                  const std::vector<Building>& buildings, int airdropDay,
+                  int guardsLeft) {
     ui_draw::modalDim(window, 224);
     if (!fontOk)
         return;
@@ -260,6 +261,12 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     // player's crosshair. The spot is a pure function of `airdropDay`, so
     // the marker cannot drift from the crate chests_ actually holds — and
     // day 0 (nothing dropped yet) draws nothing at all.
+    //
+    // …and the watch: a red ring OUTSIDE the amber box while any sentry is
+    // still alive — the same red the legend names (AIRDROP_GUARD_RED), the
+    // amber staying the crate itself. Drawn only from airdropGuardsLeft's
+    // number, so the ring dies exactly when the last sentry does (and never
+    // appears on a haven day or before the pack is revealed).
     if (airdropDay > 0) {
         const sf::Vector2f ap = airdropPos(airdropDay);
         const int ac = std::min(N - 1, static_cast<int>(ap.x / ROOM_PX));
@@ -272,6 +279,14 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
         crate.setOutlineColor(sf::Color(52, 28, 8));
         crate.setOutlineThickness(1.5f);
         window.draw(crate);
+        if (guardsLeft > 0) {
+            sf::RectangleShape ring({16.f, 16.f});
+            ring.setPosition({ax - 8.f, ay - 8.f});
+            ring.setFillColor(sf::Color::Transparent);
+            ring.setOutlineColor(AIRDROP_GUARD_RED);
+            ring.setOutlineThickness(2.f);
+            window.draw(ring);
+        }
     }
 
     // The player: a crosshair on their room, drawn last so it never hides
@@ -293,34 +308,52 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     ui_draw::textMid(window, font, line, 18, tagColor(d.tag),
                      WIN_W * 0.5f, MAP_Y + N * CELL + 14.f);
 
+    // Legend: SIX keys on one row. Every swatch sits 20 px left of where it
+    // sat before the guard key joined — the row's right end used to be the
+    // "Airdrop" label at ~656, and a sixth key needs its own 12 px swatch
+    // plus the label, so the whole row shifted to keep the last glyph
+    // inside the 720 px panel (at the old x it pushed EN "Guards" past
+    // x = 760 and off the panel edge).
     const float ly = MAP_Y + N * CELL + 44.f;
-    rect(180.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 236, 90));
+    rect(160.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 236, 90));
     ui_draw::textLeft(window, font, zh ? "你" : "You", 15,
-                      sf::Color(232, 232, 238), 200.f, ly + 3.f);
-    rect(268.f, ly + 4.f, 12.f, 12.f, sf::Color(228, 228, 236, 235));
+                      sf::Color(232, 232, 238), 180.f, ly + 3.f);
+    rect(248.f, ly + 4.f, 12.f, 12.f, sf::Color(228, 228, 236, 235));
     ui_draw::textLeft(window, font, zh ? "建筑" : "Building", 15,
-                      sf::Color(232, 232, 238), 288.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 268.f, ly + 3.f);
     sf::RectangleShape sRing({12.f, 12.f});
-    sRing.setPosition({396.f, ly + 4.f});
+    sRing.setPosition({376.f, ly + 4.f});
     sRing.setFillColor(sf::Color::Transparent);
     sRing.setOutlineColor(tagColor(DistrictTag::Safe));
     sRing.setOutlineThickness(2.f);
     window.draw(sRing);
     ui_draw::textLeft(window, font, zh ? "安全区" : "Safe", 15,
-                      sf::Color(232, 232, 238), 416.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 396.f, ly + 3.f);
     sf::RectangleShape hRing({12.f, 12.f});
-    hRing.setPosition({512.f, ly + 4.f});
+    hRing.setPosition({492.f, ly + 4.f});
     hRing.setFillColor(sf::Color::Transparent);
     hRing.setOutlineColor(tagColor(DistrictTag::Hazard));
     hRing.setOutlineThickness(2.f);
     window.draw(hRing);
     ui_draw::textLeft(window, font, zh ? "污染区" : "Hazard", 15,
-                      sf::Color(232, 232, 238), 532.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 512.f, ly + 3.f);
     // The airdrop crate: the same amber box the grid draws, so the legend
     // and the marker read as ONE object.
-    rect(604.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 170, 60));
+    rect(584.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 170, 60));
     ui_draw::textLeft(window, font, zh ? "空投" : "Airdrop", 15,
-                      sf::Color(232, 232, 238), 624.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 604.f, ly + 3.f);
+    // …and the watch: the SAME red ring the grid puts around a guarded
+    // crate, so the legend names the symbol the map actually uses. Drawn
+    // unconditionally like every other key — it is the vocabulary row, and
+    // on a haven day the ring simply has no referent on the grid.
+    sf::RectangleShape gRing({12.f, 12.f});
+    gRing.setPosition({673.f, ly + 4.f});
+    gRing.setFillColor(sf::Color::Transparent);
+    gRing.setOutlineColor(AIRDROP_GUARD_RED);
+    gRing.setOutlineThickness(2.f);
+    window.draw(gRing);
+    ui_draw::textLeft(window, font, zh ? "守卫" : "Guards", 15,
+                      sf::Color(232, 232, 238), 693.f, ly + 3.f);
 
     ui_draw::textMid(window, font,
                      zh ? "任意键 / 点击 关闭" : "Any key or click: close",

@@ -1582,16 +1582,35 @@ int Game::contentSelfTest() {
 
             // The words the player actually reads: bilingual, singular-
             // aware, and pinned because wording is behaviour here too.
-            check(airdropLabel(Lang::ZH, corners) == "空投 · 本房间",
+            // guards == 0 is the pre-change contract, byte for byte — the
+            // suffix may only ever ADD to the line, never restyle it.
+            check(airdropLabel(Lang::ZH, corners, 0) == "空投 · 本房间",
                   "ZH same-room label names the room you are in");
-            check(airdropLabel(Lang::ZH, three) == "空投 · 3 房间外",
+            check(airdropLabel(Lang::ZH, three, 0) == "空投 · 3 房间外",
                   "ZH distance label carries the room count");
-            check(airdropLabel(Lang::EN, same) == "Airdrop · same room",
+            check(airdropLabel(Lang::EN, same, 0) == "Airdrop · same room",
                   "EN same-room label");
-            check(airdropLabel(Lang::EN, seam) == "Airdrop · 1 room away",
+            check(airdropLabel(Lang::EN, seam, 0) == "Airdrop · 1 room away",
                   "EN singular: '1 room', never '1 rooms'");
-            check(airdropLabel(Lang::EN, three) == "Airdrop · 3 rooms away",
+            check(airdropLabel(Lang::EN, three, 0) == "Airdrop · 3 rooms away",
                   "EN plural: the count and the word 'away'");
+            // The watch, appended by airdropGuardsLeft's count: ZH carries
+            // the raw number, EN stays singular-aware like the room count,
+            // and a negative count (no such state, but the gate is > 0)
+            // must read as no guards at all — never "· -1 guards".
+            check(airdropLabel(Lang::ZH, corners, 2) ==
+                      "空投 · 本房间 · 2 守卫",
+                  "ZH same-room label grows the standing pack's count");
+            check(airdropLabel(Lang::ZH, three, 1) == "空投 · 3 房间外 · 1 守卫",
+                  "ZH distance label grows the count too");
+            check(airdropLabel(Lang::EN, seam, 1) ==
+                      "Airdrop · 1 room away · 1 guard",
+                  "EN singular guard, singular room on one line");
+            check(airdropLabel(Lang::EN, three, 2) ==
+                      "Airdrop · 3 rooms away · 2 guards",
+                  "EN plural: the sentry count and the word 'guards'");
+            check(airdropLabel(Lang::EN, same, -1) == "Airdrop · same room",
+                  "a non-positive count appends nothing at all");
         }
 
         // Leave the run in its fresh-run shape for anything that runs after.
@@ -1909,6 +1928,186 @@ int Game::contentSelfTest() {
             check(countGuards(1) == 0 && airdropCrateCount() == 1,
                   "the world re-seeds to a clean, unguarded day 1");
         }
+
+        // (g) THE SURFACES — where the watch becomes VISIBLE. Pinned at
+        //     three layers because each can break alone: the pure count
+        //     both surfaces read (airdropGuardsLeft), the words it
+        //     produces (airdropLabel, above), and the PAINT through the
+        //     real renderer — renderGameAndPause with the real call-site,
+        //     so a ring that never draws, a chip edge that never turns red,
+        //     or a call-site handing over a different number all fail HERE.
+        //     Rule 1: what the README advertises must be on screen.
+        {
+            // The pack, posted the way the world posts it. (f)'s restore
+            // left day 1, a full crate at spawn-room distance and a clean
+            // enemy list — the exact pre-reveal state.
+            spawnAirdropGuards(enemies_, 1);
+            check(airdropGuardsLeft(enemies_, 1) == AIRDROP_GUARD_COUNT,
+                  "the live world counts its two standing sentries");
+
+            // The pure count, state by state: nothing revealed reads 0 (the
+            // surfaces never pre-announce a room nobody walked into), a
+            // standing pack reads full strength, and each death counts the
+            // pack DOWN — a latch would advertise a cleared fight forever.
+            std::vector<Enemy> pack;
+            check(airdropGuardsLeft(pack, 1) == 0,
+                  "before the reveal the count is 0");
+            spawnAirdropGuards(pack, 1);
+            check(pack.size() ==
+                      static_cast<std::size_t>(AIRDROP_GUARD_COUNT) &&
+                      airdropGuardsLeft(pack, 1) == AIRDROP_GUARD_COUNT,
+                  "a standing pack reads its full strength");
+            if (pack.size() == static_cast<std::size_t>(AIRDROP_GUARD_COUNT)) {
+                pack[0].alive = false;
+                check(airdropGuardsLeft(pack, 1) == AIRDROP_GUARD_COUNT - 1,
+                      "one corpse counts the pack down, not away");
+                pack[1].alive = false;
+            }
+            check(airdropGuardsLeft(pack, 1) == 0,
+                  "a cleared pack reads 0 — the surfaces stop advertising");
+            check(airdropGuardsLeft(pack, 0) == 0,
+                  "day 0 (nothing dropped yet) is never guarded");
+
+            // The defensive halves: the SCHEDULE gates the count (a haven
+            // day reads 0 even with its id on a body), and the id is matched
+            // for the day ASKED for — yesterday's corpses must never ring
+            // today's crate.
+            std::vector<Enemy> forged(1);
+            forged[0].alive = true;
+            forged[0].id    = airdropGuardId(13, 0);
+            check(airdropGuardsLeft(forged, 13) == 0,
+                  "a haven day reads 0 even if a body carries its id");
+            forged[0].id = airdropGuardId(1, 0);
+            check(airdropGuardsLeft(forged, 2) == 0,
+                  "another day's sentry never counts for this day");
+            check(airdropGuardsLeft(forged, 1) == 1,
+                  "the same body counts for its OWN day");
+            std::vector<Enemy> wild;
+            generateEnemies(wild);
+            check(airdropGuardsLeft(wild, 1) == 0,
+                  "ordinary zombies are never mistaken for sentries");
+
+            // ── The real frame ──
+            if (!uiFontOk_) {
+                std::printf("[content] SKIP surface pixels: no UI font\n");
+            } else {
+                check(airdropHudVisible(),
+                      "the crate holds loot, so the chip is on screen");
+                // Four frames of the REAL renderer, in pairs that differ
+                // ONLY in whether the pack lives: HUD → map → kill → HUD →
+                // map. Sampling the real frame (not the draw functions
+                // alone) is what pins the call-site in game_world_night:
+                // handing over any other number changes these pixels.
+                hudAlpha_ = 255.f; // full-strength ink on every frame
+                const auto frame = [&]() {
+                    renderGameAndPause(1.f / 60.f);
+                    sf::Texture cap(window_.getSize());
+                    cap.update(window_);
+                    return cap.copyToImage();
+                };
+                // Logical coordinate → window pixel through the letterbox
+                // view the HUD and modals draw under (identity on the
+                // 800×800 window, still correct on a bigger one).
+                const auto pxAt = [&](const sf::Image& im, float lx,
+                                      float ly) {
+                    const sf::Vector2i p =
+                        window_.mapCoordsToPixel({lx, ly}, baseView_);
+                    const auto cl = [](int v, unsigned hi) {
+                        return static_cast<unsigned>(
+                            std::clamp(v, 0, static_cast<int>(hi) - 1));
+                    };
+                    return im.getPixel({cl(p.x, im.getSize().x),
+                                        cl(p.y, im.getSize().y)});
+                };
+                // The watch's red: red must dominate AND stay dark-green.
+                // No district floor (≤104 red), grid seam, amber crate
+                // (green 170) or yellow crosshair satisfies both, so a hit
+                // inside these bands IS the ring.
+                const auto bandRed = [&](const sf::Image& im, float x0,
+                                         float y0, float x1, float y1) {
+                    for (float y = y0; y <= y1; y += 1.f)
+                        for (float x = x0; x <= x1; x += 1.f) {
+                            const sf::Color c = pxAt(im, x, y);
+                            if (c.r >= 150 && c.g <= 120 && c.r - c.b >= 60)
+                                return true;
+                        }
+                    return false;
+                };
+                // drawMapPanel's own grid math (ui.cpp): 25 cells × 21 px,
+                // MAP_X/MAP_Y centred in the panel — duplicated here so the
+                // band lands on day 1's crate CELL, which is the only way
+                // to tell "ring on the crate" from "ring somewhere else".
+                constexpr float MAP_X = 137.5f, MAP_Y = 106.f, CELL = 21.f;
+                const sf::Vector2f ap = airdropPos(airdropDay_);
+                const int ac = std::min(ROOMS_N - 1,
+                                        static_cast<int>(ap.x / ROOM_PX));
+                const int ar = std::min(ROOMS_N - 1,
+                                        static_cast<int>(ap.y / ROOM_PX));
+                const float ax =
+                    MAP_X + static_cast<float>(ac) * CELL + CELL * 0.5f;
+                const float ay =
+                    MAP_Y + static_cast<float>(ar) * CELL + CELL * 0.5f;
+                // The ring's LEFT outline band: the crate's own amber box
+                // starts 6.5 px out (its edge is dark, never red) and the
+                // block rings live on the 5×5 seams, outside this band.
+                const float ringX0 = ax - 11.f, ringX1 = ax - 7.f;
+                const float ringY0 = ay - 6.f, ringY1 = ay + 6.f;
+                // …and the legend's guard key (x 673, y ly+4, ly = 675),
+                // drawn unconditionally like every other legend key.
+                constexpr float LEG_X0 = 669.f, LEG_X1 = 689.f;
+                constexpr float LEG_Y0 = 677.f, LEG_Y1 = 697.f;
+                // The chip's top-right corner: its RIGHT edge is pinned at
+                // WIN_W−16 in both frames (a suffix widens the chip from
+                // the LEFT), so the same pixels carry the outline and only
+                // its colour moves — red while the pack stands, amber once
+                // it is cleared. The per-pixel MAX of the green shift
+                // (cleared − armed) is robust to whatever world pixel sits
+                // behind the translucent edge: the outline moves green by
+                // ~51, the background by 0.
+                const auto cornerShift = [&](const sf::Image& armed,
+                                             const sf::Image& cleared) {
+                    int best = 0;
+                    for (float y = 12.f; y <= 17.f; y += 1.f)
+                        for (float x = 783.f; x <= 787.f; x += 1.f) {
+                            const int d =
+                                static_cast<int>(pxAt(cleared, x, y).g) -
+                                static_cast<int>(pxAt(armed, x, y).g);
+                            best = std::max(best, d);
+                        }
+                    return best;
+                };
+
+                uiMode_ = UiModal::None;
+                const sf::Image armedHud = frame();
+                uiMode_ = UiModal::Map;
+                const sf::Image armedMap = frame();
+                check(bandRed(armedMap, ringX0, ringY0, ringX1, ringY1),
+                      "the map rings a guarded crate red (armed frame)");
+                check(bandRed(armedMap, LEG_X0, LEG_Y0, LEG_X1, LEG_Y1),
+                      "the legend names the ring with its own red key");
+
+                for (int i = 0; i < AIRDROP_GUARD_COUNT; ++i) {
+                    const unsigned id = airdropGuardId(1, i);
+                    for (Enemy& e : enemies_)
+                        if (e.id == id)
+                            e.alive = false;
+                }
+                check(airdropGuardsLeft(enemies_, 1) == 0,
+                      "killing the pack zeroes the count both surfaces read");
+
+                uiMode_ = UiModal::None;
+                const sf::Image clearHud = frame();
+                uiMode_ = UiModal::Map;
+                const sf::Image clearMap = frame();
+                check(!bandRed(clearMap, ringX0, ringY0, ringX1, ringY1),
+                      "a cleared crate loses its ring (the fight is over)");
+                check(bandRed(clearMap, LEG_X0, LEG_Y0, LEG_X1, LEG_Y1),
+                      "the legend key itself never disappears");
+                check(cornerShift(armedHud, clearHud) >= 25,
+                      "the chip's edge flips red→amber when the pack dies");
+                uiMode_ = UiModal::None;
+            }
+        }
     }
 
     if (fails == 0)
@@ -1918,7 +2117,7 @@ int Game::contentSelfTest() {
                     "workshop repair, clinic cot, infected body types, "
                     "bear-trap + campfire + molotov recipes, Placeable/"
                     "Throwable chips, daily airdrop, airdrop guards, "
-                    "airdrop compass)\n");
+                    "airdrop compass, guard surfaces)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

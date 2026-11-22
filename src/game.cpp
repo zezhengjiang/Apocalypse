@@ -480,6 +480,28 @@ int Game::run() {
                       << std::endl;
         }
 
+        // APOC_AIRDROP_GUARDS=1: walk the run to the ONE condition the guard
+        // surfaces advertise — outdoors, in the crate's own room, off the
+        // crate's box — so the REAL syncAirdropGuards() dispatch posts the
+        // REAL pack on the next updateGame. Nothing is faked: no count is
+        // written, no enemy is injected, no surface is bypassed; a player
+        // who walked there sees exactly this. Fired 45 frames (0.75 s at
+        // 60 fps) BEFORE uiN on purpose: the camera has to catch up with
+        // the walk before the dump, AND APOC_UI's modal freezes the state —
+        // a paused frame never runs updateGame (so it would never post).
+        if (const char* ag = std::getenv("APOC_AIRDROP_GUARDS");
+            ag && *ag && *ag != '0' && uiN >= 45 && frameIdx + 45 == uiN &&
+            uiMode_ == UiModal::None) {
+            if (state_ != GameState::Game)
+                startRun();
+            const sf::Vector2f ap = airdropPos(airdropDay_);
+            inBuilding_ = -1;
+            player_.x = ap.x - 120.f; // room-local (632,160): inside the
+            player_.y = ap.y + 120.f; // walkable band, off the crate's box
+            std::cout << "[airdrop] guards hook: walked to the crate's room"
+                      << std::endl;
+        }
+
         // APOC_UI: arm the save-system UI once, before this frame's update.
         // state_ decides where it lands (menu → over the menu, autostart →
         // over the pause list), so both surfaces can be photographed.
@@ -550,6 +572,17 @@ int Game::run() {
                 // APOC_AUTOSTART the shot shows the page over the run.
                 uiMode_ = UiModal::Help;
                 std::cout << "[ui] help page armed" << std::endl;
+            } else if (std::strcmp(uiEnv, "map") == 0) {
+                // Tab map over a live run, through the SAME openMapModal()
+                // the key uses — freeze, focus trap and read-only panel all
+                // come from that path, so the shot can only ever show a
+                // state a player can reach (never a faked uiMode_ poke).
+                if (state_ != GameState::Game)
+                    startRun();
+                openMapModal();
+                std::cout << "[ui] world map armed (day " << days_
+                          << ", crate room from airdropPos(" << airdropDay_
+                          << "))" << std::endl;
             }
         }
         if (uiEnv && std::strcmp(uiEnv, "load") == 0 &&

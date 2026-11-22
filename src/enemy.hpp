@@ -347,6 +347,18 @@ void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
 //                          crate's corner, and appends NOTHING on a haven
 //                          day. Positions come from the day's hash alone, so
 //                          the same day posts the same pack everywhere.
+//   airdropGuardsLeft      how many of today's sentries are still ALIVE, as
+//                          counted from the enemy list alone: 0 before the
+//                          pack is revealed (the lazy spawn has not run),
+//                          the full pack while they stand, counting down to
+//                          0 as they die. Both surfaces that say "guarded"
+//                          read THIS number — the compass suffix and the
+//                          map's red ring — so they can never disagree, and
+//                          a cleared crate stops advertising its own fight.
+//                          Same exact-id identity as the spawn: corpses keep
+//                          their ids, so "killed" can never read as "posted
+//                          again", and a haven day reads 0 even if some
+//                          other body somehow carried the day's id.
 //
 // They are born ALERTED — a sentry that must be woken up is not guarding —
 // and from that frame on they are ordinary bodies: room-locked, released and
@@ -355,6 +367,7 @@ void spawnHorde(std::vector<Enemy>& out, float playerX, float playerY,
 bool airdropGuarded(int day);
 unsigned airdropGuardId(int day, int i);
 void spawnAirdropGuards(std::vector<Enemy>& out, int day);
+int airdropGuardsLeft(const std::vector<Enemy>& enemies, int day);
 
 // One frame of AI for every enemy within SIM_RANGE of the player (far ones
 // freeze — they cost a distance check and nothing else). `roomChanged` is
