@@ -155,6 +155,18 @@ void generateGroundItems(std::vector<GroundItem>& out);
 // and dialogue lines that cycle as the player talks to them. NPCs do not
 // move, fight, or drop loot — they are pure world-building / flavor.
 
+// kNPCDialogue row indices — NPC::id IS this table's index (the generated
+// world picks a row per room). Named because two contracts now key off it:
+// only the WANDERING TRADER deals (npcTradeOffer), and the screenshot hook
+// has to FIND that trader in a generated world.
+enum NpcType {
+    NPC_SETTLER = 0,
+    NPC_TRADER  = 1, // the one NPC whose dialogue carries a real offer
+    NPC_MEDIC   = 2,
+    NPC_GUARD   = 3,
+    NPC_LIBRARIAN = 4,
+};
+
 struct NPCDialogue {
     const char* nameZh;     // NPC name (Chinese)
     const char* nameEn;     // NPC name (English)
@@ -533,6 +545,17 @@ enum class ShopTradeResult {
 // untouched (the trade fits through the same fit-before-consume path as
 // craftRecipe). The output enters at full durability, like a craft.
 ShopTradeResult tradeAtShop(Inventory& inv, const ShopTrade& t);
+
+// The wandering trader's offer, shown as a row inside the dialogue box and
+// executed with T through the SAME tradeAtShop the counter uses. Valid ONLY
+// for NPC_TRADER (every other survivor just talks), derived from the NPC's
+// fixed position like every other generated field — so it needs no save
+// field either. Rule 2, as laws the content gate pins: the outputs are
+// single-use supplies the shop counter NEVER stocks (disjoint sets — the
+// counter and the trader are two different shops, not one), and where a
+// recipe exists the price sits strictly ABOVE crafting it in the same
+// material (the trader is the convenience path, never the cheap one).
+ShopTrade npcTradeOffer(const NPC& n);
 
 // The barter counter station in interior screen space (centre of a
 // SHOP_COUNTER_HALF-sized interaction square). Only an unburnt BK_SHOP has

@@ -503,8 +503,14 @@ void Game::renderGameAndPause(float dt) {
         if (talkNpcIdx_ >= 0 && talkNpcIdx_ < static_cast<int>(npcs_.size())) {
             const NPC& n = npcs_[talkNpcIdx_];
             drawDialogue(window_, uiFont_, uiFontOk_, lang_, npcDialogue(n.id),
-                         n.line);
+                         n.line, npcTradeOffer(n));
         }
+        // A barter receipt (T) must READ while the box is up: the toast
+        // paints at y 678, clear of the box's 520..670, so the confirmation
+        // never covers the offer row it confirms. Without this line the
+        // trade fired into silence — the receipt existed, nobody saw it.
+        if (toastTimer_ > 0.f)
+            drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Debug) {
         drawDebugPanel(window_, uiFont_, uiFontOk_, lang_, debugSel_,
                        modalHover());

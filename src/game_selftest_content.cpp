@@ -1196,6 +1196,182 @@ int Game::contentSelfTest() {
               "the chapel altar is clear of loot, walls and the exit in every layout");
     }
 
+    // ── B9. The wandering trader: dialogue barter, as laws ────────────────
+    // The trader's one verb beyond talking (T inside the dialogue) reuses
+    // the counter's atomic tradeAtShop, so the OUTCOME laws are shared with
+    // B6 — what is pinned here is what makes this a SECOND vendor instead
+    // of a copy of the first (rule 2 + differentiation):
+    //   * only the trader deals, and the deterministic world really
+    //     generates one (rule 1: the feature is reachable, not theory);
+    //   * the outputs are single-use supplies the counter NEVER stocks
+    //     (disjoint sets — the same four supplies twice would be one shop
+    //     wearing a different name);
+    //   * where a recipe exists, the price sits strictly ABOVE crafting it
+    //     in the same material (the trader is the convenience path, never
+    //     the cheap one);
+    //   * the trade itself is atomic in all three directions.
+    {
+        generateNPCs(npcs_);
+        int traders = 0;
+        bool onlyTrader = true, wellFormed = true, notSelf = true;
+        bool materialIn = true, singleUse = true;
+        ShopTrade firstOffer;
+        std::vector<ItemType> traderGets;
+        for (const NPC& n : npcs_) {
+            const ShopTrade t = npcTradeOffer(n);
+            if (n.id == NPC_TRADER) {
+                if (!t.valid)
+                    onlyTrader = false;
+                else {
+                    ++traders;
+                    traderGets.push_back(t.get);
+                    if (!firstOffer.valid)
+                        firstOffer = t;
+                }
+            } else if (t.valid) {
+                onlyTrader = false; // a survivor who also deals breaks it
+            }
+            if (!t.valid)
+                continue;
+            if (t.payCount <= 0 || t.getCount <= 0)
+                wellFormed = false;
+            if (t.pay == t.get)
+                notSelf = false;
+            if (itemDef(t.pay).category != ItemCategory::Material)
+                materialIn = false;
+            const ItemCategory gc = itemDef(t.get).category;
+            if (gc != ItemCategory::Consumable && gc != ItemCategory::Throwable)
+                singleUse = false;
+        }
+        check(traders > 0,
+              "the deterministic world generates a trader to talk to");
+        check(onlyTrader, "only the wandering trader has an offer");
+        check(wellFormed && notSelf && materialIn,
+              "every offer is well-formed: material in, never itself");
+        check(singleUse,
+              "the trader sells single-use supplies only — no equipment");
+
+        // The counter's stock, gathered from the SAME generated shops B6
+        // reads: the two vendors' outputs must be DISJOINT.
+        std::vector<Building> shops;
+        generateBuildings(shops, chests_, npcs_);
+        std::vector<ItemType> counterGets;
+        for (const Building& bd : shops) {
+            const ShopTrade t = shopTradeOffer(bd);
+            if (t.valid)
+                counterGets.push_back(t.get);
+        }
+        bool disjoint = !counterGets.empty();
+        for (ItemType g : traderGets)
+            for (ItemType c : counterGets)
+                if (g == c)
+                    disjoint = false;
+        check(disjoint,
+              "the trader and the counter stock DISJOINT supplies");
+
+        // Rule 2, generically: for every deal whose output HAS a recipe,
+        // the price must sit strictly above crafting it in the SAME
+        // material — cheapest recipe containing that material wins, so a
+        // future cheap recipe can never make the trader the smart buy.
+        bool aboveCraft = true;
+        for (const NPC& n : npcs_) {
+            const ShopTrade t = npcTradeOffer(n);
+            if (!t.valid)
+                continue;
+            int cheapest = -1;
+            for (int r = 0; r < recipeCount(); ++r) {
+                const Recipe& rec = recipeAt(r);
+                if (rec.out != t.get)
+                    continue;
+                for (const RecipeInput& in : rec.in)
+                    if (in.type == t.pay && in.count > 0 &&
+                        (cheapest < 0 || in.count < cheapest))
+                        cheapest = in.count;
+            }
+            if (cheapest >= 0 && t.payCount <= cheapest)
+                aboveCraft = false;
+        }
+        check(aboveCraft,
+              "every recipe-backed trader price sits ABOVE the craft");
+
+        // The wares themselves: sweeping positions must surface EXACTLY
+        // these four deals (and all four). Prices are part of the contract
+        // (rule 2): retuning them means re-proving above-craft, so this
+        // table gets edited on purpose, never silently.
+        struct PinnedDeal { ItemType pay; int price; ItemType get; };
+        const PinnedDeal pinned[] = {
+            {ItemType::Herb,    3, ItemType::Poultice},
+            {ItemType::Alcohol, 2, ItemType::Molotov},
+            {ItemType::Plank,   3, ItemType::Bread},
+            {ItemType::Cloth,   4, ItemType::Water},
+        };
+        bool seen[4] = {};
+        bool onlyPinned = true;
+        for (int x = 0; x < 4000; x += 7) {
+            NPC synth;
+            synth.id = NPC_TRADER;
+            synth.x = static_cast<float>(x);
+            synth.y = 123.f;
+            const ShopTrade t = npcTradeOffer(synth);
+            int hit = -1;
+            for (int i = 0; i < 4; ++i)
+                if (t.valid && t.pay == pinned[i].pay &&
+                    t.payCount == pinned[i].price && t.get == pinned[i].get)
+                    hit = i;
+            if (hit >= 0)
+                seen[hit] = true;
+            else
+                onlyPinned = false;
+            if (seen[0] && seen[1] && seen[2] && seen[3])
+                break;
+        }
+        check(seen[0] && seen[1] && seen[2] && seen[3],
+              "all four trader deals occur (wares and prices pinned)");
+        check(onlyPinned, "the trader never offers anything else");
+
+        // Atomicity, through a real offer — the same three directions B6
+        // pins for the counter (shared tradeAtShop, shared refusals).
+        const ShopTrade t = firstOffer;
+        check(t.valid, "a real trader offer exists to execute");
+        if (t.valid) {
+            const ItemType fill = (ItemType::Bread != t.get)
+                                      ? ItemType::Bread
+                                      : ItemType::Water; // never pay, never
+                                                         // the output
+            Inventory inv;
+            inv.slots[0] = {t.pay, t.payCount + 2, 0};
+            const ShopTradeResult ok = tradeAtShop(inv, t);
+            int paid = 0, gained = 0;
+            for (const ItemStack& st : inv.slots) {
+                if (st.type == t.pay)
+                    paid += st.count;
+                if (st.type == t.get)
+                    gained += st.count;
+            }
+            check(ok == ShopTradeResult::Ok && paid == 2 &&
+                      gained == t.getCount,
+                  "trade: spends exactly payCount and yields exactly getCount");
+
+            Inventory shortInv;
+            shortInv.slots[0] = {t.pay, t.payCount - 1, 0};
+            const ShopTradeResult shortRes = tradeAtShop(shortInv, t);
+            check(shortRes == ShopTradeResult::NoMaterials &&
+                      shortInv.slots[0].count == t.payCount - 1 &&
+                      have(shortInv, t.get) == 0,
+                  "trade: short materials are refused with the bag untouched");
+
+            Inventory fullInv;
+            fullInv.slots[0] = {t.pay, t.payCount, 0};
+            for (int i = 1; i < INV_SLOTS; ++i)
+                fullInv.slots[static_cast<std::size_t>(i)] = {fill, 1, 0};
+            const ShopTradeResult fullRes = tradeAtShop(fullInv, t);
+            check(fullRes == ShopTradeResult::NoSpace &&
+                      have(fullInv, t.pay) == t.payCount &&
+                      have(fullInv, t.get) == 0,
+                  "trade: a full bag refuses with NO half-trade");
+        }
+    }
+
     // ── Clinic triage cot: the clinic's second verb ─────────────────────
     // Same clearance law as the altar: only clinics have a cot, every plan
     // has one, and it never sits inside a wall, a chest or the exit lane.
@@ -2371,6 +2547,111 @@ int Game::contentSelfTest() {
         }
     }
 
+    // (i) THE TRADER'S DIALOGUE — the offer row and its receipt, as pixels.
+    //     The gold row is the screen PROMISING "press T and this happens"
+    //     (rule 1), so it is pinned through renderGameAndPause's real
+    //     call-site the same way (h) pins the map: painted for the trader,
+    //     absent for a survivor (A/B over the same box geometry), and the
+    //     T press's receipt toast must then paint OVER the still-open box —
+    //     that last part exists only because the Dialogue render branch
+    //     draws drawToast; delete that line and this band goes dark while
+    //     the trade still silently succeeds.
+    if (!uiFontOk_) {
+        std::printf("[content] SKIP trader dialogue pixels: no UI font\n");
+    } else {
+        generateNPCs(npcs_); // deterministic — same rows B9 read
+        int tr = -1, nt = -1;
+        for (int i = 0; i < static_cast<int>(npcs_.size()); ++i) {
+            if (npcs_[static_cast<std::size_t>(i)].id == NPC_TRADER) {
+                if (tr < 0)
+                    tr = i;
+            } else if (nt < 0) {
+                nt = i;
+            }
+        }
+        check(tr >= 0 && nt >= 0,
+              "the world holds a trader AND a survivor to compare");
+        if (tr >= 0 && nt >= 0) {
+            const auto frame = [&]() {
+                renderGameAndPause(1.f / 60.f);
+                sf::Texture cap(window_.getSize());
+                cap.update(window_);
+                return cap.copyToImage();
+            };
+            // "Any pixel in this band matches" probes, same shape as (h)'s:
+            // gold = the offer row's ink (255,214,110) at y 610..630 (the
+            // box's line text ends ~600, the footer starts at 640 — the
+            // bands cannot collide), white = the toast's ink at y 676..700
+            // (below the box's 670, where modalDim leaves only dark).
+            const auto band = [](const sf::Image& im, float x0, float y0,
+                                 float x1, float y1,
+                                 bool (*match)(const sf::Color&)) {
+                const sf::Vector2u sz = im.getSize();
+                for (unsigned y = static_cast<unsigned>(y0);
+                     y < static_cast<unsigned>(y1) && y < sz.y; ++y)
+                    for (unsigned x = static_cast<unsigned>(x0);
+                         x < static_cast<unsigned>(x1) && x < sz.x; ++x)
+                        if (match(im.getPixel({x, y})))
+                            return true;
+                return false;
+            };
+            const auto gold = [](const sf::Color& c) {
+                // Text pixels are the exact fill; only antialiasing can
+                // drift them, so the window is tight. White line text
+                // (232,236,240) and the amber footer (240,210,120) both
+                // fail r >= 250 — and sit outside the band besides.
+                return c.r >= 250 && c.g >= 195 && c.g <= 233 && c.b >= 85 &&
+                       c.b <= 135;
+            };
+            const auto nearWhite = [](const sf::Color& c) {
+                return c.r >= 225 && c.g >= 225 && c.b >= 225 &&
+                       std::max({c.r, c.g, c.b}) -
+                               std::min({c.r, c.g, c.b}) <=
+                           12;
+            };
+            constexpr float GX0 = 84.f, GX1 = 480.f, GY0 = 606.f,
+                            GY1 = 630.f;
+            constexpr float TX0 = 300.f, TX1 = 500.f, TY0 = 676.f,
+                            TY1 = 700.f;
+
+            // The trade must have materials to spend (the last block before
+            // the PASS line — nothing downstream reads the bag).
+            inv_ = Inventory{};
+            const ShopTrade offer = npcTradeOffer(npcs_[static_cast<std::size_t>(tr)]);
+            inv_.slots[0] = {offer.pay, offer.payCount + 1, 0};
+            toastTimer_ = 0.f;
+
+            talkNpcIdx_ = tr;
+            uiMode_ = UiModal::Dialogue;
+            const sf::Image dealer = frame();
+            check(band(dealer, GX0, GY0, GX1, GY1, gold),
+                  "the trader's dialogue paints the gold offer row");
+
+            talkNpcIdx_ = nt;
+            const sf::Image plain = frame();
+            check(!band(plain, GX0, GY0, GX1, GY1, gold),
+                  "a survivor's dialogue paints no offer row (A/B)");
+
+            // The REAL T press through the real dispatch, then the receipt
+            // must be visible while the box is still up (gold still painted
+            // behind it = the dialogue never closed).
+            talkNpcIdx_ = tr;
+            handleModalKey(sf::Keyboard::Key::T);
+            check(uiMode_ == UiModal::Dialogue,
+                  "T on the trader keeps the dialogue open");
+            const sf::Image traded = frame();
+            check(band(traded, TX0, TY0, TX1, TY1, nearWhite),
+                  "the trade's receipt toast paints over the dialogue");
+            check(band(traded, GX0, GY0, GX1, GY1, gold),
+                  "…while the offer row stays on screen");
+
+            uiMode_ = UiModal::None;
+            talkNpcIdx_ = -1;
+            toastTimer_ = 0.f;
+            inv_ = Inventory{};
+        }
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
@@ -2378,7 +2659,8 @@ int Game::contentSelfTest() {
                     "workshop repair, clinic cot, infected body types, "
                     "bear-trap + campfire + molotov recipes, Placeable/"
                     "Throwable chips, daily airdrop, airdrop guards, "
-                    "airdrop compass, guard surfaces, map looted dots)\n");
+                    "airdrop compass, guard surfaces, map looted dots, "
+                    "trader dialogue)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

@@ -768,7 +768,8 @@ void drawStoryPage(sf::RenderWindow& window, const sf::Font& font,
 // a counter + key hint. The line is clamped by the caller, so an out-of-range
 // cursor cannot draw empty space.
 void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
-                  bool fontOk, Lang lang, const NPCDialogue& d, int line) {
+                  bool fontOk, Lang lang, const NPCDialogue& d, int line,
+                  const ShopTrade& offer) {
     modalDim(window, 200);
     if (!fontOk)
         return;
@@ -789,6 +790,24 @@ void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
 
     textMid(window, font, zh ? d.linesZh[idx] : d.linesEn[idx], 18,
             sf::Color(232, 236, 240), WIN_W * 0.5f, boxY + 58.f);
+
+    // The trader's barter row: GOLD, and nothing else in this box is (name
+    // cyan, line white, counter/footer grey) — so the colour alone says
+    // "this line is a deal". It carries its own key ("T"), so the box
+    // promises what the press does (rule 1), and it draws ONLY when an
+    // offer exists: a survivor's dialogue never shows a trade it can't
+    // honour (the content gate's A/B pins both halves).
+    if (offer.valid) {
+        const ItemDef& pd = itemDef(offer.pay);
+        const ItemDef& gd = itemDef(offer.get);
+        textLeft(window, font,
+                 (zh ? std::string("T 交易：") : std::string("T trade: ")) +
+                     std::to_string(offer.payCount) + " " +
+                     (zh ? pd.nameZh : pd.nameEn) + " → " +
+                     std::to_string(offer.getCount) + " " +
+                     (zh ? gd.nameZh : gd.nameEn),
+                 14, sf::Color(255, 214, 110), 84.f, boxY + 90.f);
+    }
 
     const std::string counter = std::to_string(idx + 1) + " / " +
                                 std::to_string(d.lineCount);

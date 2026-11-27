@@ -604,9 +604,12 @@ void drawChestPanel(
 
 // ── NPC dialogue box ─────────────────────────────────────────────────
 // One speaker at a time: name line, the current dialogue line, a page
-// counter and the key hint. Drawn over the frozen run.
+// counter and the key hint. `offer` (valid only for the trader) adds the
+// gold barter row between the line and the footer — the row IS the promise
+// that T executes, so it draws only when a deal exists.
 void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
-                  bool fontOk, Lang lang, const NPCDialogue& d, int line);
+                  bool fontOk, Lang lang, const NPCDialogue& d, int line,
+                  const ShopTrade& offer);
 
 // ── Victory overlay (GameState::Won; drawn last, no clear) ────────────
 void drawWinOverlay(sf::RenderWindow& window, const sf::Font& font,

@@ -471,6 +471,24 @@ constexpr ShopDeal kShopDeals[] = {
     {ItemType::Plank,      4, ItemType::CannedFood},
 };
 
+// The wandering trader's four deals. DIFFERENTIATED from the counter on
+// purpose (two vendors selling the same four supplies would be one vendor
+// with extra steps): the outputs here are disjoint from kShopDeals' four —
+// poultice/molotov/bread/water vs bandage/medkit/antiseptic/canned-food —
+// and every pay type is a hoardable material, which is exactly what the
+// trader's own dialogue tells you to stockpile ("布和木板多囤些").
+// Prices follow the counter's rule 2 law: ABOVE the equivalent craft where
+// one exists (poultice: 2 Herb -> 3 Herb; molotov: 1 Alcohol + 1 Cloth ->
+// 2 Alcohol — you keep your cloth but pay for the convenience), and the two
+// no-recipe supplies (bread, water — loot only, like the counter's medkit
+// and canned food) are priced as a detour, not a shortcut.
+constexpr ShopDeal kTraderDeals[] = {
+    {ItemType::Herb,       3, ItemType::Poultice},
+    {ItemType::Alcohol,    2, ItemType::Molotov},
+    {ItemType::Plank,      3, ItemType::Bread},
+    {ItemType::Cloth,      4, ItemType::Water},
+};
+
 } // namespace
 
 ShopTrade shopTradeOffer(const Building& b) {
@@ -520,6 +538,28 @@ ShopTradeResult tradeAtShop(Inventory& inv, const ShopTrade& t) {
         return ShopTradeResult::NoMaterials;
     return craftRecipe(inv, r) ? ShopTradeResult::Ok
                               : ShopTradeResult::NoSpace;
+}
+
+ShopTrade npcTradeOffer(const NPC& n) {
+    ShopTrade t;
+    if (n.id != NPC_TRADER)
+        return t; // everyone else just talks — no offer to show or execute
+
+    // Position picks the deal, exactly like the shop counter's building
+    // hash: the trader stands still, so the room they were generated into
+    // IS their stock. Deterministic, no save field, unlimited visits just
+    // convert the same materials the same way.
+    const std::uint32_t h = hash32(static_cast<std::uint32_t>(
+        static_cast<int>(n.x) * 31 + static_cast<int>(n.y) * 17 + 0x7ADEu));
+    const ShopDeal& d =
+        kTraderDeals[h % (sizeof(kTraderDeals) / sizeof(*kTraderDeals))];
+
+    t.valid = true;
+    t.pay = d.pay;
+    t.payCount = d.basePrice;
+    t.get = d.get;
+    t.getCount = 1;
+    return t;
 }
 
 // The counter stands on open floor in front of the shop's real shelf/island

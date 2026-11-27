@@ -258,17 +258,11 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 enterBuilding(buildingIdx_);
                 return;
             } else if (talkNpcIdx_ >= 0) {
-                // Standing on a survivor: TALK. Priority is deliberate —
-                // loot is the fast verb, conversation is the deliberate one,
-                // and using an item by accident mid-sentence would burn a
-                // medkit for nothing. state_ = Pause freezes the run so the
-                // world cannot act while the box is up (same contract as the
-                // craft panel).
-                uiMode_ = UiModal::Dialogue;
-                state_  = GameState::Pause;
-                if (talkNpcIdx_ < static_cast<int>(npcs_.size()))
-                    npcs_[talkNpcIdx_].talked = true;
-                audio_.play(Sfx::Confirm, 1.f);
+                // Standing on a survivor: TALK (the body lives in
+                // startTalk() so the screenshot hook can knock on the same
+                // door). Below loot/containers for the same reason they
+                // rank above each other — the deliberate action goes last.
+                startTalk();
             } else if (inv_.selected >= 0 && inv_.selected < HOTBAR_SLOTS &&
                        itemPlaceable(inv_.slots[inv_.selected].type)) {
                 // A placeable in hand: E sets it down (outdoors). Below the

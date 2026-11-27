@@ -352,6 +352,21 @@ void Game::activatePauseEntry(int id) {
 }
 
 // ── Modal keys: ONLY the ways out ─────────────────────────────────────
+// Standing on a survivor: TALK. Priority in game_input's E chain is
+// deliberate — loot is the fast verb, conversation is the deliberate one,
+// and using an item by accident mid-sentence would burn a medkit for
+// nothing. state_ = Pause freezes the run so the world cannot act while
+// the box is up (same contract as the craft panel). Extracted from that
+// chain so the APOC_UI=dialogue screenshot presses the SAME door.
+void Game::startTalk() {
+    if (talkNpcIdx_ < 0 || talkNpcIdx_ >= static_cast<int>(npcs_.size()))
+        return;
+    uiMode_ = UiModal::Dialogue;
+    state_  = GameState::Pause;
+    npcs_[static_cast<std::size_t>(talkNpcIdx_)].talked = true;
+    audio_.play(Sfx::Confirm, 1.f);
+}
+
 // Every list in this game is now mouse-driven (the pointer row IS the
 // selection), so a modal's key handler is down to Esc — plus the "press any
 // key" contracts of the narration and of dialogue, where a key is not a
@@ -421,6 +436,10 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
 
     // ── Dialogue: ANY key advances; the last line's any-key ENDS it. Esc
     //    closes at any time. Both exits reset the cursor (closeDialogue).
+    //    EXCEPTION: T on a dealer TRADES — it is the offer row's own key,
+    //    so it must not also advance the line (one press, one action) and
+    //    never ends the conversation (you can barter on the last page).
+    //    On anyone else T is just a key: the any-key contract holds.
     if (uiMode_ == UiModal::Dialogue) {
         if (key == K::Escape) {
             closeDialogue();
@@ -431,6 +450,10 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
             return;
         }
         NPC& n = npcs_[talkNpcIdx_];
+        if (key == K::T && npcTradeOffer(n).valid) {
+            useNpcTrade(); // receipt toast, same line, box stays up
+            return;
+        }
         const int count = npcDialogue(n.id).lineCount;
         if (count <= 0 || n.line >= count - 1) {
             closeDialogue(); // last line: the survivor is done

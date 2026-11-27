@@ -578,6 +578,40 @@ int Game::run() {
             }
         }
 
+        // APOC_TALK_TRADER=1: walk the run ONTO the wandering trader so the
+        // real updateNPCTalk() posts talkNpcIdx_ every frame and APOC_UI's
+        // dialogue arm can press the REAL E door (startTalk) through the
+        // real proximity scan. Nothing is faked: no talkNpcIdx_ is written
+        // and no uiMode_ is poked — a player who walked there sees exactly
+        // this. 45 frames before uiN, same camera-catch-up cadence as the
+        // guards hook, because APOC_UI's modal freezes updateGame at uiN.
+        if (const char* tt = std::getenv("APOC_TALK_TRADER");
+            tt && *tt && *tt != '0' && uiN >= 45 && frameIdx + 45 == uiN &&
+            uiMode_ == UiModal::None) {
+            if (state_ != GameState::Game)
+                startRun();
+            int pick = -1;
+            for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
+                if (npcs_[static_cast<std::size_t>(i)].id == NPC_TRADER) {
+                    pick = i;
+                    break;
+                }
+            if (pick >= 0) {
+                const NPC& n = npcs_[static_cast<std::size_t>(pick)];
+                inBuilding_ = -1; // survivors stand outdoors
+                // Centre the player's reach square ON the trader's box —
+                // the exact overlap updateNPCTalk() looks for.
+                player_.x = n.x + ITEM_BOX * 0.5f;
+                player_.y =
+                    n.y + ITEM_BOX * 0.5f - sprites_.drawHeight() * 0.5f;
+                std::cout << "[dialogue] trader hook: walked to NPC " << pick
+                          << std::endl;
+            } else {
+                std::cout << "[dialogue] trader hook: NO TRADER in this world"
+                          << std::endl;
+            }
+        }
+
         // APOC_UI: arm the save-system UI once, before this frame's update.
         // state_ decides where it lands (menu → over the menu, autostart →
         // over the pause list), so both surfaces can be photographed.
@@ -659,11 +693,46 @@ int Game::run() {
                 std::cout << "[ui] world map armed (day " << days_
                           << ", crate room from airdropPos(" << airdropDay_
                           << "))" << std::endl;
+            } else if (std::strcmp(uiEnv, "dialogue") == 0) {
+                // The trader's dialogue over the live run, opened by the
+                // REAL talk door (the E branch extracted as startTalk) after
+                // APOC_TALK_TRADER walked us onto them — so the shot can
+                // only show a state a player reaches: proximity scan → E →
+                // box. Stock ALL four currencies the trader table takes
+                // (the deal depends on where they stand) so the T press
+                // below executes a real trade and the shot carries the
+                // receipt toast over the offer row.
+                if (state_ != GameState::Game)
+                    startRun();
+                for (int i = 0; i < 5; ++i) {
+                    inv_.add(ItemType::Herb, -1);
+                    inv_.add(ItemType::Alcohol, -1);
+                    inv_.add(ItemType::Plank, -1);
+                    inv_.add(ItemType::Cloth, -1);
+                }
+                // Only knock when the REAL preconditions hold (the same
+                // ones game_input's E chain reads): loot underfoot would
+                // swallow the press, so pressing blind would photograph a
+                // lie either way.
+                if (talkNpcIdx_ >= 0 && pickupIdx_ < 0 && chestIdx_ < 0)
+                    onKeyPressed(sf::Keyboard::Key::E);
+                std::cout << "[ui] dialogue armed (talk target: "
+                          << talkNpcIdx_ << ", mode: "
+                          << static_cast<int>(uiMode_) << ")" << std::endl;
             }
         }
         if (uiEnv && std::strcmp(uiEnv, "load") == 0 &&
             frameIdx == uiN + 30 && uiMode_ == UiModal::Browser)
             loadBrowserSlot(); // Enter-equivalent on the selected row
+
+        // APOC_UI=dialogue, two frames before the shot: press T — the offer
+        // row's OWN key, through handleModalKey's real dispatch — so the
+        // frame carries both halves of the feature: the gold offer row and
+        // the receipt toast it promised. A failed trade would photograph
+        // its refusal toast instead, which is also the truth.
+        if (uiEnv && std::strcmp(uiEnv, "dialogue") == 0 &&
+            frameIdx == uiN + 1 && uiMode_ == UiModal::Dialogue)
+            handleModalKey(sf::Keyboard::Key::T);
 
         // APOC_TOD per-frame re-pin: BEFORE updateGame (which advances the
         // clock), while the variable is set — validation-only, zero effect

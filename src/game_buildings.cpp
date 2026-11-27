@@ -139,11 +139,33 @@ bool Game::useShopCounter() {
         return true;
     const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
     const ShopTrade t = shopTradeOffer(bd);
+    shopTradeReceipt(t, tradeAtShop(inv_, t));
+    return true;
+}
+
+// The trader's T: same atomic tradeAtShop, same receipt as the counter's E.
+// Kept as its own entry (rather than folded into useShopCounter) because the
+// TARGET differs — a building's counter vs the survivor standing in front of
+// you — but the outcome copy and the sound are one function on purpose.
+bool Game::useNpcTrade() {
+    if (talkNpcIdx_ < 0 || talkNpcIdx_ >= static_cast<int>(npcs_.size()))
+        return false;
+    const ShopTrade t = npcTradeOffer(npcs_[static_cast<std::size_t>(talkNpcIdx_)]);
+    if (!t.valid)
+        return false; // not the trader: there is no deal to refuse
+    shopTradeReceipt(t, tradeAtShop(inv_, t));
+    return true;
+}
+
+// Toast + sound for one barter outcome. The dialogue box occupies y 520..670
+// and the toast paints at y 678 (see drawToast), so a receipt read OVER an
+// open dialogue never covers the offer row it confirms.
+void Game::shopTradeReceipt(const ShopTrade& t, ShopTradeResult r) {
     const auto itemName = [&](ItemType it) {
         const ItemDef& d = itemDef(it);
         return lang_ == Lang::ZH ? d.nameZh : d.nameEn;
     };
-    switch (tradeAtShop(inv_, t)) {
+    switch (r) {
         case ShopTradeResult::Ok:
             toast_ = lang_ == Lang::ZH
                          ? std::string("以物易物：") + std::to_string(t.payCount) +
@@ -178,7 +200,6 @@ bool Game::useShopCounter() {
             audio_.play(Sfx::Fail, 1.f);
             break;
     }
-    return true;
 }
 
 // ── Warehouse salvage press: target + scrap action ────────────────────

@@ -145,6 +145,12 @@ private:
     bool useWorkbench();                  // E at the bench: repair selected weapon
     void updateShopTarget();              // shop barter counter under the player
     bool useShopCounter();                // E at the counter: trade, or explain
+    bool useNpcTrade();                   // T in a trader's dialogue: trade, or explain
+    // One receipt painter for BOTH barter paths (counter E, trader T): the
+    // ShopTradeResult decides the toast copy and the sound, so the two
+    // vendors can never drift into saying different things about the same
+    // atomic outcome.
+    void shopTradeReceipt(const ShopTrade& t, ShopTradeResult r);
     void updateSalvageTarget();           // warehouse salvage press under player
     bool useSalvagePress();               // E at the press: scrap selected weapon
     void updateVigilTarget();             // chapel vigil altar under the player
@@ -240,6 +246,9 @@ private:
     // transient UI, never a GameState of its own.
     void openCraftModal();
     void closeCraftModal();
+    // NPC dialogue: the E-on-a-survivor body, extracted so the screenshot
+    // hook can press the SAME entry point instead of poking uiMode_.
+    void startTalk();
     void craftSelected(int visibleRow); // Enter/click: craft or say why not
     // World map (Tab): read-only reference over the frozen run; any key or
     // click closes it (same contract as the craft panel, opposite content).

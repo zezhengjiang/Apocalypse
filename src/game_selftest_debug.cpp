@@ -266,6 +266,102 @@ int Game::debugSelfTest() {
         }
     }
 
+    // ── The trader's T: a real barter inside the dialogue ─────────────────
+    // The gold offer row PROMISES "T trades", so T must execute exactly one
+    // atomic trade (receipt toast, same line, box stays up), a refusal must
+    // still leave a receipt, and on anyone else T must keep the any-key
+    // advance contract the footer still advertises (rule 1: every key the
+    // screen names does the one thing it says, and nothing else changes
+    // meaning). ──
+    {
+        generateNPCs(npcs_);
+        groundItems_.clear(); // no loot competing for the talk target
+        int tr = -1;
+        for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
+            if (npcs_[static_cast<std::size_t>(i)].id == NPC_TRADER) {
+                tr = i;
+                break;
+            }
+        check(tr >= 0, "the deterministic world generates a trader");
+        if (tr >= 0) {
+            player_.x = npcs_[static_cast<std::size_t>(tr)].x;
+            player_.y = npcs_[static_cast<std::size_t>(tr)].y;
+            updateNPCTalk();
+            check(talkNpcIdx_ == tr, "standing on the trader targets them");
+
+            const ShopTrade offer = npcTradeOffer(npcs_[static_cast<std::size_t>(tr)]);
+            check(offer.valid, "the trader publishes an offer to press T on");
+
+            // Happy path: stock price + 2 so the Ok branch must spend
+            // exactly payCount and leave the +2 behind.
+            inv_ = Inventory{};
+            for (int i = 0; i < offer.payCount + 2; ++i)
+                inv_.add(offer.pay, -1);
+            uiMode_ = UiModal::Dialogue;
+            state_  = GameState::Pause;
+            npcs_[static_cast<std::size_t>(tr)].line = 0;
+            toastTimer_ = 0.f;
+            handleModalKey(K::T);
+            int payLeft = 0, got = 0;
+            for (const ItemStack& st : inv_.slots) {
+                if (st.type == offer.pay) payLeft += st.count;
+                if (st.type == offer.get) got += st.count;
+            }
+            check(uiMode_ == UiModal::Dialogue && state_ == GameState::Pause,
+                  "T trades WITHOUT closing the dialogue");
+            check(npcs_[static_cast<std::size_t>(tr)].line == 0,
+                  "T does not advance the line (one press, one action)");
+            check(payLeft == 2 && got == offer.getCount,
+                  "T spends exactly payCount and yields exactly getCount");
+            check(toastTimer_ > 0.f, "T leaves a receipt toast to read");
+
+            // Refusal: an empty bag → NoMaterials, receipt still painted,
+            // bag untouched (atomic, same law B6 pins for the counter).
+            inv_ = Inventory{};
+            toastTimer_ = 0.f;
+            handleModalKey(K::T);
+            check(toastTimer_ > 0.f,
+                  "a refusal still leaves a receipt to read");
+            check(uiMode_ == UiModal::Dialogue &&
+                      npcs_[static_cast<std::size_t>(tr)].line == 0,
+                  "a refusal keeps the box up on the same line");
+
+            // The LAST line: T still trades (barter on the last page is
+            // legal) and must not END the conversation.
+            inv_ = Inventory{};
+            for (int i = 0; i < offer.payCount + 2; ++i)
+                inv_.add(offer.pay, -1);
+            npcs_[static_cast<std::size_t>(tr)].line =
+                npcDialogue(npcs_[static_cast<std::size_t>(tr)].id).lineCount - 1;
+            handleModalKey(K::T);
+            got = 0;
+            for (const ItemStack& st : inv_.slots)
+                if (st.type == offer.get) got += st.count;
+            check(got == offer.getCount && uiMode_ == UiModal::Dialogue,
+                  "T on the LAST line trades and stays open");
+            handleModalKey(K::Escape);
+            check(uiMode_ == UiModal::None && state_ == GameState::Game,
+                  "Esc still closes after a trade");
+
+            // Anyone else: T is just a key — the footer's "any key" contract
+            // must hold for non-dealers (recast row 0 so the check cannot
+            // accidentally land on another trader, and RE-STAND on them so
+            // the real scan retargets talkNpcIdx_ the way play would).
+            npcs_[0].id = NPC_SETTLER;
+            player_.x = npcs_[0].x;
+            player_.y = npcs_[0].y;
+            updateNPCTalk();
+            check(talkNpcIdx_ == 0, "re-standing on row 0 retargets it");
+            uiMode_ = UiModal::Dialogue;
+            state_  = GameState::Pause;
+            npcs_[0].line = 0;
+            handleModalKey(K::T);
+            check(uiMode_ == UiModal::Dialogue && npcs_[0].line == 1,
+                  "T on a non-dealer ADVANCES like any other key");
+            handleModalKey(K::Escape);
+        }
+    }
+
     // ── NPC highlight geometry: the frame must cover the FIGURE. It used to
     //    be the 26 px interaction box, which framed only the survivor's legs
     //    (reported from play: "只有下半身有个方框"). ──
@@ -662,7 +758,7 @@ int Game::debugSelfTest() {
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
                     "session-only flag, materials x4, dbl-click gather, "
-                    "controls page, world map)\n");
+                    "controls page, world map, trader T barter)\n");
     else
         std::printf("[debug] FAIL (%d check(s) failed)\n", fails);
     window_.close();
