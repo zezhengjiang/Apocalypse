@@ -247,13 +247,28 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
         }
 
     // Buildings: one dot per footprint (their room hash put them there; the
-    // map owes no more truth than the world shows from above).
+    // map owes no more truth than the world shows from above). The dot's
+    // BRIGHTNESS is the room's looted state, the same `cleared` the world
+    // renders as an open lid and the save carries both ways (v13's name
+    // list, v21's partial block): bright = still worth entering (never
+    // entered, or entered with loot left — both rooms pay), dim = you
+    // carried it all off. Planning a route over the map can then skip the
+    // husks without re-checking every door, and the legend names the dim
+    // state so the symbol is never a silent convention.
+    //
+    // The spent colour is OPAQUE on purpose: the legend swatch below is the
+    // SAME bytes, and a translucent dot would blend into the district floor
+    // and read differently on the panel — one dim colour, both surfaces
+    // (the amber crate's rule, the guard ring's rule, now this one).
     for (const Building& b : buildings) {
         const int c = std::min(N - 1, static_cast<int>(b.x / ROOM_PX));
         const int r = std::min(N - 1, static_cast<int>(b.y / ROOM_PX));
+        const bool spent = b.cleared; // enterBuilding regenerates anything
+                                      // else, so cleared == "nothing left"
         rect(MAP_X + c * CELL + CELL * 0.30f,
              MAP_Y + r * CELL + CELL * 0.30f, CELL * 0.4f, CELL * 0.4f,
-             sf::Color(228, 228, 236, 235));
+             spent ? sf::Color(96, 96, 108)
+                   : sf::Color(228, 228, 236, 235));
     }
 
     // The daily supply crate: one amber box on its room, drawn ABOVE the
@@ -315,52 +330,62 @@ void drawMapPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     ui_draw::textMid(window, font, line, 18, tagColor(d.tag),
                      WIN_W * 0.5f, MAP_Y + N * CELL + 14.f);
 
-    // Legend: SIX keys on one row. Every swatch sits 20 px left of where it
-    // sat before the guard key joined — the row's right end used to be the
-    // "Airdrop" label at ~656, and a sixth key needs its own 12 px swatch
-    // plus the label, so the whole row shifted to keep the last glyph
-    // inside the 720 px panel (at the old x it pushed EN "Guards" past
-    // x = 760 and off the panel edge).
+    // Legend: SEVEN keys on one row. The seventh (the dim "spent" building
+    // dot) arrived after the guard key had already pushed the row's right
+    // end to ~738 inside a panel that stops at 760, so the whole row was
+    // retightened: 12 px swatch→label→next-swatch padding, first swatch at
+    // 154 — every position below is sized so the WIDER (EN) label of each
+    // key clears the next swatch by ≥ 5 px, and the row lands inside the
+    // panel in both languages (ZH ends ~734, EN ~744; the close line below
+    // keeps its 34 px band).
     const float ly = MAP_Y + N * CELL + 44.f;
-    rect(160.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 236, 90));
+    rect(154.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 236, 90));
     ui_draw::textLeft(window, font, zh ? "你" : "You", 15,
-                      sf::Color(232, 232, 238), 180.f, ly + 3.f);
-    rect(248.f, ly + 4.f, 12.f, 12.f, sf::Color(228, 228, 236, 235));
+                      sf::Color(232, 232, 238), 182.f, ly + 3.f);
+    rect(218.f, ly + 4.f, 12.f, 12.f, sf::Color(228, 228, 236, 235));
     ui_draw::textLeft(window, font, zh ? "建筑" : "Building", 15,
-                      sf::Color(232, 232, 238), 268.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 246.f, ly + 3.f);
     sf::RectangleShape sRing({12.f, 12.f});
-    sRing.setPosition({376.f, ly + 4.f});
+    sRing.setPosition({324.f, ly + 4.f});
     sRing.setFillColor(sf::Color::Transparent);
     sRing.setOutlineColor(tagColor(DistrictTag::Safe));
     sRing.setOutlineThickness(2.f);
     window.draw(sRing);
     ui_draw::textLeft(window, font, zh ? "安全区" : "Safe", 15,
-                      sf::Color(232, 232, 238), 396.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 352.f, ly + 3.f);
     sf::RectangleShape hRing({12.f, 12.f});
-    hRing.setPosition({492.f, ly + 4.f});
+    hRing.setPosition({409.f, ly + 4.f});
     hRing.setFillColor(sf::Color::Transparent);
     hRing.setOutlineColor(tagColor(DistrictTag::Hazard));
     hRing.setOutlineThickness(2.f);
     window.draw(hRing);
     ui_draw::textLeft(window, font, zh ? "污染区" : "Hazard", 15,
-                      sf::Color(232, 232, 238), 512.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 437.f, ly + 3.f);
     // The airdrop crate: the same amber box the grid draws, so the legend
     // and the marker read as ONE object.
-    rect(584.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 170, 60));
+    rect(495.f, ly + 4.f, 12.f, 12.f, sf::Color(255, 170, 60));
     ui_draw::textLeft(window, font, zh ? "空投" : "Airdrop", 15,
-                      sf::Color(232, 232, 238), 604.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 523.f, ly + 3.f);
     // …and the watch: the SAME red ring the grid puts around a guarded
     // crate, so the legend names the symbol the map actually uses. Drawn
     // unconditionally like every other key — it is the vocabulary row, and
     // on a haven day the ring simply has no referent on the grid.
     sf::RectangleShape gRing({12.f, 12.f});
-    gRing.setPosition({673.f, ly + 4.f});
+    gRing.setPosition({588.f, ly + 4.f});
     gRing.setFillColor(sf::Color::Transparent);
     gRing.setOutlineColor(AIRDROP_GUARD_RED);
     gRing.setOutlineThickness(2.f);
     window.draw(gRing);
     ui_draw::textLeft(window, font, zh ? "守卫" : "Guards", 15,
-                      sf::Color(232, 232, 238), 693.f, ly + 3.f);
+                      sf::Color(232, 232, 238), 616.f, ly + 3.f);
+    // The emptied building: the SAME dim bytes the grid dots a cleared
+    // room with (one colour, both surfaces — the amber crate's rule), so
+    // "why is that dot grey?" has an answer on the row itself instead of
+    // needing the README. Unconditional like every key: vocabulary, not a
+    // state read of the world under it.
+    rect(676.f, ly + 4.f, 12.f, 12.f, sf::Color(96, 96, 108));
+    ui_draw::textLeft(window, font, zh ? "搜空" : "Spent", 15,
+                      sf::Color(232, 232, 238), 704.f, ly + 3.f);
 
     ui_draw::textMid(window, font,
                      zh ? "任意键 / 点击 关闭" : "Any key or click: close",

@@ -2070,9 +2070,12 @@ int Game::contentSelfTest() {
                 // block rings live on the 5×5 seams, outside this band.
                 const float ringX0 = ax - 11.f, ringX1 = ax - 7.f;
                 const float ringY0 = ay - 6.f, ringY1 = ay + 6.f;
-                // …and the legend's guard key (x 673, y ly+4, ly = 675),
-                // drawn unconditionally like every other legend key.
-                constexpr float LEG_X0 = 669.f, LEG_X1 = 689.f;
+                // …and the legend's guard key (x 588, y ly+4, ly = 675):
+                // the row re-tightened when the seventh "spent" key joined
+                // (it shifted LEFT 85 px from its six-key position at 673),
+                // so this band follows the layout, not a magic number.
+                // Drawn unconditionally like every other legend key.
+                constexpr float LEG_X0 = 584.f, LEG_X1 = 604.f;
                 constexpr float LEG_Y0 = 677.f, LEG_Y1 = 697.f;
                 // The chip's top-right corner: its RIGHT edge is pinned at
                 // WIN_W−16 in both frames (a suffix widens the chip from
@@ -2206,6 +2209,168 @@ int Game::contentSelfTest() {
         }
     }
 
+    // (h) THE MAP'S BUILDING DOTS — the looted state, as pixels. The world
+    //     already draws an emptied interior's chest with an open lid, and
+    //     the save carries both halves of the flag (v13's cleared list,
+    //     v21's partial block) — but the Tab map painted every footprint the
+    //     same bright dot, so the one surface you use to PLAN the next sweep
+    //     kept advertising rooms you had already carried out of (rule 1:
+    //     the map shows what is worth walking to). Pinned like (g): the real
+    //     flag through the real path (enter → strip → refresh → exit), the
+    //     paint through renderGameAndPause's real call-site, and the legend
+    //     key that NAMES the dim colour — the row must carry it BEFORE the
+    //     first clearing too (vocabulary, not state: the rule the airdrop
+    //     and guard keys already follow).
+    if (!uiFontOk_) {
+        std::printf("[content] SKIP map-dot pixels: no UI font\n");
+    } else {
+        const auto frame = [&]() {
+            renderGameAndPause(1.f / 60.f);
+            sf::Texture cap(window_.getSize());
+            cap.update(window_);
+            return cap.copyToImage();
+        };
+        // Logical coordinate → window pixel through the base view (identity
+        // on the 800×800 window), the same bridge (g) samples with.
+        const auto pxAt = [&](const sf::Image& im, float lx, float ly2) {
+            const sf::Vector2i p =
+                window_.mapCoordsToPixel({lx, ly2}, baseView_);
+            const auto cl = [](int v, unsigned hi) {
+                return static_cast<unsigned>(
+                    std::clamp(v, 0, static_cast<int>(hi) - 1));
+            };
+            return im.getPixel({cl(p.x, im.getSize().x),
+                                cl(p.y, im.getSize().y)});
+        };
+        // The dot's two colours as the renderer writes them: bright is the
+        // 235-alpha white blended over ANY district floor (the blend lands
+        // ≥ 209/208/205 — sampled, worst floor dirt (104,76,40)); spent is
+        // opaque (96,96,108) byte-true. The ±4 window and grain (±1.3/255)
+        // keep both honest: no floor (r≤104, but g 58–76), no ring (hazard
+        // g 96 fails the bright half, safe r 110 fails both), no amber
+        // (g 170, b 60), no crosshair (b 90) can satisfy either predicate.
+        const auto isBright = [](const sf::Color& c) {
+            return c.r >= 200 && c.g >= 195 && c.b >= 195;
+        };
+        const auto isSpent = [](const sf::Color& c) {
+            return c.r >= 92 && c.r <= 100 && c.g >= 92 && c.g <= 100 &&
+                   c.b >= 104 && c.b <= 112;
+        };
+        const auto band = [&](const sf::Image& im, float x0, float y0,
+                              float x1, float y1, const auto& pred) {
+            for (float y = y0; y <= y1; y += 1.f)
+                for (float x = x0; x <= x1; x += 1.f)
+                    if (pred(pxAt(im, x, y)))
+                        return true;
+            return false;
+        };
+        // drawMapPanel's grid math (ui.cpp), duplicated as (g) does: a dot
+        // covers CELL·(0.30..0.70) of its room cell, so a ±3 px band around
+        // the cell centre samples the dot and only the dot.
+        constexpr float MAP_X = 137.5f, MAP_Y = 106.f, CELL = 21.f;
+        check(buildings_.size() > 1, "the world has buildings to tell apart");
+        // TWO buildings, both away from the crate's cell (its amber box is
+        // drawn OVER any dot there): i0 gets emptied below, i1 is the
+        // never-entered control that must not dim with it.
+        int i0 = -1, i1 = -1;
+        {
+            const sf::Vector2f ap = airdropPos(airdropDay_);
+            const int cc =
+                std::min(ROOMS_N - 1, static_cast<int>(ap.x / ROOM_PX));
+            const int rr =
+                std::min(ROOMS_N - 1, static_cast<int>(ap.y / ROOM_PX));
+            int c0 = -1, r0 = -1;
+            for (int i = 0; i < static_cast<int>(buildings_.size()); ++i) {
+                const Building& b = buildings_[static_cast<std::size_t>(i)];
+                const int c = std::min(ROOMS_N - 1,
+                                       static_cast<int>(b.x / ROOM_PX));
+                const int r = std::min(ROOMS_N - 1,
+                                       static_cast<int>(b.y / ROOM_PX));
+                if (c == cc && r == rr)
+                    continue; // the crate box would hide this dot
+                if (i0 < 0) {
+                    i0 = i;
+                    c0  = c;
+                    r0  = r;
+                } else if (c != c0 || r != r0) {
+                    i1 = i;
+                    break;
+                }
+            }
+        }
+        check(i0 >= 0 && i1 >= 0, "two map buildings sit off the crate cell");
+        if (i0 >= 0 && i1 >= 0) {
+            const auto cellCentre = [&](int i, float& cx, float& cy) {
+                const Building& b = buildings_[static_cast<std::size_t>(i)];
+                const int c = std::min(ROOMS_N - 1,
+                                       static_cast<int>(b.x / ROOM_PX));
+                const int r = std::min(ROOMS_N - 1,
+                                       static_cast<int>(b.y / ROOM_PX));
+                cx = MAP_X + static_cast<float>(c) * CELL + CELL * 0.5f;
+                cy = MAP_Y + static_cast<float>(r) * CELL + CELL * 0.5f;
+            };
+            float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f;
+            cellCentre(i0, x0, y0);
+            cellCentre(i1, x1, y1);
+            // The legend's seventh swatch (x 676, y ly+4 = 679, 12×12 —
+            // ly = 106 + 525 + 44 = 675), sampled on its interior.
+            constexpr float LG_X0 = 678.f, LG_X1 = 686.f;
+            constexpr float LG_Y0 = 681.f, LG_Y1 = 689.f;
+
+            hudAlpha_  = 255.f;
+            toastTimer_ = 0.f; // nothing owed on these frames — the map's
+            badgeTimer_ = 0.f; // contract is the dots, not the chrome
+            uiMode_ = UiModal::Map;
+            const sf::Image before = frame();
+            uiMode_ = UiModal::None;
+            check(band(before, x0 - 3.f, y0 - 3.f, x0 + 3.f, y0 + 3.f,
+                       isBright),
+                  "an untouched building's dot is bright on the map");
+            check(band(before, x1 - 3.f, y1 - 3.f, x1 + 3.f, y1 + 3.f,
+                       isBright),
+                  "the second building starts bright too");
+            check(band(before, LG_X0, LG_Y0, LG_X1, LG_Y1, isSpent),
+                  "the legend's spent key is on the row before any clearing");
+            // …and the KEY's own label sits with its swatch (batch 5's
+            // guard entry, retightened when the seventh key joined): the
+            // swatch could stay put while the word slides right onto the
+            // next key — a red sample alone would never see it. White text
+            // (232,232,238) on the panel floor (16,16,24); the band stops
+            // short of the spent swatch at 676.
+            check(band(before, 616.f, 678.f, 650.f, 692.f, isBright),
+                  "the guard key's label sits beside its swatch");
+
+            // The real path, in order: walk in (enterBuilding generates the
+            // interior), strip every slot, let the SAME refresh the container
+            // screen calls flag it, walk out. Nothing writes `cleared`
+            // directly — a player doing exactly this is what the map reads.
+            enterBuilding(i0);
+            {
+                Building& b = buildings_[static_cast<std::size_t>(i0)];
+                for (Chest& c : b.chests)
+                    for (ItemStack& st : c.slots)
+                        st = ItemStack{};
+                refreshBuildingCleared();
+                check(b.cleared,
+                      "stripping every chest flags the building cleared");
+            }
+            exitBuilding();
+            toastTimer_ = 0.f; // exitBuilding announces it; kept quiet for
+            badgeTimer_ = 0.f; // the same reason as above
+            uiMode_ = UiModal::Map;
+            const sf::Image after = frame();
+            uiMode_ = UiModal::None;
+            check(band(after, x0 - 3.f, y0 - 3.f, x0 + 3.f, y0 + 3.f, isSpent),
+                  "the cleared building's dot goes dim on the map");
+            check(band(after, x1 - 3.f, y1 - 3.f, x1 + 3.f, y1 + 3.f,
+                       isBright),
+                  "clearing one building dims only itself (control stays "
+                  "bright)");
+            check(band(after, LG_X0, LG_Y0, LG_X1, LG_Y1, isSpent),
+                  "the legend's spent key stays after the state changes");
+        }
+    }
+
     if (fails == 0)
         std::printf("[content] PASS (herb flavour law, recipe floor+invariants, "
                     "content recipes, poultice heal, rope/spear/antiseptic, "
@@ -2213,7 +2378,7 @@ int Game::contentSelfTest() {
                     "workshop repair, clinic cot, infected body types, "
                     "bear-trap + campfire + molotov recipes, Placeable/"
                     "Throwable chips, daily airdrop, airdrop guards, "
-                    "airdrop compass, guard surfaces)\n");
+                    "airdrop compass, guard surfaces, map looted dots)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

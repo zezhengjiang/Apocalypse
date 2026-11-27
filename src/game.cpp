@@ -528,6 +528,56 @@ int Game::run() {
                       << std::endl;
         }
 
+        // APOC_CLEAR_BUILDING=1: empty ONE real building the way a run does
+        // — enter (which generates the interior), strip every chest, let the
+        // SAME refreshBuildingCleared the container screen calls latch the
+        // flag, walk out — so the map can be PHOTOGRAPHED with its new
+        // two-tone dots: one dim "spent" footprint among the bright ones
+        // (rule 1: the photograph shows the state a player reaches, never a
+        // faked flag). Picks the first building off the crate's cell (its
+        // amber box is drawn OVER any dot there, exactly the content gate's
+        // rule). Fires 20 frames before uiN — same cadence as the empty
+        // hook — so APOC_UI=map opens AFTER the room was stripped.
+        if (const char* cb = std::getenv("APOC_CLEAR_BUILDING");
+            cb && *cb && *cb != '0' && uiN >= 20 && frameIdx + 20 == uiN &&
+            uiMode_ == UiModal::None) {
+            if (state_ != GameState::Game)
+                startRun();
+            if (inBuilding_ >= 0)
+                exitBuilding(); // never record interior coords as "outside"
+            const sf::Vector2f ap = airdropPos(airdropDay_);
+            const int cc =
+                std::min(ROOMS_N - 1, static_cast<int>(ap.x / ROOM_PX));
+            const int rr =
+                std::min(ROOMS_N - 1, static_cast<int>(ap.y / ROOM_PX));
+            int pick = -1;
+            for (int i = 0; i < static_cast<int>(buildings_.size()); ++i) {
+                const Building& b = buildings_[static_cast<std::size_t>(i)];
+                const int c = std::min(ROOMS_N - 1,
+                                       static_cast<int>(b.x / ROOM_PX));
+                const int r = std::min(ROOMS_N - 1,
+                                       static_cast<int>(b.y / ROOM_PX));
+                if (c != cc || r != rr) {
+                    pick = i;
+                    break;
+                }
+            }
+            if (pick >= 0) {
+                enterBuilding(pick);
+                Building& b = buildings_[static_cast<std::size_t>(pick)];
+                for (Chest& c : b.chests)
+                    for (ItemStack& st : c.slots)
+                        st = ItemStack{};
+                refreshBuildingCleared();
+                exitBuilding();
+                toastTimer_ = 0.f; // "Back outside" would paint over the map
+                                   // (toasts draw ABOVE open modals)
+                std::cout << "[map] clear hook: building " << pick
+                          << " stripped, cleared=" << (b.cleared ? 1 : 0)
+                          << std::endl;
+            }
+        }
+
         // APOC_UI: arm the save-system UI once, before this frame's update.
         // state_ decides where it lands (menu → over the menu, autostart →
         // over the pause list), so both surfaces can be photographed.
