@@ -223,6 +223,22 @@ int Game::contentSelfTest() {
         clearAllSaves();
     }
 
+    // ── 1d. Save v22: the Book survives a write/read ──────────────────
+    // The per-version REFUSAL half (a v21 file naming a book, rejected)
+    // lives in slotsSelfTest; here it is only write/read of the new value —
+    // the same shape the v9 round-trip above pins, for the librarian's item.
+    {
+        inv_ = Inventory{};
+        inv_.add(ItemType::Book, -1);
+        inv_.add(ItemType::Book, -1);
+        const bool wrote = writeNewSlot();
+        inv_ = Inventory{}; // scramble: only the file can restore this
+        const bool loaded = loadRun();
+        check(wrote && loaded && have(inv_, ItemType::Book) == 2,
+              "v22: books round-trip through a slot");
+        clearAllSaves();
+    }
+
     // ── 2. Craft-panel window pins: panelRowFirst's pure rule (draw, hover
     //    and click all derive from it), incl. the >CL_ROWS cursor bug this
     //    batch's fix batch killed. Needs an EMPTY bag for the first pin —
@@ -1370,6 +1386,157 @@ int Game::contentSelfTest() {
                       have(fullInv, t.get) == 0,
                   "trade: a full bag refuses with NO half-trade");
         }
+    }
+
+    // ── B10. The librarian's promise: a book loop that only drains ─────────
+    // The librarian's fourth line ("bring me an intact book and I'll trade
+    // you food for it") was a LIE until this batch — a promised trade with
+    // no item and no key behind it (rule 1). Now that it exists, the laws
+    // that keep it honest:
+    //   * SOURCED — a book can only be FOUND: no recipe outputs one, no
+    //     shop or NPC stocks one, only the Shelter tables roll them (safe
+    //     shelves are where an archive would have been rescued — and the
+    //     detour into the havens is exactly the errand the line asks for);
+    //   * EARNED  — the promise is worth the trip: 2 bread (16 hunger)
+    //     beats the single foraged bread (8) a Shelter room rolls anyway;
+    //   * SPENT   — implied by SOURCED: nothing mints a book, and bread
+    //     never becomes one, so the loop drains and cannot print food
+    //     (rule 2: an earn, never an infinite press);
+    //   * the trade is atomic in all three directions, the book the input
+    //     that a refusal must NEVER eat.
+    {
+        // SOURCED: the book's whole production side, table by table.
+        bool recipeMints = false;
+        for (int r = 0; r < recipeCount(); ++r)
+            if (recipeAt(r).out == ItemType::Book)
+                recipeMints = true;
+        check(!recipeMints, "no recipe mints a book (loot only)");
+
+        std::vector<Building> shops;
+        generateBuildings(shops, chests_, npcs_);
+        bool dealerMints = false;
+        for (const Building& bd : shops) {
+            const ShopTrade t = shopTradeOffer(bd);
+            if (t.valid && (t.pay == ItemType::Book || t.get == ItemType::Book))
+                dealerMints = true; // stock one, or a bread-for-book loop
+        }
+        int librarians = 0;
+        for (const NPC& n : npcs_) {
+            if (n.id == NPC_TRADER) {
+                const ShopTrade t = npcTradeOffer(n);
+                if (t.valid && (t.pay == ItemType::Book || t.get == ItemType::Book))
+                    dealerMints = true;
+            } else if (n.id == NPC_LIBRARIAN) {
+                ++librarians;
+                const ShopTrade t = librarianTradeOffer(n);
+                if (t.valid && t.get == ItemType::Book)
+                    dealerMints = true; // a librarian PAYING with books
+            }
+        }
+        check(!dealerMints, "no shop or NPC mints a book — only the tables");
+        check(librarians > 0,
+              "the deterministic world generates a librarian to keep the promise");
+
+        // …and the tables that DO carry one. The herb law's shape over the
+        // real deterministic floor: a book outside a Shelter district is a
+        // promise the map can't keep — the librarian sends you to the
+        // havens, so the havens must hold the goods.
+        std::vector<GroundItem> world;
+        generateGroundItems(world);
+        bool bookBad = false, bookSeen = false;
+        for (const GroundItem& g : world) {
+            if (g.type != ItemType::Book)
+                continue;
+            bookSeen = true;
+            const int rr = std::clamp(static_cast<int>(g.y / ROOM_PX), 0,
+                                      ROOMS_N - 1);
+            const int cc = std::clamp(static_cast<int>(g.x / ROOM_PX), 0,
+                                      ROOMS_N - 1);
+            if (districtAtRoom(rr, cc).flavor != LootFlavor::Shelter)
+                bookBad = true;
+        }
+        check(bookSeen, "books drop somewhere (the Shelter tables wired)");
+        check(!bookBad, "books ONLY in Shelter districts (others book-free)");
+
+        // EARNED: the promise's economics, over every librarian the world
+        // generated — the quote the debug gate pins, plus the VALUE the detour
+        // must clear (2 bread = 16 hunger > the 8 a single forage rolls).
+        bool quoted = false, promised = false, worthTrip = false;
+        for (const NPC& n : npcs_) {
+            if (n.id != NPC_LIBRARIAN)
+                continue;
+            const ShopTrade t = librarianTradeOffer(n);
+            if (!t.valid)
+                continue;
+            quoted = true;
+            if (t.pay == ItemType::Book && t.payCount == 1 &&
+                t.get == ItemType::Bread && t.getCount == 2) {
+                promised = true;
+                // Worth the trip, structurally: more than ONE bread (what a
+                // single forage rolls) for the book the errand costs. The
+                // count is the law; the hunger value rides Bread's own row.
+                if (t.getCount > 1)
+                    worthTrip = true;
+            }
+        }
+        check(quoted, "every librarian quotes the promised trade");
+        check(promised, "the quote is exactly 1 book → 2 bread");
+        check(worthTrip, "the trade beats a single forage (the detour pays)");
+
+        // Atomicity through the librarian's own quote — the book is the
+        // INPUT, so the refusal that matters is "no room for the bread"
+        // keeping the book (an eaten book is a lost promise).
+        NPC lib;
+        lib.id = NPC_LIBRARIAN;
+        const ShopTrade t = librarianTradeOffer(lib);
+        Inventory full;
+        full.slots[0] = {ItemType::Book, 1, 0};
+        for (int i = 1; i < INV_SLOTS; ++i)
+            full.slots[static_cast<std::size_t>(i)] = {ItemType::Water, 1, 0};
+        check(tradeAtShop(full, t) == ShopTradeResult::NoSpace &&
+                  have(full, ItemType::Book) == 1,
+              "a full bag refuses WITHOUT eating the book");
+        Inventory empty;
+        empty.slots[0] = {ItemType::Water, 1, 0};
+        check(tradeAtShop(empty, t) == ShopTradeResult::NoMaterials &&
+                  have(empty, ItemType::Bread) == 0,
+              "no book: refused, no bread minted");
+        Inventory ok;
+        ok.slots[0] = {ItemType::Book, 1, 0};
+        check(tradeAtShop(ok, t) == ShopTradeResult::Ok &&
+                  have(ok, ItemType::Book) == 0 &&
+                  have(ok, ItemType::Bread) == 2,
+              "the trade spends the book and pays the promised two bread");
+
+        // The book's own row: Material like Torch/Herb — E refuses, no
+        // category dispatch consumes it, so its ONE verb is this trade (a
+        // Consumable would let a hungry player eat the promise before the
+        // librarian ever sees it; a craft input would let the table mint
+        // copies — both already excluded above, this pins the shape).
+        check(itemDef(ItemType::Book).category == ItemCategory::Material,
+              "the book is Material: its only verb is the librarian's trade");
+
+        // The gold row's WORDS, both languages: the arrow is "leaves your
+        // bag → enters it", so the librarian's row must put the BOOK first
+        // and the TRADER's the material first. The pixels can only prove a
+        // gold row painted; this is what proves it points the right way
+        // (the promise is directional — a reversed row would be a new lie).
+        NPC libN;
+        libN.id = NPC_LIBRARIAN;
+        NPC trdN;
+        trdN.id = NPC_TRADER;
+        NPC setN; // id 0 = a plain settler (the default row)
+        const std::string libRow = dialogueBarterText(Lang::ZH, libN);
+        const std::string trdRow = dialogueBarterText(Lang::ZH, trdN);
+        const std::string setRow = dialogueBarterText(Lang::ZH, setN);
+        check(libRow.rfind("T 交易：1 书 → 2 面包", 0) == 0,
+              "the librarian's row reads: 1 book → 2 bread (book leaves)");
+        check(trdRow.rfind("T 交易：", 0) == 0 && trdRow.find("→") != std::string::npos,
+              "the trader's row carries its own material-out quote");
+        check(setRow.empty(),
+              "a plain survivor formats NO row (paints nothing by construction)");
+        check(dialogueBarterText(Lang::EN, libN).rfind("T trade: 1 Book → 2 Bread", 0) == 0,
+              "the English row reads the same promise");
     }
 
     // ── Clinic triage cot: the clinic's second verb ─────────────────────
@@ -2560,17 +2727,22 @@ int Game::contentSelfTest() {
         std::printf("[content] SKIP trader dialogue pixels: no UI font\n");
     } else {
         generateNPCs(npcs_); // deterministic — same rows B9 read
-        int tr = -1, nt = -1;
+        int tr = -1, nt = -1, lib = -1;
         for (int i = 0; i < static_cast<int>(npcs_.size()); ++i) {
             if (npcs_[static_cast<std::size_t>(i)].id == NPC_TRADER) {
                 if (tr < 0)
                     tr = i;
+            } else if (npcs_[static_cast<std::size_t>(i)].id ==
+                       NPC_LIBRARIAN) {
+                if (lib < 0)
+                    lib = i;
             } else if (nt < 0) {
                 nt = i;
             }
         }
         check(tr >= 0 && nt >= 0,
               "the world holds a trader AND a survivor to compare");
+        check(lib >= 0, "the world generates a librarian to paint for");
         if (tr >= 0 && nt >= 0) {
             const auto frame = [&]() {
                 renderGameAndPause(1.f / 60.f);
@@ -2632,6 +2804,19 @@ int Game::contentSelfTest() {
             check(!band(plain, GX0, GY0, GX1, GY1, gold),
                   "a survivor's dialogue paints no offer row (A/B)");
 
+            // The librarian's row: the SAME gold promise, the REVERSED
+            // direction their line made ("bring a book, I trade you food") —
+            // painted for the librarian, absent for the settler above, same
+            // band, same geometry. The formatter is the only thing that
+            // differs, so this A/B is what proves row 4 of their dialogue is
+            // finally true.
+            if (lib >= 0) {
+                talkNpcIdx_ = lib;
+                const sf::Image librarian = frame();
+                check(band(librarian, GX0, GY0, GX1, GY1, gold),
+                      "the librarian's dialogue paints the gold book row");
+            }
+
             // The REAL T press through the real dispatch, then the receipt
             // must be visible while the box is still up (gold still painted
             // behind it = the dialogue never closed).
@@ -2660,7 +2845,7 @@ int Game::contentSelfTest() {
                     "bear-trap + campfire + molotov recipes, Placeable/"
                     "Throwable chips, daily airdrop, airdrop guards, "
                     "airdrop compass, guard surfaces, map looted dots, "
-                    "trader dialogue)\n");
+                    "trader + librarian dialogue, book laws)\n");
     else
         std::printf("[content] FAIL (%d check(s) failed)\n", fails);
     window_.close();

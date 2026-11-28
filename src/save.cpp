@@ -68,6 +68,9 @@ int maxTypeFor(int version) {
     if (version <= 19) {
         return static_cast<int>(ItemType::Molotov); // v19 raised the gate for 20
     }
+    if (version <= 21) {
+        return static_cast<int>(ItemType::Rattle); // v21 raised it for 22
+    }
     return static_cast<int>(ItemType::Count) - 1; // next step appends here
 }
 

@@ -42,6 +42,8 @@ enum class ItemType { Bread = 0, CannedFood, Water, Medkit,
                      Molotov,    // Throwable: E throws it toward `dir`, burns
                      // ── diversion: the thrown rattle (append-only, v20) ──
                      Rattle,     // Throwable: E rings it, the room diverts
+                     // ── the librarian's promise (append-only, v22) ──
+                     Book,       // Material: Shelter loot, the librarian's trade
                      Count };
 
 // The item categories are dispatched, never branched on by name:
@@ -556,6 +558,24 @@ ShopTradeResult tradeAtShop(Inventory& inv, const ShopTrade& t);
 // recipe exists the price sits strictly ABOVE crafting it in the same
 // material (the trader is the convenience path, never the cheap one).
 ShopTrade npcTradeOffer(const NPC& n);
+
+// The librarian's ONE line that promised something ("bring me an intact
+// book and I'll trade you food for it") now keeps it. Direction is the
+// line's own: the player hands a book over and receives bread — read in the
+// counter's vocabulary (pay → get: what leaves your bag → what enters it),
+// so execution, receipt copy and the gold row are the SAME code path as the
+// trader. Economy, pinned by the content gate:
+//   * SOURCED: books can only be found (the Shelter loot tables) — there is
+//     no recipe, no shop stock, nothing that mints them;
+//   * EARNED: 1 book buys 2 bread (15 hunger / 12 satiety), strictly more
+//     than the single forage a Shelter room rolls anyway (≤8 hunger) — the
+//     detour into the havens must beat the room you already stand in;
+//   * SPENT:  bread can never become a book, so the loop is a sink, never
+//     an infinite food press (rule 2).
+// One fixed deal for every librarian — the promise was spoken, and a
+// per-room haggle would put words in their mouth. No save field: the bread
+// is ordinary inventory the instant it lands.
+ShopTrade librarianTradeOffer(const NPC& n);
 
 // The barter counter station in interior screen space (centre of a
 // SHOP_COUNTER_HALF-sized interaction square). Only an unburnt BK_SHOP has

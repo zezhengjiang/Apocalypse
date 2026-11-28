@@ -51,7 +51,9 @@ PLACEHOLDERS = ["Cloth", "Plank", "MetalParts", "Alcohol", "Bat", "IronPipe",
                 # combat prep: the placed bear trap + campfire, thrown molotov
                 "BearTrap", "Campfire", "Molotov",
                 # diversion: the thrown rattle
-                "Rattle"]
+                "Rattle",
+                # the librarian's promise: the salvaged hardcover
+                "Book"]
 
 MIN_SIDE = 64        # 2x the 32 px hotbar box: the floor for high-DPI use
 MIN_PARTIAL = 20     # see the note in the report about rectilinear icons

@@ -111,6 +111,12 @@ constexpr ItemDef kItemDefs[] = {
     // pickup to vacuum back and no lifetime of its own: 0 durability, the
     // same "no lifetime" mark an unthrown molotov carries.
     {"响罐",   "Rattle",      ItemCategory::Throwable,    sf::Color(222, 184,  92), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
+    // ── The librarian's promise: a salvaged HARDCOVER — Material like
+    // Torch/Herb (E refuses, no craft consumes it): its ONE verb is the
+    // librarian trade, and its whole life is the loop below (find in a
+    // Shelter → hand over → bread). Never sold, never crafted: a book has
+    // to be FOUND or the librarian's line means nothing.
+    {"书",    "Book",        ItemCategory::Material,      sf::Color(108,  96, 156), 0.f,   0.f,   0.f, 0.f,  0.f,  0.f,   0.f,  0.f,   0},
 };
 static_assert(kItemDefs[static_cast<int>(ItemType::Poultice)].heal <
                   kItemDefs[static_cast<int>(ItemType::Bandage)].heal,
@@ -562,6 +568,22 @@ ShopTrade npcTradeOffer(const NPC& n) {
     return t;
 }
 
+// The librarian's trade, quoted from the line that promised it: ONE intact
+// book for TWO bread (pay → get: the book leaves your bag). Expressed as a
+// plain ShopTrade on purpose — execution, receipt copy and refusal paths
+// then CANNOT drift from the counter's, because they are the counter's.
+ShopTrade librarianTradeOffer(const NPC& n) {
+    ShopTrade t;
+    if (n.id != NPC_LIBRARIAN)
+        return t; // the others never promised anything
+    t.valid = true;
+    t.pay = ItemType::Book;
+    t.payCount = 1;
+    t.get = ItemType::Bread;
+    t.getCount = 2;
+    return t;
+}
+
 // The counter stands on open floor in front of the shop's real shelf/island
 // (see buildInteriorWalls): clear of every chest spot, the exit lane and the
 // walls in all three plans — the content test pins those facts.
@@ -877,10 +899,15 @@ constexpr LootRow kLootMall[] = {
 constexpr LootRow kLootShelter[] = {
     // +Herb 6 (content batch): the havens stock field-dressing raws, paid
     // by Water 26→24, Bread 24→20, Alcohol 16→18, Cloth 14→12 (Canned holds
-    // 20) — six rows sum to 100 exactly. General/Mall/Industrial are
-    // byte-frozen (the legacy 4-type guarantee sits on General alone).
-    {ItemType::Water, 24}, {ItemType::Bread, 20}, {ItemType::CannedFood, 20},
+    // 20). +Book 5 (the librarian's promise): ONLY the havens carry books —
+    // the safe shelves are where a paper archive would have been rescued
+    // from, which makes the librarian's trade a trip to the shelters, not
+    // a corner-shop buy. Paid by Bread 20→17 and Water 24→22; seven rows
+    // sum to 100 exactly. General/Mall/Industrial/Wild are byte-frozen
+    // (the legacy 4-type guarantee sits on General alone).
+    {ItemType::Water, 22}, {ItemType::Bread, 17}, {ItemType::CannedFood, 20},
     {ItemType::Alcohol, 18}, {ItemType::Cloth, 12}, {ItemType::Herb, 6},
+    {ItemType::Book, 5},
 }; // 100
 constexpr LootRow kLootWild[] = {
     // +Herb 20 (content batch): wasteland thickets ARE the herb patch —
@@ -903,7 +930,8 @@ static_assert(kLootGeneral[0].weight + kLootGeneral[1].weight +
                       kLootWild[4].weight + kLootWild[5].weight == 100 &&
                   kLootShelter[0].weight + kLootShelter[1].weight +
                       kLootShelter[2].weight + kLootShelter[3].weight +
-                      kLootShelter[4].weight + kLootShelter[5].weight == 100,
+                      kLootShelter[4].weight + kLootShelter[5].weight +
+                      kLootShelter[6].weight == 100,
               "loot tables must sum to exactly 100 (roll = %100)");
 
 // Cumulative pick: `roll` in [0,100) walked against the table's weights.

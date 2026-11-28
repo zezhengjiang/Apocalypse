@@ -362,6 +362,72 @@ int Game::debugSelfTest() {
         }
     }
 
+    // ── The librarian's T: the promise the fourth line made, executed ─────
+    // Same key contract as the trader's (batch 9) with the direction
+    // REVERSED — the line said "bring a book, I trade food", so the BOOK
+    // leaves the bag and the BREAD arrives. One press = one atomic trade
+    // with a receipt; the refusal path pays nothing; the box stays up. ──
+    {
+        int lib = -1;
+        for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
+            if (npcs_[static_cast<std::size_t>(i)].id == NPC_LIBRARIAN) {
+                lib = i;
+                break;
+            }
+        check(lib >= 0, "the deterministic world generates a librarian");
+        if (lib >= 0) {
+            player_.x = npcs_[static_cast<std::size_t>(lib)].x;
+            player_.y = npcs_[static_cast<std::size_t>(lib)].y;
+            updateNPCTalk();
+            check(talkNpcIdx_ == lib, "standing on the librarian targets them");
+
+            const ShopTrade offer = librarianTradeOffer(
+                npcs_[static_cast<std::size_t>(lib)]);
+            check(offer.valid && offer.pay == ItemType::Book &&
+                      offer.payCount == 1 && offer.get == ItemType::Bread &&
+                      offer.getCount == 2,
+                  "the librarian quotes exactly the promised 1 book → 2 bread");
+
+            // Happy path: two books in, one spent, two bread out.
+            inv_ = Inventory{};
+            inv_.add(ItemType::Book, -1);
+            inv_.add(ItemType::Book, -1);
+            uiMode_ = UiModal::Dialogue;
+            state_  = GameState::Pause;
+            npcs_[static_cast<std::size_t>(lib)].line = 0;
+            toastTimer_ = 0.f;
+            handleModalKey(K::T);
+            int books = 0, bread = 0;
+            for (const ItemStack& st : inv_.slots) {
+                if (st.type == ItemType::Book) books += st.count;
+                if (st.type == ItemType::Bread) bread += st.count;
+            }
+            check(books == 1 && bread == 2,
+                  "T spends one book and pays the promised two bread");
+            check(toastTimer_ > 0.f, "the librarian leaves a receipt to read");
+            check(uiMode_ == UiModal::Dialogue &&
+                      npcs_[static_cast<std::size_t>(lib)].line == 0,
+                  "T neither advances the line nor closes the box");
+
+            // Refusal: no book → nothing is spent and nothing is paid; the
+            // receipt still paints (a refusal is an answer, never silence).
+            inv_ = Inventory{};
+            toastTimer_ = 0.f;
+            handleModalKey(K::T);
+            bread = 0;
+            for (const ItemStack& st : inv_.slots)
+                if (st.type == ItemType::Bread) bread += st.count;
+            check(toastTimer_ > 0.f && bread == 0,
+                  "without a book: refusal receipt, no bread minted");
+            check(uiMode_ == UiModal::Dialogue,
+                  "a refusal keeps the box up on the same line");
+
+            handleModalKey(K::Escape);
+            check(uiMode_ == UiModal::None && state_ == GameState::Game,
+                  "Esc still closes after the librarian's trade");
+        }
+    }
+
     // ── NPC highlight geometry: the frame must cover the FIGURE. It used to
     //    be the 26 px interaction box, which framed only the survivor's legs
     //    (reported from play: "只有下半身有个方框"). ──
@@ -758,7 +824,8 @@ int Game::debugSelfTest() {
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
                     "session-only flag, materials x4, dbl-click gather, "
-                    "controls page, world map, trader T barter)\n");
+                    "controls page, world map, trader T barter, "
+                    "librarian book trade)\n");
     else
         std::printf("[debug] FAIL (%d check(s) failed)\n", fails);
     window_.close();

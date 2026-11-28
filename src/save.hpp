@@ -112,6 +112,14 @@
 //        line: the interior a load has never seen is the one the lazy
 //        generator builds on first entry, i.e. exactly what those builds
 //        shipped; the next write upgrades the slot to v21.
+//   v22 — the LIBRARIAN's promise: Book (ItemType 22) becomes a world item.
+//        No line changes and no new block — a book lives in a chest (`cs`
+//        row) or on the floor (`gitem` row), both existing wire. Only
+//        maxTypeFor moves, so a v≤21 file naming type 22 is rejected
+//        instead of mis-read — and a v21 file naming its OWN newest types
+//        (rattle 21, molotov 20) still has to load. Books can only be FOUND
+//        (the Shelter loot tables): no recipe, no shop stock, nothing that
+//        mints one, so a pre-v22 save can never carry a book it didn't have.
 // Readers accept every version from 1 up to SAVE_VERSION; a v1/v2 file
 // loads with the fields added after its version at their SaveState
 // defaults (v1 → days=1, timeOfDay=0; v1/v2 → nightWarned=false) — legacy
@@ -161,7 +169,7 @@
 // 1 up to this one (per-version upgrade path, see the format history above);
 // any other version fails gracefully. Declared BEFORE SaveState so the struct
 // can default its `version` field to it.
-inline constexpr int SAVE_VERSION = 21;
+inline constexpr int SAVE_VERSION = 22;
 
 struct SaveState {
     // ── Player (mirrors Player, minus `moving`) ──

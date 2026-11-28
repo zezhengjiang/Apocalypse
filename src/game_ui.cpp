@@ -450,7 +450,12 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
             return;
         }
         NPC& n = npcs_[talkNpcIdx_];
-        if (key == K::T && npcTradeOffer(n).valid) {
+        // T is the gold row's OWN key: valid only where dialogueBarterText
+        // painted a row (trader's materials-out, librarian's book-out — the
+        // SAME offers the formatter reads, so paint and press can't drift).
+        // On anyone else T is just a key: the any-key contract holds.
+        if (key == K::T &&
+            (npcTradeOffer(n).valid || librarianTradeOffer(n).valid)) {
             useNpcTrade(); // receipt toast, same line, box stays up
             return;
         }

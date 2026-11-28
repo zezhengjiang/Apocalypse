@@ -308,7 +308,9 @@ int Game::slotsSelfTest() {
                                   ? static_cast<int>(ItemType::Campfire)
                             : toVersion <= 19
                                   ? static_cast<int>(ItemType::Molotov)
-                                  : static_cast<int>(ItemType::Rattle);
+                            : toVersion <= 21
+                                  ? static_cast<int>(ItemType::Rattle)
+                                  : static_cast<int>(ItemType::Book);
                     if (typ > allowed) {
                         // Water — legal on every version — and no lifetime,
                         // which is exactly what validStack demands of it.
@@ -338,6 +340,22 @@ int Game::slotsSelfTest() {
                     (l.rfind("bint ", 0) == 0 || l.rfind("bch ", 0) == 0 ||
                      l.rfind("bchest ", 0) == 0 || l.rfind("bs ", 0) == 0))
                     continue;
+                // The interior stacks the branch above KEPT (toVersion 21)
+                // run validStack, so a book the Shelter tables stocked into
+                // an interior chest must lose its type here too — the `cs`
+                // ladder above owns the world chests, this owns the v21
+                // interior block, the floor row below owns `gitem`. Water,
+                // dur 0: legal on every version. (toVersion < 21 dropped the
+                // whole block; only 21 reaches this with a book, gate 21.)
+                if (toVersion <= 21 && l.rfind("bs ", 0) == 0) {
+                    std::istringstream bsIn(l);
+                    std::string kw6;
+                    int cell = 0, typ6 = 0, cnt6 = 0, dur6 = 0;
+                    bsIn >> kw6 >> cell >> typ6 >> cnt6 >> dur6;
+                    if (typ6 > 21) // Rattle: the newest type a v21 body names
+                        l = "bs " + std::to_string(cell) + " 2 " +
+                            std::to_string(cnt6) + " 0";
+                }
                 if (toVersion < 14 && l.rfind("gitem ", 0) == 0) {
                     std::istringstream gs(l);
                     std::string kw4;
@@ -409,6 +427,48 @@ int Game::slotsSelfTest() {
                                   typ, static_cast<double>(gx2),
                                   static_cast<double>(gy2));
                     l = buf;
+                }
+                // v22 raised the gate for the Book (22): the floor of a LIVE
+                // body can hold one from this build on (the Shelter tables
+                // roll them), but no build ≤21 could name that type, so a
+                // stamped older body must DEMOTE it — same rule as the `cs`
+                // ladder above (positions stay byte-true, only the type
+                // moves, Water legal everywhere). Books can only be FOUND,
+                // never minted, and the only floor types that can exceed an
+                // older gate are the new one (22) plus the burning patch
+                // (20, fuel is its `dur` and demotion zeroes it: Water must
+                // be dur 0). Row SHAPE follows what the trims above left:
+                // 4 fields before v14, 5 from v14 (the `dur` field).
+                if (toVersion <= 21 && l.rfind("gitem ", 0) == 0) {
+                    std::istringstream gs2(l);
+                    std::string kw2, durTok;
+                    int typ2 = 0; // type is the FIRST field (gitem type x y …)
+                    float gx2 = 0.f, gy2 = 0.f;
+                    gs2 >> kw2 >> typ2 >> gx2 >> gy2 >> durTok;
+                    const int allowed = toVersion <= 3   ? 3
+                                        : toVersion <= 4  ? 7
+                                        : toVersion <= 5  ? 10
+                                        : toVersion <= 7  ? 12
+                                        : toVersion <= 8  ? 14
+                                        : toVersion <= 16 ? 16
+                                        : toVersion <= 17 ? 18
+                                        : toVersion <= 18 ? 19
+                                        : toVersion <= 19 ? 20
+                                                          : 21;
+                    if (typ2 > allowed) {
+                        typ2 = 2; // Water — legal on all versions, dur 0
+                        char buf[96];
+                        if (durTok.empty())
+                            std::snprintf(buf, sizeof buf, "gitem %d %.6g %.6g",
+                                          typ2, static_cast<double>(gx2),
+                                          static_cast<double>(gy2));
+                        else
+                            std::snprintf(
+                                buf, sizeof buf, "gitem %d %.6g %.6g %.6g",
+                                typ2, static_cast<double>(gx2),
+                                static_cast<double>(gy2), 0.0);
+                        l = buf;
+                    }
                 }
                 out += l + '\n';
             }
@@ -1125,9 +1185,78 @@ int Game::slotsSelfTest() {
                       "a duplicate interior group rejected");
             }
         }
+
+        // v22 raised the wire's value gate for the Book (ItemType 22): the
+        // librarian's trade made books a world item — but only as LOOT (no
+        // recipe, no shop stock), so an honest v≤21 file can never name one.
+        // Three faces of ONE boundary, all on this build's LIVE body with
+        // only the `gitem 0` type stamped (positions stay byte-true, so the
+        // type row is the ONLY thing that can differ):
+        //   (a) a v21 header naming type 22 is REJECTED — by the READER's
+        //       own gate (strip(21) would demote a book for the upgrade
+        //       fixtures; this face proves a pre-book build refuses 22
+        //       instead of reinterpreting it);
+        //   (b) v21's OWN newest type — the rattle, 21, dur 0 — still
+        //       parses, so no real save from the previous build is rejected
+        //       by its successor;
+        //   (c) the affirmative twin: the same body under a v22 header with
+        //       its book parses — the new gate admits exactly what v21
+        //       refused. Payload must ride through unchanged in all three
+        //       (2 ground rows, the bleeding pair, the interior block).
+        {
+            const auto put = [&](const std::string& b, const char* name) {
+                const std::filesystem::path p = upgDir / name;
+                std::ofstream o(p, std::ios::binary | std::ios::trunc);
+                o << b;
+                return p;
+            };
+            const auto stampType = [](std::string s, const std::string& hdr,
+                                      int stamp) {
+                const auto at = s.find("gitem 0 ");
+                if (at != std::string::npos)
+                    s.replace(at + 6, 1, std::to_string(stamp));
+                const auto hd = s.find("apoc-save ");
+                const auto he = s.find('\n', hd);
+                s.replace(hd, he - hd, hdr);
+                return s;
+            };
+            const std::string live = strip(SAVE_VERSION); // current body
+            // v21 stamps must ride a v21 BODY: strip(21) is what DEMOTES a
+            // book for that version (stamping strip(22) would hand the
+            // reader a book its gate can't name — that fails for the wrong
+            // reason, exactly what the fixtures must never do). The v22
+            // face keeps `live`, where strip does NOT demote (that's the
+            // point of the new gate).
+            const std::string v21base = strip(21);
+
+            SaveState v21bad;
+            check(!saveRead(put(stampType(v21base, "apoc-save 21",
+                                           static_cast<int>(ItemType::Book)),
+                                "v21_book.apoc"),
+                            v21bad),
+                  "v21 file naming the v22-only Book (22) rejected");
+            SaveState v21r;
+            const auto rattlePath =
+                put(stampType(v21base, "apoc-save 21",
+                              static_cast<int>(ItemType::Rattle)),
+                    "v21_rattle.apoc");
+            check(saveRead(rattlePath, v21r),
+                  "v21 file naming its own newest type (rattle 21) parses");
+            check(v21r.groundItems.size() == 2 &&
+                      v21r.groundItems[0].type == ItemType::Rattle &&
+                      v21r.survival.bleedStacks == 2,
+                  "v21→v22: rattle row + unchanged payload ride through");
+
+            SaveState v22ok;
+            check(saveRead(
+                      put(stampType(live, "apoc-save " + std::to_string(22),
+                                    static_cast<int>(ItemType::Book)),
+                          "v22_book.apoc"),
+                      v22ok),
+                  "v22 file naming the Book parses (the new gate admits it)");
+        }
         std::filesystem::remove_all(upgDir, ec);
     }
-
     // ── 6. clearAllSaves empties the store ──
     clearAllSaves();
     check(!anySaves(), "anySaves() false after clearAllSaves()");
@@ -1138,7 +1267,7 @@ int Game::slotsSelfTest() {
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
-                    "v1..v20 upgrades + item-type value gate, "
+                    "v1..v22 upgrades + item-type value gate, "
                     "clearAll emptied the store)\n",
                     SAVE_MAX_SLOTS);
     else

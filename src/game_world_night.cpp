@@ -502,8 +502,11 @@ void Game::renderGameAndPause(float dt) {
     } else if (uiMode_ == UiModal::Dialogue) {
         if (talkNpcIdx_ >= 0 && talkNpcIdx_ < static_cast<int>(npcs_.size())) {
             const NPC& n = npcs_[talkNpcIdx_];
+            // The row's wording is the SAME formatter the T handler reads,
+            // so what the screen promises and what the press does cannot
+            // drift (empty = a plain survivor, nothing painted).
             drawDialogue(window_, uiFont_, uiFontOk_, lang_, npcDialogue(n.id),
-                         n.line, npcTradeOffer(n));
+                         n.line, dialogueBarterText(lang_, n));
         }
         // A barter receipt (T) must READ while the box is up: the toast
         // paints at y 678, clear of the box's 520..670, so the confirmation

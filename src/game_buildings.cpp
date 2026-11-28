@@ -143,16 +143,22 @@ bool Game::useShopCounter() {
     return true;
 }
 
-// The trader's T: same atomic tradeAtShop, same receipt as the counter's E.
-// Kept as its own entry (rather than folded into useShopCounter) because the
-// TARGET differs — a building's counter vs the survivor standing in front of
-// you — but the outcome copy and the sound are one function on purpose.
+// The dialogue's T: ONE entry point for BOTH barter NPCs — trader and
+// librarian each publish a ShopTrade, and both spend it through the SAME
+// atomic tradeAtShop and the SAME receipt as the counter's E (their
+// promises point opposite ways, but "spend X, get Y, atomically" reads the
+// same on a toast). Kept as its own entry (rather than folded into
+// useShopCounter) because the TARGET differs — a building's counter vs the
+// survivor standing in front of you.
 bool Game::useNpcTrade() {
     if (talkNpcIdx_ < 0 || talkNpcIdx_ >= static_cast<int>(npcs_.size()))
         return false;
-    const ShopTrade t = npcTradeOffer(npcs_[static_cast<std::size_t>(talkNpcIdx_)]);
+    const NPC& n = npcs_[static_cast<std::size_t>(talkNpcIdx_)];
+    ShopTrade t = npcTradeOffer(n);
     if (!t.valid)
-        return false; // not the trader: there is no deal to refuse
+        t = librarianTradeOffer(n);
+    if (!t.valid)
+        return false; // a plain survivor: there is no deal to refuse
     shopTradeReceipt(t, tradeAtShop(inv_, t));
     return true;
 }

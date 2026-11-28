@@ -604,12 +604,22 @@ void drawChestPanel(
 
 // ── NPC dialogue box ─────────────────────────────────────────────────
 // One speaker at a time: name line, the current dialogue line, a page
-// counter and the key hint. `offer` (valid only for the trader) adds the
-// gold barter row between the line and the footer — the row IS the promise
-// that T executes, so it draws only when a deal exists.
+// counter and the key hint. `barter` (empty unless a deal exists) is the
+// caller-formatted gold row between the line and the footer — the row IS
+// the promise that T executes, so it draws only when a deal exists (empty
+// string = no deal: ONE fact, no flag to drift from the text). The caller
+// owns the wording (the counter's trader rows and the librarian's reversed
+// promise read differently); this function owns the paint.
 void drawDialogue(sf::RenderWindow& window, const sf::Font& font,
                   bool fontOk, Lang lang, const NPCDialogue& d, int line,
-                  const ShopTrade& offer);
+                  const std::string& barter);
+
+// The ONE formatter for that gold row — both barter NPCs go through it, so
+// the painted promise and the key handler can never disagree on what T does
+// (the handler branches on the SAME offers this formats). Empty string = no
+// deal: a survivor paints nothing by construction, not by a second check
+// that can be forgotten or drift from the text.
+std::string dialogueBarterText(Lang lang, const NPC& n);
 
 // ── Victory overlay (GameState::Won; drawn last, no clear) ────────────
 void drawWinOverlay(sf::RenderWindow& window, const sf::Font& font,

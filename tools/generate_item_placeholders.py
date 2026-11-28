@@ -66,6 +66,8 @@ ICONS = {
     "Campfire":   ((240, 170,  60), (168,  92,  40)),
     "Molotov":    ((226, 121,  58), (150,  64,  30)),
     "Rattle":     ((222, 184,  92), (150, 112,  48)),
+    # The librarian's promise — the salvaged hardcover, traded for bread.
+    "Book":       ((108,  96, 156), ( 74,  64, 116)),
 }
 
 SIZE = 128          # authored 4x the 32 px draw size (see the module docstring)

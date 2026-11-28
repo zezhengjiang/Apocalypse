@@ -578,37 +578,42 @@ int Game::run() {
             }
         }
 
-        // APOC_TALK_TRADER=1: walk the run ONTO the wandering trader so the
-        // real updateNPCTalk() posts talkNpcIdx_ every frame and APOC_UI's
-        // dialogue arm can press the REAL E door (startTalk) through the
-        // real proximity scan. Nothing is faked: no talkNpcIdx_ is written
-        // and no uiMode_ is poked — a player who walked there sees exactly
-        // this. 45 frames before uiN, same camera-catch-up cadence as the
-        // guards hook, because APOC_UI's modal freezes updateGame at uiN.
-        if (const char* tt = std::getenv("APOC_TALK_TRADER");
+        // APOC_TALK_NPC=trader|librarian: walk the run ONTO that barter NPC
+        // so the real updateNPCTalk() posts talkNpcIdx_ every frame and
+        // APOC_UI's dialogue arm can press the REAL E door (startTalk)
+        // through the real proximity scan. Nothing is faked: no talkNpcIdx_
+        // is written and no uiMode_ is poked — a player who walked there
+        // sees exactly this. 45 frames before uiN, same camera-catch-up
+        // cadence as the guards hook, because APOC_UI's modal freezes
+        // updateGame at uiN. Renamed from APOC_TALK_TRADER in batch 10: the
+        // librarian's row needs the same walk, so the TARGET is a value.
+        if (const char* tt = std::getenv("APOC_TALK_NPC");
             tt && *tt && *tt != '0' && uiN >= 45 && frameIdx + 45 == uiN &&
             uiMode_ == UiModal::None) {
             if (state_ != GameState::Game)
                 startRun();
+            const bool wantLibrarian =
+                std::strcmp(tt, "librarian") == 0;
+            const int want = wantLibrarian ? NPC_LIBRARIAN : NPC_TRADER;
             int pick = -1;
             for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
-                if (npcs_[static_cast<std::size_t>(i)].id == NPC_TRADER) {
+                if (npcs_[static_cast<std::size_t>(i)].id == want) {
                     pick = i;
                     break;
                 }
             if (pick >= 0) {
                 const NPC& n = npcs_[static_cast<std::size_t>(pick)];
                 inBuilding_ = -1; // survivors stand outdoors
-                // Centre the player's reach square ON the trader's box —
-                // the exact overlap updateNPCTalk() looks for.
+                // Centre the player's reach square ON their box — the exact
+                // overlap updateNPCTalk() looks for.
                 player_.x = n.x + ITEM_BOX * 0.5f;
                 player_.y =
                     n.y + ITEM_BOX * 0.5f - sprites_.drawHeight() * 0.5f;
-                std::cout << "[dialogue] trader hook: walked to NPC " << pick
-                          << std::endl;
+                std::cout << "[dialogue] talk hook: walked to NPC " << pick
+                          << " (id " << want << ")" << std::endl;
             } else {
-                std::cout << "[dialogue] trader hook: NO TRADER in this world"
-                          << std::endl;
+                std::cout << "[dialogue] talk hook: no NPC of id " << want
+                          << " in this world" << std::endl;
             }
         }
 
@@ -696,12 +701,13 @@ int Game::run() {
             } else if (std::strcmp(uiEnv, "dialogue") == 0) {
                 // The trader's dialogue over the live run, opened by the
                 // REAL talk door (the E branch extracted as startTalk) after
-                // APOC_TALK_TRADER walked us onto them — so the shot can
-                // only show a state a player reaches: proximity scan → E →
-                // box. Stock ALL four currencies the trader table takes
-                // (the deal depends on where they stand) so the T press
-                // below executes a real trade and the shot carries the
-                // receipt toast over the offer row.
+                // APOC_TALK_NPC walked us onto them — so the shot can only
+                // show a state a player reaches: proximity scan → E → box.
+                // Stock BOTH barter currencies (the four materials the
+                // trader table takes + the librarian's book — which deal
+                // applies depends on WHO we walked to) so the T press below
+                // executes a real trade and the shot carries the receipt
+                // toast over the gold offer row.
                 if (state_ != GameState::Game)
                     startRun();
                 for (int i = 0; i < 5; ++i) {
@@ -710,6 +716,7 @@ int Game::run() {
                     inv_.add(ItemType::Plank, -1);
                     inv_.add(ItemType::Cloth, -1);
                 }
+                inv_.add(ItemType::Book, -1);
                 // Only knock when the REAL preconditions hold (the same
                 // ones game_input's E chain reads): loot underfoot would
                 // swallow the press, so pressing blind would photograph a
