@@ -523,14 +523,24 @@ int Game::contentSelfTest() {
                 if (l < c.x + ITEM_BOX && r > c.x && t < c.y + ITEM_BOX &&
                     bo > c.y)
                     clear = false;
-            for (const NPC& n : npcs_)
-                if (l < n.x + ITEM_BOX && r > n.x && t < n.y + ITEM_BOX &&
-                    bo > n.y)
+            for (const NPC& n : npcs_) {
+                // A survivor is cleared around his whole PATROL LANE
+                // (home ± amp, the same 24 px margin generateBuildings
+                // uses), anchored on homeX/homeY: pacing must never walk a
+                // guard into a building the generator believed it had kept
+                // clear. Non-guards have amp 0 — their spot, unchanged.
+                const float amp = npcPatrolAmp(n);
+                const float nl = n.homeX - 24.f - amp;
+                const float nr = n.homeX + ITEM_BOX + 24.f + amp;
+                const float nt = n.homeY - 24.f;
+                const float nb = n.homeY + ITEM_BOX + 24.f;
+                if (l < nr && r > nl && t < nb && bo > nt)
                     clear = false;
+            }
         }
         check(inside, "every building sits inside its room, clear of the walls");
         check(notSpawn, "the spawn room has no building");
-        check(clear, "no building overlaps a chest or a survivor");
+        check(clear, "no building overlaps a chest or a survivor's lane");
         bool everyKind = true;
         for (int k = 0; k < BK_COUNT; ++k)
             if (!kindsSeen[k])
@@ -715,6 +725,238 @@ int Game::contentSelfTest() {
         check(n1 >= 2 && n1 <= 4, "an interior holds 2..4 containers");
         check(!firstEmpty && bd.chests.size() == n1,
               "regenerating an interior REPLACES its loot (no stacking)");
+    }
+
+    // ── B4b. The guard's patrol: an ad the world has to pay ──────────────
+    // His line says "I walk the perimeter every day. No infected gets in."
+    // — two claims, two kinds of proof. THE WALK: the lane is pure
+    // geometry (documented width, never leaves the room, never reaches the
+    // airdrop corner, never changes height), ONE real updateGame frame
+    // proves the wiring lands him on exactly the spot the clock names, and
+    // a stand-on-him walk proves he holds still under your feet (the talk
+    // hint cannot flicker) and picks the lane back up when you leave.
+    // THE "NO INFECTED GETS IN": kept by three existing laws — generation
+    // skips Safe rooms (pinned here, against the live generator), the room
+    // LOCK stops any body at a threshold (night gate: "chaser stops flush
+    // at its anchor"), and the midnight horde is denied entry (night gate:
+    // "a Safe district denies the horde").
+    {
+        // ── The generator RESPECTS the lane — synthetic, so the law is
+        //    pinned even if this world's rooms happen to fall lucky: drop a
+        //    guard 30 px left of a REAL building (his home box + the 24 px
+        //    margin misses it, his LANE + the same margin reaches it) and
+        //    the footprint must be refused. The base world is built with an
+        //    empty NPC list first — same rooms, same hashes — so without
+        //    the guard that building WOULD be standing there.
+        std::vector<Building> base, withGuard;
+        generateBuildings(base, chests_, std::vector<NPC>{});
+        check(!base.empty(), "a lane-refusal probe needs a real building");
+        if (!base.empty()) {
+            const Building& probe = base[0];
+            NPC fake{};
+            fake.id    = NPC_GUARD;
+            fake.homeX = probe.x - ITEM_BOX - 30.f; // gap 30: margin misses
+            fake.homeY = probe.y + BUILDING_H * 0.5f - ITEM_BOX * 0.5f;
+            fake.x     = fake.homeX;
+            fake.y     = fake.homeY;
+            generateBuildings(withGuard, chests_, std::vector<NPC>{fake});
+            const float nl = fake.homeX - 24.f - NPC_PATROL_PX;
+            const float nr = fake.homeX + ITEM_BOX + 24.f + NPC_PATROL_PX;
+            const float nt = fake.homeY - 24.f;
+            const float nb = fake.homeY + ITEM_BOX + 24.f;
+            bool intruded = false;
+            for (const Building& b : withGuard)
+                if (b.x < nr && b.x + BUILDING_W > nl && b.y < nb &&
+                    b.y + BUILDING_H > nt)
+                    intruded = true;
+            check(!intruded,
+                  "generateBuildings refuses a footprint inside a guard's lane");
+        }
+
+        int g = -1;
+        for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
+            if (npcs_[static_cast<std::size_t>(i)].id == NPC_GUARD) {
+                g = i;
+                break;
+            }
+        check(g >= 0, "the deterministic world generates a guard to pace");
+        if (g >= 0) {
+            // ── The lane, as arithmetic: every guard, a full lap ─────────
+            bool ampOk = true, lane = true, flat = true, inRoom = true;
+            bool offCrate = true, wide = false;
+            for (const NPC& n : npcs_) {
+                const float wantAmp =
+                    n.id == NPC_GUARD ? NPC_PATROL_PX : 0.f;
+                if (npcPatrolAmp(n) != wantAmp)
+                    ampOk = false;
+                if (n.id != NPC_GUARD)
+                    continue;
+                const int rc = static_cast<int>(n.homeX / ROOM_PX);
+                const int rr = static_cast<int>(n.homeY / ROOM_PX);
+                const float roomX = static_cast<float>(rc) * ROOM_PX;
+                const float roomY = static_cast<float>(rr) * ROOM_PX;
+                const float cx = roomX + AIRDROP_LOCAL_X;
+                const float cy = roomY + AIRDROP_LOCAL_Y;
+                float lo = 1e9f, hi = -1e9f;
+                for (int s = 0; s <= 64; ++s) {
+                    const sf::Vector2f p =
+                        npcPatrolPos(n, static_cast<float>(s) / 64.f);
+                    if (p.x < n.homeX - NPC_PATROL_PX ||
+                        p.x > n.homeX + NPC_PATROL_PX)
+                        lane = false;
+                    if (p.y != n.homeY)
+                        flat = false;
+                    if (p.x < roomX + WALL_THICK ||
+                        p.x + ITEM_BOX > roomX + ROOM_PX - WALL_THICK ||
+                        p.y < roomY + WALL_THICK ||
+                        p.y + ITEM_BOX > roomY + ROOM_PX - WALL_THICK)
+                        inRoom = false;
+                    if (p.x < cx + ITEM_BOX && p.x + ITEM_BOX > cx &&
+                        p.y < cy + ITEM_BOX && p.y + ITEM_BOX > cy)
+                        offCrate = false;
+                    lo = std::min(lo, p.x);
+                    hi = std::max(hi, p.x);
+                }
+                if (hi - lo >= NPC_PATROL_PX)
+                    wide = true; // at least the documented half-width swept
+            }
+            check(ampOk, "only guards get a lane (the amp keys off the id)");
+            check(lane, "every patrol step sits on the documented lane");
+            check(flat,
+                  "a lane never changes height (the crate proof's y-band holds)");
+            check(inRoom,
+                  "every patrol step stays inside the room — no wall, no door gap");
+            check(offCrate, "no patrol step can touch the airdrop corner");
+            check(wide,
+                  "the lane has real width (a zero-amplitude 'patrol' is no patrol)");
+
+            // ── The wiring: ONE real updateGame frame, exact numbers ─────
+            // Fresh-run shape: part 1 never runs a frame, so patrolT is
+            // still -1 and must snap to the clock — then land on exactly
+            // the spot the pure function names. Delete the call in
+            // updateGame, or drift the formula, and both checks fail.
+            // The clock is pinned to DAYTIME (≥ 06:00): updateClock runs
+            // syncAirdrop(true) every frame, and a clock below dawn would
+            // ask for "yesterday's crate" and prune day 1's — the exact
+            // crate blocks (b)/(d) below still measure. Everything this
+            // block borrows is restored afterwards, fresh-run shape.
+            const float   keepTod    = timeOfDay_;
+            const int     keepDays   = days_;
+            const int     keepAirDay = airdropDay_;
+            const float   keepAuto   = autoSaveTimer_;
+            const float   keepToast  = toastTimer_;
+            const std::string keepMsg = toast_;
+            const float   keepPX     = player_.x;
+            const float   keepPY     = player_.y;
+            const int     keepBld    = inBuilding_;
+            const auto    keepSurv   = survival_;
+            state_        = GameState::Game;
+            uiMode_       = UiModal::None;
+            inBuilding_   = -1;
+            groundItems_.clear(); // no loot to pick up mid-assertion
+            survival_.reset();    // full meters:12 s of sim cannot starve
+                                  // (part 1's leftover state is restored below)
+            days_         = 1;
+            timeOfDay_    = 0.3f; // day: want == days_ == airdropDay_ (no swap)
+            airdropDay_   = 1;    // already synced: no crate scan mid-block
+            autoSaveTimer_ = 0.f; // 12 simulated seconds: never reaches 30
+            toastTimer_   = 0.f;
+            toast_.clear();
+            player_.x     = 12.5f * ROOM_PX; // spawn room: far from any guard
+            player_.y     = 12.5f * ROOM_PX;
+            NPC& gd = npcs_[static_cast<std::size_t>(g)];
+            gd.patrolT    = -1.f; // fresh body: first sight syncs to the clock
+
+            int o = -1; // a survivor whose line promises NO patrol
+            for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
+                if (npcs_[static_cast<std::size_t>(i)].id != NPC_GUARD) {
+                    o = i;
+                    break;
+                }
+            const float ox = o >= 0 ? npcs_[static_cast<std::size_t>(o)].x : 0.f;
+            const float oy = o >= 0 ? npcs_[static_cast<std::size_t>(o)].y : 0.f;
+
+            const float dt = 1.f / 60.f;
+            updateGame(dt);
+            const float wantPhase = 0.3f + dt / MC_DAY_CYCLE_SEC;
+            check(gd.patrolT == wantPhase,
+                  "one real frame syncs the guard's lane phase to the clock");
+            check(gd.x == npcPatrolPos(gd, wantPhase).x &&
+                      gd.y == npcPatrolPos(gd, wantPhase).y,
+                  "updateGame walks him to EXACTLY the spot the clock asks for");
+            if (o >= 0)
+                check(npcs_[static_cast<std::size_t>(o)].x == ox &&
+                          npcs_[static_cast<std::size_t>(o)].y == oy,
+                      "only guards pace: the other survivors never leave their spot");
+
+            // ── Stand on him: the phase must freeze (and stay frozen) ────
+            // The same overlap updateNPCTalk() reads, so the hint under
+            // your feet cannot flicker and a pacing body cannot walk
+            // through you. 60 × 0.1 s = 6 simulated seconds — at lane
+            // speed that is ~48 px of drift he must NOT make.
+            player_.x = gd.x + ITEM_BOX * 0.5f;
+            player_.y = gd.y;
+            const float heldX      = gd.x;
+            const float heldPhase  = gd.patrolT;
+            bool stayed = true, talked = true;
+            for (int i = 0; i < 60; ++i) {
+                updateGame(0.1f);
+                if (gd.x != heldX || gd.patrolT != heldPhase)
+                    stayed = false;
+                if (talkNpcIdx_ != g)
+                    talked = false;
+            }
+            check(stayed,
+                  "a guard you stand on holds his lane (phase frozen, no walk-through)");
+            check(talked,
+                  "the talk target never flickers while you stand on a pacing guard");
+
+            // ── Step away: the phase ticks again from where it froze ─────
+            player_.x = 12.5f * ROOM_PX;
+            player_.y = 12.5f * ROOM_PX;
+            bool released = false;
+            for (int i = 0; i < 60; ++i) {
+                updateGame(0.1f);
+                if (gd.patrolT != heldPhase)
+                    released = true;
+            }
+            check(released,
+                  "stepping away releases him: the lane phase starts ticking again");
+            check(gd.x == npcPatrolPos(gd, gd.patrolT).x,
+                  "…and he walks back onto the SAME lane (never teleports)");
+
+            // The guard's OTHER half: no infected is ever generated inside
+            // a haven — the first of the three laws cited above.
+            std::vector<Enemy> foes;
+            generateEnemies(foes);
+            bool safeBad = false;
+            for (const Enemy& e : foes) {
+                const int er =
+                    std::clamp(static_cast<int>(e.y / ROOM_PX), 0, ROOMS_N - 1);
+                const int ec =
+                    std::clamp(static_cast<int>(e.x / ROOM_PX), 0, ROOMS_N - 1);
+                if (districtAtRoom(er, ec).tag == DistrictTag::Safe)
+                    safeBad = true;
+            }
+            check(!foes.empty() && !safeBad,
+                  "no infected is EVER generated inside a Safe district "
+                  "(the 'no infected gets in' half)");
+
+            // Leave the run in the exact shape this block borrowed it in
+            // (fresh-run values wherever that IS the fresh-run shape):
+            timeOfDay_    = keepTod;
+            days_         = keepDays;
+            airdropDay_   = keepAirDay;
+            autoSaveTimer_ = keepAuto;
+            toastTimer_   = keepToast;
+            toast_        = keepMsg;
+            survival_     = keepSurv;
+            uiMode_       = UiModal::None;
+            state_        = GameState::Game;
+            inBuilding_   = keepBld;
+            player_.x     = keepPX;
+            player_.y     = keepPY;
+        }
     }
 
     // ── B5. Building services: the workshop repair bench ─────────────────

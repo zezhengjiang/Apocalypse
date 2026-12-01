@@ -140,6 +140,7 @@ private:
     void updateFirePatches(float dt);   // molotov bursts burn fuel and hurt boxes
     void updatePickup();                // recompute target + hold-E grab
     void updateNPCTalk();               // recompute talk target every frame
+    void updateNPCPatrol(float dt);     // guards pace their lane (clock-driven)
     void updateChestTarget();
     void updateWorkbenchTarget();         // workshop bench under the player
     bool useWorkbench();                  // E at the bench: repair selected weapon

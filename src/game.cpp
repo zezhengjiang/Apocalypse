@@ -273,6 +273,11 @@ void Game::startRun() {
 
 void Game::updateGame(float dt) {
     updateAutosave(dt);
+    // Guards pace BEFORE the clock ticks: a fresh phase syncs to the
+    // pre-tick timeOfDay_, then both advance by the same dt — so an
+    // unheld patrolT is BIT-IDENTICAL to the clock all day (a save/load
+    // and a test can compare the two directly).
+    updateNPCPatrol(dt);
     updateClock(dt);
     updateTorchBurn(dt);    // Task 4: this frame's darkness decides the burn
     updateCampfireBurn(dt); // v18: placed fires spend fuel past dusk as well
@@ -578,7 +583,7 @@ int Game::run() {
             }
         }
 
-        // APOC_TALK_NPC=trader|librarian: walk the run ONTO that barter NPC
+        // APOC_TALK_NPC=trader|librarian|guard: walk the run ONTO that NPC
         // so the real updateNPCTalk() posts talkNpcIdx_ every frame and
         // APOC_UI's dialogue arm can press the REAL E door (startTalk)
         // through the real proximity scan. Nothing is faked: no talkNpcIdx_
@@ -586,7 +591,10 @@ int Game::run() {
         // sees exactly this. 45 frames before uiN, same camera-catch-up
         // cadence as the guards hook, because APOC_UI's modal freezes
         // updateGame at uiN. Renamed from APOC_TALK_TRADER in batch 10: the
-        // librarian's row needs the same walk, so the TARGET is a value.
+        // librarian's row needs the same walk, so the TARGET is a value;
+        // batch 11 added the guard (walking onto a guard also HOLDS his
+        // lane — updateNPCPatrol's freeze — so the dialogue cannot open on
+        // a body that then paces away mid-sentence).
         if (const char* tt = std::getenv("APOC_TALK_NPC");
             tt && *tt && *tt != '0' && uiN >= 45 && frameIdx + 45 == uiN &&
             uiMode_ == UiModal::None) {
@@ -594,7 +602,10 @@ int Game::run() {
                 startRun();
             const bool wantLibrarian =
                 std::strcmp(tt, "librarian") == 0;
-            const int want = wantLibrarian ? NPC_LIBRARIAN : NPC_TRADER;
+            const bool wantGuard = std::strcmp(tt, "guard") == 0;
+            const int want = wantLibrarian ? NPC_LIBRARIAN
+                                           : wantGuard ? NPC_GUARD
+                                                       : NPC_TRADER;
             int pick = -1;
             for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
                 if (npcs_[static_cast<std::size_t>(i)].id == want) {
@@ -613,6 +624,77 @@ int Game::run() {
                           << " (id " << want << ")" << std::endl;
             } else {
                 std::cout << "[dialogue] talk hook: no NPC of id " << want
+                          << " in this world" << std::endl;
+            }
+        }
+
+        // APOC_WATCH_NPC=guard|trader|librarian|medic|settler: stand in the
+        // SAME room as that survivor but at the far corner — always outside
+        // the talk overlap, so a guard keeps PACING while the shot is taken
+        // (that is the whole point: APOC_TALK_NPC freezes him, this one
+        // photographs the patrol). The corner is picked as the room point
+        // farthest from his box, which keeps the player inside the walls
+        // and the body on screen. 45 frames of camera catch-up, same
+        // cadence as every other walk hook.
+        if (const char* wn = std::getenv("APOC_WATCH_NPC");
+            wn && *wn && *wn != '0' && uiN >= 45 && frameIdx + 45 == uiN &&
+            uiMode_ == UiModal::None) {
+            if (state_ != GameState::Game)
+                startRun();
+            int want = NPC_TRADER; // "trader" — and any typo defaults, as tt does
+            if (std::strcmp(wn, "librarian") == 0)
+                want = NPC_LIBRARIAN;
+            else if (std::strcmp(wn, "guard") == 0)
+                want = NPC_GUARD;
+            else if (std::strcmp(wn, "medic") == 0)
+                want = NPC_MEDIC;
+            else if (std::strcmp(wn, "settler") == 0)
+                want = NPC_SETTLER;
+            int pick = -1;
+            for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
+                if (npcs_[static_cast<std::size_t>(i)].id == want) {
+                    pick = i;
+                    break;
+                }
+            if (pick >= 0) {
+                const NPC& n = npcs_[static_cast<std::size_t>(pick)];
+                inBuilding_ = -1; // survivors stand outdoors
+                const float phw = sprites_.halfWidth();
+                const float pdh = sprites_.drawHeight();
+                const float roomX =
+                    static_cast<float>(static_cast<int>(n.x / ROOM_PX)) * ROOM_PX;
+                const float roomY =
+                    static_cast<float>(static_cast<int>(n.y / ROOM_PX)) * ROOM_PX;
+                // Four legal stands (inside the wall rim), keep the one
+                // farthest from his box: distance is what guarantees the
+                // talk overlap never fires, so he never halts for us.
+                const float cand[4][2] = {
+                    {roomX + WALL_THICK + phw + 40.f,
+                     roomY + WALL_THICK + pdh + 40.f},
+                    {roomX + ROOM_PX - WALL_THICK - phw - 40.f,
+                     roomY + WALL_THICK + pdh + 40.f},
+                    {roomX + WALL_THICK + phw + 40.f,
+                     roomY + ROOM_PX - WALL_THICK - pdh - 40.f},
+                    {roomX + ROOM_PX - WALL_THICK - phw - 40.f,
+                     roomY + ROOM_PX - WALL_THICK - pdh - 40.f},
+                };
+                float best = -1.f;
+                for (const auto& c : cand) {
+                    const float dx = c[0] - (n.x + ITEM_BOX * 0.5f);
+                    const float dy = c[1] - (n.y + ITEM_BOX * 0.5f);
+                    const float d2 = dx * dx + dy * dy;
+                    if (d2 > best) {
+                        best = d2;
+                        player_.x = c[0];
+                        player_.y = c[1];
+                    }
+                }
+                std::cout << "[watch] watch hook: NPC " << pick << " (id "
+                          << want << ") at (" << n.x << ", " << n.y
+                          << "), player at (" << player_.x << ", "
+                          << player_.y << ")" << std::endl;
+            } else {
+                std::cout << "[watch] watch hook: no NPC of id " << want
                           << " in this world" << std::endl;
             }
         }

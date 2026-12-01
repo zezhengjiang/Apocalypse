@@ -1115,6 +1115,37 @@ void Game::updateNPCTalk() {
         }
 }
 
+// ── Guard patrol: the "I walk the perimeter every day" promise, paid ─────
+// Only guards move — no other survivor's line claims a patrol — and the
+// spot is npcPatrolPos(home, patrolT), a pure function of the lane phase.
+// The phase is the CLOCK's (synced on first sight, so a spawn or a load
+// resumes exactly where the saved timeOfDay_ says), except while you stand
+// on him: that overlap — the same pickupOverlap() the talk target reads —
+// freezes the phase, so he holds still under your feet (the hint cannot
+// flicker) and never walks through you. He resumes where he froze, which
+// means walking back onto the lane, not teleporting to it.
+void Game::updateNPCPatrol(float dt) {
+    const bool here = inBuilding_ < 0; // indoors is another coordinate space
+    for (int i = 0; i < static_cast<int>(npcs_.size()); ++i) {
+        NPC& n = npcs_[static_cast<std::size_t>(i)];
+        if (n.id != NPC_GUARD)
+            continue; // traders/medics/librarians/settlers stand fast
+        if (n.patrolT < 0.f)
+            n.patrolT = timeOfDay_; // fresh body: sync to the clock once
+        const bool held =
+            here && pickupOverlap(player_.x, player_.y, sprites_.halfWidth(),
+                                  sprites_.drawHeight(), n);
+        if (!held) {
+            n.patrolT += dt / MC_DAY_CYCLE_SEC;
+            while (n.patrolT >= 1.f)
+                n.patrolT -= 1.f;
+        }
+        const sf::Vector2f spot = npcPatrolPos(n, n.patrolT);
+        n.x = spot.x;
+        n.y = spot.y;
+    }
+}
+
 // ── Chest target: first container under the player, recomputed every frame ──
 void Game::updateChestTarget() {
     chestIdx_ = -1;

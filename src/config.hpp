@@ -125,6 +125,19 @@ constexpr float MC_TRANSITION_HOURS = 0.5f;   // ramp width, game-hours (both ed
 constexpr float MC_NIGHT_DEPTH      = 0.14f;  // night edge → midnight extra dim
 constexpr float MC_NIGHT_ALPHA      = 170.f;  // overlay opacity at full darkness
 
+// ── Survivor-guard patrol ─────────────────────────────────────────────────
+// The guard's line "I walk the perimeter every day" is an ad, so the world
+// pays it: each guard PACES a horizontal lane of ±NPC_PATROL_PX around his
+// home, NPC_PATROL_CYCLES out-and-backs per full clock, and only guards
+// move (no other survivor's dialogue promises a patrol). The lane is
+// arithmetic, not taste: homes sit at room-local x ∈ [100, 699], so the
+// lane [60, 739] + ITEM_BOX(26) ≤ 765 stays inside the walkable interior
+// [16, 784] — no wall, no door gap — and y never changes, so the airdrop
+// crate's proof (its band is y ≤ 66, survivors live at y ≥ 100) keeps
+// holding without a new number.
+constexpr float NPC_PATROL_PX     = 40.f; // lane half-width, world px
+constexpr int   NPC_PATROL_CYCLES = 24;   // out-and-backs per 24h clock
+
 // ── Scene post-processing (GLSL, shaders/postfx.frag) ────────────────────
 // Strength of the room-edge ambient darkening the composite pass applies:
 // the floor shades toward every wall and clears again ~74 logical px in

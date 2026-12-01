@@ -179,10 +179,15 @@ struct NPCDialogue {
 
 struct NPC {
     int  id = 0;      // index into kNPCDialogue table
-    float x = 0.f;    // world px, top-left of the drawn box
-    float y = 0.f;    // world px, top-left of the drawn box
+    float x = 0.f;    // world px, top-left of the drawn box — LIVE: a guard
+                      // paces his lane (npcPatrolPos), everyone else never
+                      // changes it, so the talk/collision surfaces read x/y
+    float y = 0.f;
+    float homeX = 0.f; // generation spot: the lane centre a guard paces around
+    float homeY = 0.f; // (and the ONLY spot a non-guard ever has)
     int   line = 0;   // current dialogue line shown to player
     bool  talked = false; // player has talked to this NPC at least once
+    float patrolT = -1.f; // guard lane phase (clock-driven); -1 = not synced yet
 };
 
 int npcDialogueCount();              // how many NPC types exist
@@ -192,6 +197,15 @@ const NPCDialogue& npcDialogue(int id); // dialogue for NPC type `id`
 // Safe districts (Shelter etc.) always get at least one NPC; Hazard
 // districts never do. Spawn room (12,12) never gets an NPC.
 void generateNPCs(std::vector<NPC>& out);
+
+// ── The guard's patrol lane ───────────────────────────────────────────────
+// npcPatrolAmp is the lane half-width a survivor paces: NPC_PATROL_PX for
+// a guard, 0 for everyone else (only that line promises a patrol).
+// npcPatrolPos is the exact spot on the lane at clock phase `phase` — a
+// PURE function (same inputs, same px, forever), which is what lets a
+// save/load, a screenshot and a test all agree on where he is.
+float         npcPatrolAmp(const NPC& n);
+sf::Vector2f  npcPatrolPos(const NPC& n, float phase);
 
 // ── Chests ──────────────────────────────────────────────────────────────
 // World loot lives in CHESTS, not on the floor: a scattered bread loaf reads

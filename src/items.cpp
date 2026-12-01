@@ -1017,8 +1017,11 @@ void generateGroundItems(std::vector<GroundItem>& out) {
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// NPCs — static survivors placed in the world.
-// NPCs do not move, fight, or drop loot: they are world-building. Each has a
+// NPCs — survivors placed in the world.
+// NPCs do not fight or drop loot: they are world-building — except the
+// GUARD, who PACES a lane around his home because his line promises a
+// patrol (npcPatrolPos below keeps that promise; every other survivor
+// stands fast on their generation spot). Each has a
 // name and up to four lines; talking again advances the line and wraps at
 // the end, so a shelter keeps having something to say without a quest system.
 //
@@ -1122,15 +1125,51 @@ void generateNPCs(std::vector<NPC>& out) {
             if ((h % 100u) >= 40u)
                 continue; // ~40% of safe rooms hold someone
 
+            // x/y start ON the home spot: the first updateNPCPatrol frame
+            // walks a guard onto his lane from there, and everyone else
+            // keeps these exact numbers forever (homeX/homeY are what the
+            // building-avoidance band anchors on, so a pacing guard can
+            // never be walked into a wall either).
+            const float hx = static_cast<float>(c) * ROOM_PX + 100.f +
+                             static_cast<float>(h % 600u);
+            const float hy = static_cast<float>(r) * ROOM_PX + 100.f +
+                             static_cast<float>((h >> 16) % 600u);
             out.push_back({static_cast<int>((h / 100u) % kNPCDialogueCount),
-                           static_cast<float>(c) * ROOM_PX + 100.f +
-                               static_cast<float>(h % 600u),
-                           static_cast<float>(r) * ROOM_PX + 100.f +
-                               static_cast<float>((h >> 16) % 600u),
-                           0,
-                           false});
+                           hx, hy, hx, hy, 0, false});
         }
     }
+}
+
+// ── The guard's patrol lane ───────────────────────────────────────────────
+// Half-width: only the guard's dialogue claims a patrol ("I walk the
+// perimeter every day"), so only he gets a lane — everyone else's amp is 0
+// and npcPatrolPos then pins them to their home spot.
+float npcPatrolAmp(const NPC& n) {
+    return n.id == NPC_GUARD ? NPC_PATROL_PX : 0.f;
+}
+
+// The lane spot at clock phase `phase` — PURE (no state, no time source),
+// so the same phase always paints the same px: a test, a save/load and the
+// run loop can all compare against it directly. The lane is a triangle
+// wave: home ± amp, turning at the ends, one out-and-back per
+// NPC_PATROL_CYCLES of a day. A stable per-home hash offsets each guard's
+// phase, so a district of guards never paces in lockstep (which would read
+// as a bug, not a patrol).
+sf::Vector2f npcPatrolPos(const NPC& n, float phase) {
+    const float amp = npcPatrolAmp(n);
+    if (amp <= 0.f)
+        return {n.homeX, n.homeY};
+    const float off =
+        static_cast<float>(hash32(static_cast<std::uint32_t>(
+                                      static_cast<int>(n.homeX)) ^
+                                  0x9A7Du) %
+                           1000u) /
+        1000.f;
+    const float u =
+        (phase + off) * static_cast<float>(NPC_PATROL_CYCLES);
+    const float f = u - std::floor(u);            // 0..1 inside one lap
+    const float tri = 1.f - 2.f * std::fabs(2.f * f - 1.f); // -1..1, ends at ±1
+    return {n.homeX + amp * tri, n.homeY};
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -1816,9 +1855,16 @@ void generateBuildings(std::vector<Building>& out,
             for (const Chest& ch : chests)
                 if (hits(ch.x - 24.f, ch.y - 24.f, ITEM_BOX + 48.f, ITEM_BOX + 48.f))
                     clash = true;
-            for (const NPC& n : npcs)
-                if (hits(n.x - 24.f, n.y - 24.f, ITEM_BOX + 48.f, ITEM_BOX + 48.f))
+            for (const NPC& n : npcs) {
+                // Survivors are cleared with a 24 px margin — and a guard's
+                // margin is taken around his whole LANE (home ± amp), not
+                // his current spot, so pacing can never walk him into a
+                // building the generator thought it had avoided.
+                const float amp = npcPatrolAmp(n);
+                if (hits(n.homeX - 24.f - amp, n.homeY - 24.f,
+                         ITEM_BOX + 48.f + 2.f * amp, ITEM_BOX + 48.f))
                     clash = true;
+            }
             if (clash)
                 continue;                 // give up this room rather than overlap
             out.push_back(std::move(b));
