@@ -110,6 +110,27 @@ int Game::contentSelfTest() {
                   have(inv_, ItemType::Cloth) == 0,
               "草药×1+布×1 → 绷带 exact (herb AND cloth spent)");
 
+        // Rule 1 (batch 12): this is the path the medic's line one
+        // advertises — "herb bandages stop the bleeding". Raw herbs are a
+        // Material (E refuses) and the pure-herb poultice leaves the wound,
+        // so the ad is only true if the CRAFTED bandage closes one: compose
+        // raw loot → recipe → E → wound closed, end to end.
+        for (std::size_t i = 0; i < inv_.slots.size(); ++i)
+            if (inv_.slots[i].count > 0 &&
+                inv_.slots[i].type == ItemType::Bandage) {
+                inv_.selected = static_cast<int>(i);
+                break;
+            }
+        survival_.bleedStacks = 0; // part 1 may have left a wound behind
+        survival_.bleedTimer  = 0.f;
+        addBleed(survival_, 1);
+        survival_.health = 3.f;
+        const bool woundClosed = useSelected(inv_, survival_);
+        check(woundClosed && survival_.bleedStacks == 0 &&
+                  have(inv_, ItemType::Bandage) == 0,
+              "crafted herb bandage closes a wound through E (the medic's "
+              "advertised path, end to end)");
+
     // ── 1b. Content batch 2: the rope → spear line ──────────────────────
     // Same discipline as the herb block above, but each recipe is found BY
     // OUTPUT instead of by a hardcoded index: this batch appended three more
@@ -437,6 +458,16 @@ int Game::contentSelfTest() {
         }
         check(contentOk, "every survivor has a name and 1-4 filled lines");
         check(bilingual, "no survivor ships a copied zh/en string");
+
+        // Rule 1 (batch 12): the medic's FIRST line is a wound-care ad and
+        // has to point at the cure that exists. Raw herbs are a Material
+        // (E refuses them) and the pure-herb poultice does NOT close a
+        // wound — only the crafted bandage does — so the line names the
+        // bandage; a rewrite back to "raw herbs stop it" fails here.
+        const NPCDialogue& med = npcDialogue(NPC_MEDIC);
+        check(med.lineCount >= 1 && std::strstr(med.linesZh[0], "绷带") &&
+                  std::strstr(med.linesEn[0], "bandage"),
+              "medic's wound ad names the bandage that actually works");
 
         // Placement law: twice identical (deterministic), only in Safe rooms,
         // never in the spawn room, and at least a couple exist to find.

@@ -346,7 +346,7 @@ tools/          素材生成 + 校验脚本 → 见 tools/README.md
 | `APOC_AIRDROP_GUARDS=1` | 把玩家走到当天箱子的房间,让**真实**的派兵逻辑派出守卫(拍「有守卫」状态;不伪造任何计数) |
 | `APOC_AIRDROP_EMPTY=1` | 在截图前把当天箱子搜空(拍「箱子不值得去」状态;只清箱子自己的格子,和玩家搜空改的是同一处) |
 | `APOC_CLEAR_BUILDING=1` | 在截图前按真实路径搜空一栋建筑(进屋 → 清箱 → 同一个 refresh → 出门,拍地图「搜空变暗」状态;不直接写标志) |
-| `APOC_TALK_NPC=trader\|librarian\|guard` | 把玩家走到该 NPC(流浪商人 / 旧图书馆员 / 幸存者守卫)站的位置,让真实的邻近扫描在下一帧把对话目标指到他(配合 `APOC_UI=dialogue` 拍金色报价行 + T 交易回执 / 守卫台词;不直接写 `talkNpcIdx_` 或 `uiMode_`) |
+| `APOC_TALK_NPC=trader\|librarian\|guard\|medic` | 把玩家走到该 NPC(流浪商人 / 旧图书馆员 / 幸存者守卫 / 流浪医生)站的位置,让真实的邻近扫描在下一帧把对话目标指到他(配合 `APOC_UI=dialogue` 拍金色报价行 + T 交易回执,或守卫 / 医生的**第 1 句**台词 —— T 只在真有报价的 NPC 上按,所以没报价的幸存者不会被翻页;不直接写 `talkNpcIdx_` 或 `uiMode_`) |
 | `APOC_WATCH_NPC=guard\|trader\|librarian\|medic\|settler` | 把玩家放到该 NPC 所在房间**离他最远的合法墙角**,镜头对着他看:守卫会继续巡逻(截图两帧之间他的世界坐标真的在变),且不触发对话 hold |
 | `APOC_HURT` `APOC_SWING[=kill]` | 截图时强制受伤闪红 / 挥砍特效(后者可指定击杀) |
 | `APOC_AUTOSTART=1` | 跳过主菜单直接开局(性能与截图用) |

@@ -583,7 +583,7 @@ int Game::run() {
             }
         }
 
-        // APOC_TALK_NPC=trader|librarian|guard: walk the run ONTO that NPC
+        // APOC_TALK_NPC=trader|librarian|guard|medic: walk the run ONTO that NPC
         // so the real updateNPCTalk() posts talkNpcIdx_ every frame and
         // APOC_UI's dialogue arm can press the REAL E door (startTalk)
         // through the real proximity scan. Nothing is faked: no talkNpcIdx_
@@ -594,7 +594,11 @@ int Game::run() {
         // librarian's row needs the same walk, so the TARGET is a value;
         // batch 11 added the guard (walking onto a guard also HOLDS his
         // lane — updateNPCPatrol's freeze — so the dialogue cannot open on
-        // a body that then paces away mid-sentence).
+        // a body that then paces away mid-sentence). Batch 12 added the
+        // medic: his line one is the wound-care ad rule 1 audited, so his
+        // shot has to photograph THAT line (an unknown value used to fall
+        // through to the trader — medic would silently walk to the wrong
+        // survivor).
         if (const char* tt = std::getenv("APOC_TALK_NPC");
             tt && *tt && *tt != '0' && uiN >= 45 && frameIdx + 45 == uiN &&
             uiMode_ == UiModal::None) {
@@ -603,9 +607,11 @@ int Game::run() {
             const bool wantLibrarian =
                 std::strcmp(tt, "librarian") == 0;
             const bool wantGuard = std::strcmp(tt, "guard") == 0;
+            const bool wantMedic = std::strcmp(tt, "medic") == 0;
             const int want = wantLibrarian ? NPC_LIBRARIAN
-                                           : wantGuard ? NPC_GUARD
-                                                       : NPC_TRADER;
+                                           : wantGuard  ? NPC_GUARD
+                                                       : wantMedic ? NPC_MEDIC
+                                                                   : NPC_TRADER;
             int pick = -1;
             for (int i = 0; i < static_cast<int>(npcs_.size()); ++i)
                 if (npcs_[static_cast<std::size_t>(i)].id == want) {
@@ -818,9 +824,21 @@ int Game::run() {
         // row's OWN key, through handleModalKey's real dispatch — so the
         // frame carries both halves of the feature: the gold offer row and
         // the receipt toast it promised. A failed trade would photograph
-        // its refusal toast instead, which is also the truth.
+        // its refusal toast instead, which is also the truth. Only where an
+        // offer actually exists (the SAME predicate handleModalKey's T arm
+        // reads, so press and paint cannot drift): on anyone else T is just
+        // a key under the any-key contract, so a blind press would ADVANCE
+        // the line and photograph page two of that survivor's dialogue —
+        // batch 12 needs the medic's line ONE.
         if (uiEnv && std::strcmp(uiEnv, "dialogue") == 0 &&
-            frameIdx == uiN + 1 && uiMode_ == UiModal::Dialogue)
+            frameIdx == uiN + 1 && uiMode_ == UiModal::Dialogue &&
+            talkNpcIdx_ >= 0 &&
+            talkNpcIdx_ < static_cast<int>(npcs_.size()) &&
+            (npcTradeOffer(npcs_[static_cast<std::size_t>(talkNpcIdx_)])
+                 .valid ||
+             librarianTradeOffer(
+                 npcs_[static_cast<std::size_t>(talkNpcIdx_)])
+                 .valid))
             handleModalKey(sf::Keyboard::Key::T);
 
         // APOC_TOD per-frame re-pin: BEFORE updateGame (which advances the

@@ -1054,12 +1054,18 @@ constexpr NPCDialogue kNPCDialogue[] = {
        "Hazard-zone loot is worth a fortune, and not worth your life.",
        "Stockpile cloth and planks. You will always need them."},
       4},
+    // Rule 1 (batch 12): line 1 is a wound-care AD, so it must name the
+    // cure that EXISTS. Raw herbs are a Material (E refuses them) and the
+    // pure-herb poultice never closes a wound — only the crafted bandage
+    // does — so "herbs stop it" promised a path the game then refused.
+    // The content battery pins the wording; the E2E pin proves the path.
     {"流浪医生", "Wandering Medic",
-      {"受伤了？草药能止血，但深伤还得靠医疗包。",
+      {"受伤了？草药绷带能止血，但深伤还得靠医疗包。",
        "酒精消毒、草药敷伤，两样都别缺。",
        "夜里更容易受伤，别硬撑，回安全区。",
        "饿着跑不动，跑不动就活不长。"},
-      {"Hurt? Herbs stop the bleeding, but a deep wound needs a medkit.",
+      {"Hurt? Herb bandages stop the bleeding, "
+       "but a deep wound needs a medkit.",
        "Alcohol to clean it, herbs to dress it. Keep both.",
        "More people get hurt at night. Don't tough it out — get to a "
        "safe zone.",
