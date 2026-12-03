@@ -9,6 +9,8 @@ save.dat.tmp
 # Build artifacts
 build/
 build-*/
+# Release packages (tools/make_portable.py output — rebuilt, never committed)
+dist*/
 p.err
 CMakeCache.txt
 CMakeFiles/

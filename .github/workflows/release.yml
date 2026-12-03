@@ -1,0 +1,159 @@
+name: Release
+
+# Why this exists: CI (ci.yml) proves the source is healthy; nothing proved a
+# stranger could RUN it. `ldd build/Apocalypse` names ~30 shared libraries —
+# SFML, freetype, harfbuzz, ogg/vorbis, FLAC, libpng, glib, udev, X11 — and
+# none of them are on a player's machine by default. This workflow produces
+# the artifact that hides them: built inside an old-glibc image (so it runs on
+# Debian 12+ / Ubuntu 22.04+, not just on the builder), packaged by
+# tools/make_portable.py, and then VERIFIED by running the packaged tarball
+# in a container that has no SFML at all.
+#
+# The verification is the point. A packaging script that copies the wrong
+# filename (SONAME vs resolved path — an actual bug this pipeline caught)
+# produces a tarball that works perfectly on the build machine, because there
+# the system libraries answer anyway. Only a clean machine can tell, so that
+# is exactly where this workflow runs it.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create the GitHub Release and upload assets
+
+jobs:
+  # The twelve gates, reused verbatim rather than copied — a release that
+  # ships code CI would have rejected is not a release.
+  test:
+    name: gates (reused from ci.yml)
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: portable build (old glibc)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # git describe drives the package name
+
+      # Same script, same image, same command a developer runs locally —
+      # not a second implementation that could drift from the tested one.
+      - name: Build SFML + game + package in ubuntu:22.04
+        env:
+          APOC_RUNTIME: docker
+          PKG_NAME: Apocalypse-${{ github.ref_name }}-linux-x86_64
+        run: ./tools/in_old_image.sh ubuntu:22.04 tools/build_release.sh dist
+
+      # The real test: extract the tarball into a container that has no SFML,
+      # no compiler and no repo, and run it exactly as a player would.
+      #
+      # Three assertions, because they fail for different reasons:
+      #   1. BARE binary, headless → exit 77 + "Cannot open a window". This is
+      #      the strict one: DT_RUNPATH would not satisfy it (it does not
+      #      apply to indirect deps, so libharfbuzz — a dep of libfreetype —
+      #      would be missing), which is why the build asks for DT_RPATH. Only
+      #      a launcher script set LD_LIBRARY_PATH would mask that, so the
+      #      bare executable is checked first, on purpose;
+      #   2. same, through ./run.sh — the documented entry point;
+      #   3. under Xvfb → "uiFontOk=1" and "[font] ... ok", which only happens
+      #      after the subsetted font, the item art and the shaders load. This
+      #      is what catches a subset that dropped a glyph-bearing table.
+      - name: Verify the tarball on a machine without SFML
+        run: |
+          set -eu
+          TARBALL=$(ls dist/*.tar.gz)
+          echo "testing $TARBALL"
+          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:22.04 bash -ec '
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              xvfb xauth libgl1-mesa-dri libgl1 libx11-6 libxrandr2 libxcursor1 \
+              libxi6 libxext6 libxfixes3 libxrender1 libudev1 ca-certificates
+            echo "--- SFML present? (must be nothing) ---"
+            if ls /usr/lib/libsfml-* >/dev/null 2>&1; then
+              echo "SFML leaked into the verification image — this test would prove nothing"
+              exit 1
+            fi
+            echo "  (none — the bundle must supply every SFML symbol)"
+            mkdir /game && tar xzf /dist/*.tar.gz -C /game --strip-components=1
+            cd /game
+
+            headless_check() {
+              local label=$1; shift
+              echo "--- $label ---"
+              set +e
+              local out rc
+              out=$("$@" 2>&1); rc=$?
+              set -e
+              printf "%s\n" "$out"
+              [ "$rc" -eq 77 ] || { echo "expected exit 77, got $rc"; exit 1; }
+              printf "%s" "$out" | grep -q "Cannot open a window" || {
+                echo "never reached main() — a library failed to load"; exit 1; }
+            }
+
+            headless_check "1. bare binary (no run.sh, no LD_LIBRARY_PATH)" ./Apocalypse
+            headless_check "2. documented entry point (./run.sh)" ./run.sh
+
+            echo "--- 3. Xvfb: assets and subsetted font must load ---"
+            out=$(APOC_AUTOSTART=1 APOC_TOD=0.5 \
+                  xvfb-run -a -s "-screen 0 1024x768x24 +extension GLX" \
+                  timeout 60 ./run.sh 2>&1) || true
+            printf "%s\n" "$out" | head -30
+            printf "%s" "$out" | grep -q "uiFontOk=1" || {
+              echo "font did not load from the package"; exit 1; }
+            printf "%s" "$out" | grep -q "\[font\] NotoSansCJKsc-Regular ok" || {
+              echo "subsetted font rejected"; exit 1; }
+            # The subset is only half the risk: the item art and the shader
+            # must also resolve from inside the tarball, or a package that
+            # ships a perfect font still renders an empty world. The count is
+            # matched as "n/n" (BRE backreference) rather than "23/23": the
+            # assertion is that EVERY icon loaded, and pinning the number
+            # here would turn every new item into a red workflow nobody
+            # associates with the icon table.
+            printf "%s" "$out" | grep -q "\[itemtex\] \([0-9][0-9]*\)/\1 loaded" || {
+              echo "item artwork did not load"; exit 1; }
+            printf "%s" "$out" | grep -q "\[shader\] available=1" || {
+              echo "shader did not load"; exit 1; }
+            printf "%s" "$out" | grep -q "\[autosave\] ok" || {
+              echo "could not write a save beside the executable"; exit 1; }
+            echo "--- package verified ---"
+          '
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Apocalypse-portable-linux-x86_64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Apocalypse-portable-linux-x86_64
+          path: dist
+
+      # gh rather than a third-party release action: fewer moving parts, and
+      # the runner already has an authenticated gh.
+      - name: Create release and attach the tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ls -lh dist/
+          gh release create "${{ github.ref_name }}" dist/*.tar.gz \
+            --repo "${{ github.repository }}" \
+            --title "Apocalypse ${{ github.ref_name }}" \
+            --generate-notes || \
+          gh release upload "${{ github.ref_name }}" dist/*.tar.gz \
+            --repo "${{ github.repository }}" --clobber

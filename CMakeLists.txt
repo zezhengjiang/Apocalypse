@@ -67,6 +67,50 @@ target_include_directories(Apocalypse PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # dlopen lives in libc, "dl" on platforms that still ship a separate libdl).
 target_link_libraries(Apocalypse PRIVATE SFML::Graphics SFML::Audio ${CMAKE_DL_LIBS})
 
+# Portable-build RPATH (off by default: it belongs to `make_portable.py`, not
+# to a developer's build).
+#
+# Why it exists: a package that ships its own libs in lib/ next to the
+# executable must tell the loader where to find them. $ORIGIN is expanded by
+# the *dynamic loader* at run time, so the game keeps working no matter where
+# the player unpacks the tarball. Without this the binary would silently pick
+# up the system's SFML instead of the bundled one — or refuse to start.
+#
+# Why it is an option: writing an RPATH into the developer's binary changes
+# nothing here (no lib/ exists, so the path resolves to nothing) but it would
+# make `ldd build/Apocalypse` lie about which libraries are in use, and the
+# portability script reads ldd to decide what to bundle. So: opt-in, and the
+# packager turns it on when it builds.
+option(APOC_PORTABLE_RPATH
+       "Embed $ORIGIN/lib in the executable's RPATH (for make_portable.py)" OFF)
+if(APOC_PORTABLE_RPATH)
+    # Two properties, one purpose — the loader's rules differ in a way that
+    # decides whether the game starts at all:
+    #
+    #   DT_RUNPATH (the modern default) applies ONLY to the executable's own
+    #   direct dependencies. libharfbuzz.so.0 is a dependency of libfreetype,
+    #   not of the game, so a RUNPATH-only binary cannot find the bundled
+    #   copy and dies with "error while loading shared libraries:
+    #   libharfbuzz.so.0" — even though the file IS in lib/. Only run.sh's
+    #   LD_LIBRARY_PATH (which does apply transitively) rescues it, so the
+    #   game only works if the player launches it the documented way.
+    #
+    #   DT_RPATH (the old tag) IS applied transitively, so $ORIGIN/lib is
+    #   consulted for every library in the whole graph. --disable-new-dtags
+    #   asks for it; without that flag CMake emits RUNPATH and the bare
+    #   executable breaks for anyone who double-clicks it instead of run.sh.
+    #
+    # Both flavours are still written: CMake 3.20 writes RPATH where
+    # BUILD_RPATH is empty, newer CMake prefers RUNPATH, and a loader honours
+    # whichever tag it finds. Belt and braces, because "it works when you use
+    # run.sh" is a weaker promise than "it works".
+    set_target_properties(Apocalypse PROPERTIES
+        BUILD_RPATH "\$ORIGIN/lib"
+        BUILD_RPATH_USE_ORIGIN TRUE
+        INSTALL_RPATH "\$ORIGIN/lib")
+    target_link_options(Apocalypse PRIVATE -Wl,--disable-new-dtags)
+endif()
+
 # 可选：构建后把资源拷贝到可执行文件目录，避免依赖相对路径
 # Use a custom target (not POST_BUILD) so asset-only changes still sync
 # without relinking the executable.

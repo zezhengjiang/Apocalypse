@@ -49,6 +49,48 @@ cmake -S <sfml-src> -B sfml-build -DCMAKE_BUILD_TYPE=Release \
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/.sfml"
 ```
 
+## 给别人玩(免安装包)
+
+自己编译要装 SFML 3 + 一堆图形/音频库,**玩家不该装这些**。发布包把依赖
+全打进 tarball,解压即玩:
+
+```bash
+tools/in_old_image.sh ubuntu:22.04 tools/build_release.sh dist
+# → dist/Apocalypse-<version>-linux-x86_64.tar.gz  (~7 MB)
+```
+
+对方拿到后:
+
+```bash
+tar xzf Apocalypse-*.tar.gz && cd Apocalypse-* && ./run.sh
+```
+
+包内结构:`Apocalypse`(可执行)、`lib/`(自带运行库,SFML×4 + freetype +
+harfbuzz + ogg/vorbis/FLAC + libpng + libstdc++ 等)、`fonts/`、
+`models/`、`sounds/`、`shaders/`、`run.sh`、`README.txt`。
+
+**为什么要在容器里编,而不是本机编?** 链接器会按**本机** libc 的默认符号
+版本记录依赖:在 Arch(glibc 2.44)上编出来的二进制要求 `GLIBC_2.43`,
+拿到 Debian 12(glibc 2.36)上直接 `version 'GLIBC_2.43' not found`——
+在任何依赖加载之前就死,包再完整也没用。所以配方固定在 **Ubuntu 22.04 /
+glibc 2.35**(Debian 12+、Ubuntu 22.04+、Fedora 36+、Arch 都能跑),
+这也是 manylinux 给 Python wheel 用的同一套办法。顺带:没有发行版仓库
+带 SFML 3(Debian 13 也只有 2.6.2),所以 SFML 也在容器里从源码编。
+
+**为什么字体只有 0.3 MB?** 仓库里的 `fonts/NotoSansCJKsc-Regular.otf` 是
+15.7 MB 全字符集,**打包时**才按 `tools/check_font_coverage.py` 扫出的
+UI 字符子集化(外加标点/数字/全角符号的安全区)。仓库本身不裁——
+`fonts/README.md` 记着一次仓库内激进子集化在加新文案时静默翻车的前科,
+而现在有字符覆盖闸门盯着,裁剪只发生在发布面,裁完立刻复验每个字形都在。
+`NotoSansCJKsc-Bold.otf`(16 MB)全仓库无人加载,不进包。
+
+**打包脚本自己也会被抓 bug**:曾按 `Path.resolve()` 解引用后的文件名
+(`libsfml-graphics.so.3.1.0`)拷贝,而加载器按 SONAME(`.so.3.1`)找,
+结果包在构建机上"正常"(系统库顶上了)、在玩家机器上全盘失效。
+`release.yml` 因此在**没装 SFML 的容器里**跑一遍打出的 tarball:
+无显示器时必须走到 `Cannot open a window`(证明所有 .so 都从 `lib/` 解析
+成功),Xvfb 下必须打出 `uiFontOk=1`(证明子集字体和素材真加载了)。
+
 ## 运行与清晰度
 
 默认 800×800 窗口。**800×800 是逻辑坐标系,不是分辨率** —— 想更清晰就换更大的
@@ -403,4 +445,9 @@ run-clang-tidy -p build -quiet src      # 读仓库根的 .clang-tidy
 **CI 里"跳过"判为失败**:没有任何东西是故意缺的,所以绿得毫无内容的 run
 就是假通过。
 
-> 本仓库目前**没有配置 git remote**,workflow 在推送到 GitHub 之后才会触发。
+`.github/workflows/release.yml`,打 `v*` tag 或手动触发:
+
+- `test`:`uses:` 复用上面的 ci.yml(不复制一份,避免两处漂移);
+- `package`:在 ubuntu:22.04 容器里跑 `tools/build_release.sh`,再在
+  **没装 SFML 的容器**里验证 tarball(见「给别人玩」一节);
+- `release`:把 tarball 挂到 GitHub Release。

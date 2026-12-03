@@ -258,20 +258,32 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
         // "/ 50" is appended only while the run is still going: the win
         // condition lived in code and the win screen alone, so a player on
         // day 12 had no way to know there WAS a number to reach.
-        if (zh)
-            std::snprintf(day, sizeof day,
-                          p.days < WIN_DAYS
-                              ? (hordeTonight ? "第 %d / %d 天 · 今晚兽潮"
-                                              : "第 %d / %d 天")
-                              : "第 %d 天",
-                          p.days, WIN_DAYS);
-        else
-            std::snprintf(day, sizeof day,
-                          p.days < WIN_DAYS
-                              ? (hordeTonight ? "Day %d / %d · HORDE"
-                                              : "Day %d / %d")
-                              : "Day %d",
-                          p.days, WIN_DAYS);
+        //
+        // Split on `p.days < WIN_DAYS` ONLY, not all the way down to one
+        // snprintf per string: with the goal reached the format carries a
+        // single %d while the call still passes WIN_DAYS, and GCC 11 reports
+        // that as -Wformat-extra-args (the release toolchain — Ubuntu
+        // 22.04 — is GCC 11, so the warning ships with the package). Each
+        // snprintf below therefore has exactly the conversions its arguments
+        // supply; the inner horde ternary is kept because both of its arms
+        // take the same two.
+        if (zh) {
+            if (p.days >= WIN_DAYS)
+                std::snprintf(day, sizeof day, "第 %d 天", p.days);
+            else
+                std::snprintf(day, sizeof day,
+                              hordeTonight ? "第 %d / %d 天 · 今晚兽潮"
+                                           : "第 %d / %d 天",
+                              p.days, WIN_DAYS);
+        } else {
+            if (p.days >= WIN_DAYS)
+                std::snprintf(day, sizeof day, "Day %d", p.days);
+            else
+                std::snprintf(day, sizeof day,
+                              hordeTonight ? "Day %d / %d · HORDE"
+                                           : "Day %d / %d",
+                              p.days, WIN_DAYS);
+        }
         CachedText ct = cachedText(font, std::string_view(day), DAY_SIZE);
         // Gold normally; warning red-orange on the one day that ends in a
         // horde, so the row itself carries the telegraph even if the dusk
@@ -530,7 +542,13 @@ void drawHotbar(sf::RenderWindow& window, const sf::Font& font,
             }
 
             if (fontOk && st.count > 1) {
-                char num[8];
+                // 12, not 8: st.count is a full int and GCC 11 measures the
+                // worst case ("-2147483648" = 11 chars + NUL) against the
+                // buffer, so 8 trips -Wformat-truncation. The stack ceiling
+                // (STACK_MAX = 64) means two digits ever reach here, but the
+                // compiler cannot know that — sizing for the type's range is
+                // the fix that does not depend on an unrelated constant.
+                char num[12];
                 std::snprintf(num, sizeof num, "%d", st.count);
                 CachedText ct = cachedText(font, std::string_view(num), 13);
                 ct.text.setFillColor(A(sf::Color::White));

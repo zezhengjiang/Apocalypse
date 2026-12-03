@@ -100,6 +100,32 @@ def _font_tools():
     return None
 
 
+def iter_ui_chars():
+    """Yield (character, source file) for every char the UI can print.
+
+    Single source of truth for "what text exists": this gate checks the
+    bundled font has a glyph for each one, and tools/make_portable.py subsets
+    the release font to exactly this set. One scanner, two consumers — a
+    drift between them would ship a font that passes the gate but renders
+    tofu in the package, which is precisely how the last in-repo subset
+    failed (see fonts/README.md).
+
+    String literals only: the game prints no text it did not compile in
+    (district names, dialogue and toasts are all literals; the only runtime
+    values are numbers, which the packager adds as printable ASCII).
+    """
+    for path in sorted(glob.glob(os.path.join(ROOT, "src", "*.cpp")) +
+                       glob.glob(os.path.join(ROOT, "src", "*.hpp"))):
+        rel = os.path.relpath(path, ROOT)
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read()
+        for m in re.finditer(r'"((?:[^"\\\n]|\\.)*)"', src):
+            for ch in m.group(1):
+                if ord(ch) < 0x20:
+                    continue
+                yield ch, rel
+
+
 def main() -> int:
     try:
         TTFont = _font_tools()
@@ -118,18 +144,10 @@ def main() -> int:
     missing: dict[str, set[str]] = {}
     total = 0
 
-    for path in sorted(glob.glob(os.path.join(ROOT, "src", "*.cpp")) +
-                       glob.glob(os.path.join(ROOT, "src", "*.hpp"))):
-        rel = os.path.relpath(path, ROOT)
-        with open(path, encoding="utf-8") as fh:
-            src = fh.read()
-        for m in re.finditer(r'"((?:[^"\\\n]|\\.)*)"', src):
-            for ch in m.group(1):
-                if ord(ch) < 0x20:
-                    continue
-                total += 1
-                if ord(ch) not in cmap:
-                    missing.setdefault(ch, set()).add(rel)
+    for ch, rel in iter_ui_chars():
+        total += 1
+        if ord(ch) not in cmap:
+            missing.setdefault(ch, set()).add(rel)
 
     print(f"font glyphs: {len(cmap)}   UI chars checked: {total}")
     if not missing:

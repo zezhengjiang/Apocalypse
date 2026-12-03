@@ -15,6 +15,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_call:   # release.yml reuses this exact suite instead of copying it
   workflow_dispatch:
 
 concurrency:

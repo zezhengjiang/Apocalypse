@@ -14,6 +14,7 @@
 | `verify_art.py` | 审计**全部美术资产**:物品图标(分辨率/抗锯齿/不裁切/不重样)+ 世界精灵(NPC 必须 190×307 且**脚贴底边**、箱子 128×128 且贴底、透明背景)(已注册为 CTest `art`) | 无(只读;打印报告) | Pillow |
 | `prepare_npc_sprites.py` | 把 AI 出的原始角色图(白底、1536×2304、人物不贴底)**标准化**成游戏精灵:剥白底(四角 flood fill)→ 裁到内容 → 等比缩放 → 190×307、脚贴底、水平居中 | `models/npc/*.png` | Pillow |
 | `probe_uv.cpp` | 一次性坐标约定探针(测 gl_TexCoord[0].y 的上下方向,防 postfx 翻转类 bug 回归;需显示器) | 控制台判决 | g++ 一行(文件头) |
+| `probe_day_string.cpp` | 一次性探针:证明 `ui_hud.cpp` 里 day 字符串的 snprintf 从嵌套三元拆成 if/else 后**逐字节一致**(228 个「天数×兽潮×语言」组合穷举;默认截图只到第 1 天,覆盖不到被改的第 50 天分支) | 控制台判决 | g++ 一行(文件头) |
 | `gen_steps.py` | 由 `models/player/face_{forward,backward,left,right}.png` 派生走路帧(step_left / step_right) | `models/player_movement/player/*.png` | 无(标准库 zlib) |
 | `check_font_coverage.py` | 审计 `src/*.cpp|hpp` 里所有字符串字面量在 UI 字体中是否有字形;缺字形退出码 1(已注册为 CTest `font`) | 无(只读;打印报告) | fontTools |
 | `lint_python.py` | 按 `tools/ruff.toml` 检查 `tools/*.py`(已注册为 CTest `lint`) | 无(只读;打印报告) | ruff |
@@ -21,6 +22,9 @@
 | `shoot.sh` | 确定性截一帧游戏截图(APOC_* 环境变量驱动),并留档出生存档 | `<outdir>/frame_*.png` + `<outdir>.slot.apoc` | 可用显示器 |
 | `png_diff.py` | 逐像素比对两张截图:字节一致 / 差异像素数 / 最大、平均通道差 | 无(打印报告) | Pillow |
 | `check.sh` | 一条命令:configure + build + 全部 12 个门禁 + `cmake-lint`,并**点名列出哪些 SKIP 了**(跳过的检查不算通过) | 无 | bash、cmake |
+| `make_portable.py` | 打**免安装发布包**:按 `ldd` 收集非系统运行库到 `lib/`、拷素材、把 UI 字体子集化(复用 `check_font_coverage.py` 的扫描器,裁完逐字形复验)、生成 `run.sh` + `README.txt`,最后打 tar.gz | `dist/<name>/` + `dist/<name>.tar.gz` | fontTools(可自动经 uv 拉取) |
+| `build_release.sh` | 在**老 glibc 基础镜像里**编 SFML + 游戏 + 调 `make_portable.py`(本机编会绑死本机 glibc,见「给别人玩」) | `dist/` | 容器内的 build-essential/cmake/git |
+| `in_old_image.sh` | 上面那个脚本的容器入口:自动选 podman/docker(`APOC_RUNTIME=` 可钉死),挂载仓库到 `/repo` | 无 | podman 或 docker |
 
 ## 运行方式
 
@@ -46,6 +50,9 @@ uv run --with pillow python3 tools/generate_effects.py
 uv run --with pillow python3 tools/png_diff.py a.png b.png
 uv run --with fonttools python3 tools/check_font_coverage.py
 uv run --with ruff ruff check tools/ --config tools/ruff.toml
+
+# 发布免安装包(在 ubuntu:22.04 容器里编,产物落 dist/):
+tools/in_old_image.sh ubuntu:22.04 tools/build_release.sh dist
 ```
 
 ## 门禁的退出码约定(0 / 1 / 77)
@@ -177,7 +184,7 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 | job | 跑什么 | 需要 |
 |---|---|---|
 | `gates` | 直接跑 `check_font_coverage.py` + `lint_python.py`(不经 ctest,所以不需要 SFML/CMake) | 只有 Python |
-| `test` | 从**源码**构建 SFML 3.1.0(带缓存)→ 构建游戏 → `xvfb-run` 下跑全部 11 个 ctest | SFML + Xvfb + Mesa llvmpipe |
+| `test` | 从**源码**构建 SFML 3.1.0(带缓存)→ 构建游戏 → `xvfb-run` 下跑全部 12 个 ctest | SFML + Xvfb + Mesa llvmpipe |
 
 三个刻意的设计:
 
@@ -196,8 +203,29 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 两个 Python 门在 CI 里用 `pip install fonttools ruff` 预装,所以它们**没有
 机会**退化成 77 —— `77` 在这里被显式当作失败处理。
 
-> ⚠️ 这个仓库当前**没有 git remote**,所以 workflow 不会被触发;它在你把仓库
-> 推到 GitHub 之后才生效。
+> remote 是 `git@github.com:zezhengjiang/Apocalypse.git`(SSH)。HTTPS 到
+> github.com 实测丢包 33% 会 408,推大 pack 时用
+> `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=10"`。
+
+## 发布(`.github/workflows/release.yml`)
+
+打 `v*` tag 或手动 `workflow_dispatch` 触发,三个 job:
+
+| job | 跑什么 | 关键点 |
+|---|---|---|
+| `test` | `uses:` **复用** ci.yml | 不复制一份,避免两处闸门漂移 |
+| `package` | `in_old_image.sh ubuntu:22.04 build_release.sh` → 在**没装 SFML 的容器**里跑 tarball | 两段断言,见下 |
+| `release` | `gh release create` 挂 tarball | 只在 tag 上跑 |
+
+验证是重点:打包脚本若按 `Path.resolve()` 后的文件名(而非 SONAME)拷库,
+包在构建机上一切正常(系统库顶上),在玩家机器上全盘失效——**只有干净机器
+能识破**,所以就在干净机器上跑。两段断言各抓一类故障:
+
+1. 无显示器 → 必须 `exit 77` + `Cannot open a window`:能走到这行说明每个
+   `.so` 都从 `lib/` 解析成功(否则 `error while loading shared libraries`
+   死在 `main()` 之前);
+2. Xvfb → 必须 `uiFontOk=1` + `[font] NotoSansCJKsc-Regular ok`:证明子集
+   字体、物品贴图、shader 真的从包里加载了。
 
 ## 约定
 
