@@ -29,7 +29,11 @@ class Game {
 public:
     // `argv0` is used only to locate the assets/ directory.
     explicit Game(const char* argv0);
-    ~Game() = default;
+    // Not `= default`: the body runs BEFORE any member is destroyed, and
+    // it must — clearTextCache() drops the static sf::Text cache while
+    // uiFont_ is still alive. See text_cache.hpp ("Teardown") for the
+    // use-after-free this prevents at process exit.
+    ~Game();
 
     // Runs until the window closes; returns the process exit code.
     int run();

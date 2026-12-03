@@ -12,7 +12,11 @@
 // (~0.003 ms per label).
 //
 // Single process-wide cache (Meyers singleton inside the inline
-// function): the game is single-threaded and the font outlives all uses.
+// function): the game is single-threaded. "The font outlives all uses"
+// holds for the whole run but NOT for process exit: the cache is static
+// while uiFont_ belongs to main()'s local Game, so exit() would destroy
+// the cache after the font. clearTextCache() below — called from
+// Game::~Game(), before uiFont_ dies — is what keeps it true.
 
 #include <SFML/Graphics.hpp>
 
@@ -69,14 +73,43 @@ inline float& textRasterDensity() {
     return density;
 }
 
+namespace text_cache_detail {
+struct Entry {
+    std::string key; // "rasterSize\nlogicalSize\nutf8"
+    std::unique_ptr<sf::Text> text;
+    sf::FloatRect bounds; // ALWAYS the density-1 box (see above)
+};
+
+// The one cache. Named (rather than a static inside cachedText()) so
+// clearTextCache() below can reach it; an inline function's local static
+// has exactly one instance across every TU that includes this header, and
+// so does this.
+inline std::vector<Entry>& entries() {
+    static std::vector<Entry> cache;
+    return cache;
+}
+} // namespace text_cache_detail
+
+// ── Teardown: drop the cache while the font is still alive ────────────
+// sf::Text keeps a raw `const Font*` (SFML stores `m_font = &font`) plus a
+// shared harfbuzz shaper built on that font's FT_Face. The cache is a
+// static, so exit() destroys it — but uiFont_ belongs to main()'s LOCAL
+// Game, which is already gone by then. Uncleared, the last sf::Text is
+// torn down against an already-freed face and hb_font_destroy() ->
+// FT_Done_Face() reads freed memory: a use-after-free that segfaults on
+// the CI runner's freetype 2.13.2 / harfbuzz 8.3.0 while Arch's 2.15.0 /
+// 15.2.0 happens to survive it — which is why every local gate stayed
+// green while CI died at exit with all of its assertions already printed
+// PASS.
+//
+// Game::~Game() calls this from the destructor BODY, before any member
+// (uiFont_ included) is destroyed, restoring the order every frame of the
+// run already had: text dies first, font dies after.
+inline void clearTextCache() { text_cache_detail::entries().clear(); }
+
 inline CachedText cachedText(const sf::Font& font, std::string_view utf8,
                              unsigned size) {
-    struct Entry {
-        std::string key; // "rasterSize\nlogicalSize\nutf8"
-        std::unique_ptr<sf::Text> text;
-        sf::FloatRect bounds; // ALWAYS the density-1 box (see above)
-    };
-    static std::vector<Entry> cache;
+    auto& cache = text_cache_detail::entries();
 
     // Quantise the density so a window drag doesn't mint an unbounded number
     // of atlas entries at slightly different sizes; 0.25 steps are well below

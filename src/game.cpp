@@ -174,6 +174,16 @@ Game::Game(const char* argv0)
               << " program=" << post_.status << std::endl;
 }
 
+// ── Teardown order, on purpose ───────────────────────────────────────────
+// The destructor BODY runs before any member is destroyed, which is the
+// only window in which clearing the static sf::Text cache is safe: the
+// cached texts hold a raw pointer to uiFont_ plus a harfbuzz shaper built
+// on its FT_Face, and exit() would otherwise destroy the cache AFTER
+// uiFont_ (static vs. main()'s local Game) — a use-after-free that
+// segfaults at exit on the CI runner's freetype 2.13.2 / harfbuzz 8.3.0.
+// Every self-test already returned by here, so clearing costs nothing.
+Game::~Game() { clearTextCache(); }
+
 void Game::fitView(sf::Vector2u winSize) {
     if (winSize.x == 0 || winSize.y == 0) return;
     const float sx = static_cast<float>(winSize.x) / static_cast<float>(WIN_W);
