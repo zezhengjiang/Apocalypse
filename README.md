@@ -8,6 +8,23 @@
 
 ---
 
+## 只想玩?下载就行
+
+不想编译的话,直接拿免安装包(约 7 MB,自带全部依赖,不需要 SFML、
+不需要包管理器):
+
+1. 打开 **[Releases](https://github.com/zezhengjiang/Apocalypse/releases/latest)**
+   ,下载最新的 `Apocalypse-<版本>-linux-x86_64.tar.gz`;
+2. 解压并运行:
+
+```bash
+tar xzf Apocalypse-*.tar.gz && cd Apocalypse-* && ./run.sh
+```
+
+要求:64 位 Linux + 图形会话(Debian 12 / Ubuntu 22.04 / Fedora 36 /
+Arch 及更新都能跑,包在 glibc 2.35 上构建)。存档写在解压目录的
+`saves/` 里。包内 `README.txt` 有中英双语说明。
+
 ## 快速开始
 
 ```bash
@@ -52,7 +69,9 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/.sfml"
 ## 给别人玩(免安装包)
 
 自己编译要装 SFML 3 + 一堆图形/音频库,**玩家不该装这些**。发布包把依赖
-全打进 tarball,解压即玩:
+全打进 tarball,解压即玩——**GitHub Release 上的包由 CI 自动打出**
+(打 `v*` tag 即触发 `release.yml`:12 个闸门 → ubuntu:22.04 容器里编
+→ 干净容器里按玩家的方式验包 → 挂到 Release),要本地复现:
 
 ```bash
 tools/in_old_image.sh ubuntu:22.04 tools/build_release.sh dist
