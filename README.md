@@ -18,7 +18,7 @@
 2. 解压并运行:
 
 ```bash
-tar xzf Apocalypse-*.tar.gz && cd Apocalypse-* && ./run.sh
+tar xzf Apocalypse-*.tar.gz && cd Apocalypse-*/ && ./run.sh
 ```
 
 要求:64 位 Linux + 图形会话(Debian 12 / Ubuntu 22.04 / Fedora 36 /
@@ -81,7 +81,7 @@ tools/in_old_image.sh ubuntu:22.04 tools/build_release.sh dist
 对方拿到后:
 
 ```bash
-tar xzf Apocalypse-*.tar.gz && cd Apocalypse-* && ./run.sh
+tar xzf Apocalypse-*.tar.gz && cd Apocalypse-*/ && ./run.sh
 ```
 
 包内结构:`Apocalypse`(可执行)、`lib/`(自带运行库,SFML×4 + freetype +
