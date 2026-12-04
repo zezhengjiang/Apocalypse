@@ -67,6 +67,13 @@ jobs:
             exit 1
           }
           echo "ok: package name carries the ref"
+          # Structure, because --strip-components=1 silently extracts NOTHING
+          # if the archive has no top directory: an empty /game then fails
+          # much later as "No such file" with no hint why. One look at the
+          # first entries makes that class of failure obvious.
+          echo "--- first entries ---"
+          tar tzf "dist/$want" | head -12
+          echo "--- total entries: $(tar tzf "dist/$want" | wc -l) ---"
 
       # The real test: extract the tarball into a container that has no SFML,
       # no compiler and no repo, and run it exactly as a player would.
@@ -98,7 +105,14 @@ jobs:
               exit 1
             fi
             echo "  (none — the bundle must supply every SFML symbol)"
+            # What the container actually sees, before and after extracting:
+            # a silent empty /game (wrong mount, strip eating everything)
+            # otherwise surfaces much later as a bare "No such file".
+            echo "--- /dist as mounted ---"
+            ls -la /dist
             mkdir /game && tar xzf /dist/*.tar.gz -C /game --strip-components=1
+            echo "--- /game after extraction ---"
+            ls -la /game
             cd /game
 
             # The version on the first line of README.txt must be a real one:
