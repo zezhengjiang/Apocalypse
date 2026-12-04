@@ -24,7 +24,7 @@
 | `check.sh` | 一条命令:configure + build + 全部 12 个门禁 + `cmake-lint`,并**点名列出哪些 SKIP 了**(跳过的检查不算通过) | 无 | bash、cmake |
 | `make_portable.py` | 打**免安装发布包**:按 `ldd` 收集非系统运行库到 `lib/`、拷素材、把 UI 字体子集化(复用 `check_font_coverage.py` 的扫描器,裁完逐字形复验)、生成 `run.sh` + `README.txt`,最后打 tar.gz | `dist/<name>/` + `dist/<name>.tar.gz` | fontTools(可自动经 uv 拉取) |
 | `build_release.sh` | 在**老 glibc 基础镜像里**编 SFML + 游戏 + 调 `make_portable.py`(本机编会绑死本机 glibc,见「给别人玩」) | `dist/` | 容器内的 build-essential/cmake/git |
-| `in_old_image.sh` | 上面那个脚本的容器入口:自动选 podman/docker(`APOC_RUNTIME=` 可钉死),挂载仓库到 `/repo` | 无 | podman 或 docker |
+| `in_old_image.sh` | 上面那个脚本的容器入口:自动选 podman/docker(`APOC_RUNTIME=` 可钉死),挂载仓库到 `/repo`,并**显式转发** `build_release.sh` 的 env 开关(`PKG_NAME` 等——容器默认不继承宿主环境,不转发的话 release.yml 钉的包名会死在边界上) | 无 | podman 或 docker |
 
 ## 运行方式
 
@@ -214,13 +214,20 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 | job | 跑什么 | 关键点 |
 |---|---|---|
 | `test` | `uses:` **复用** ci.yml | 不复制一份,避免两处闸门漂移 |
-| `package` | `in_old_image.sh ubuntu:22.04 build_release.sh` → 在**没装 SFML 的容器**里跑 tarball | 两段断言,见下 |
+| `package` | `in_old_image.sh ubuntu:22.04 build_release.sh` → 在**没装 SFML 的容器**里跑 tarball | 包名断言 + 两段运行断言,见下 |
 | `release` | `gh release create` 挂 tarball | 只在 tag 上跑 |
 
 验证是重点:打包脚本若按 `Path.resolve()` 后的文件名(而非 SONAME)拷库,
 包在构建机上一切正常(系统库顶上),在玩家机器上全盘失效——**只有干净机器
-能识破**,所以就在干净机器上跑。两段断言各抓一类故障:
+能识破**,所以就在干净机器上跑。断言各抓一类故障:
 
+0. 宿主上先验**名字**:tarball 必须叫
+   `Apocalypse-<ref>-linux-x86_64.tar.gz`,`README.txt` 首行不许是
+   `Apocalypse dev`。容器不继承宿主环境,`PKG_NAME` 靠
+   `in_old_image.sh` 显式转发;而 git 在 docker 里以 root 看 runner
+   的文件会报 `dubious ownership`,`git_version()` 就静默降级成 `dev`
+   ——两个坑叠加,曾让 `v*` tag 打出 `Apocalypse-dev-…` 的包。名字
+   错了玩家对不上 release,这两条就是钉子;
 1. 无显示器 → 必须 `exit 77` + `Cannot open a window`:能走到这行说明每个
    `.so` 都从 `lib/` 解析成功(否则 `error while loading shared libraries`
    死在 `main()` 之前);

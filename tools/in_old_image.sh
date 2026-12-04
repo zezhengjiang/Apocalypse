@@ -34,11 +34,28 @@ command -v "$RUNTIME" >/dev/null 2>&1 || {
 
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
+# Forward the knobs build_release.sh documents (its header lists them).
+# Neither docker nor podman inherits this shell's environment, so a PKG_NAME
+# pinned by release.yml used to DIE at this boundary: make_portable.py never
+# saw --name, fell back to git describe, and that in turn failed under
+# docker's root-over-checkout uid mismatch ("dubious ownership") — so a v*
+# tag would have shipped an asset named Apocalypse-dev-linux-x86_64. The
+# bare `-e VAR` form copies each knob from THIS environment; unset knobs
+# stay absent, and every default in build_release.sh is written
+# `${VAR:-...}`, so an empty value is equally harmless. The tokens are
+# fixed literals (no values), which is why word-splitting them is safe.
+ENV_ARGS=
+for var in PKG_NAME WORK JOBS SFML_VER SFML_SHA CMAKE_VER; do
+    ENV_ARGS="$ENV_ARGS -e $var"
+done
+
 # The build tree lives on the host (not in the container's writable layer)
 # so a re-run reuses it; /tmp inside is used for the SFML build instead.
+# shellcheck disable=SC2086  # $ENV_ARGS is literals only, see above.
 exec "$RUNTIME" run --rm \
     -v "$REPO:/repo:rw" \
     -e REPO=/repo \
+    $ENV_ARGS \
     -w /repo \
     "$IMAGE" \
     sh "$@"

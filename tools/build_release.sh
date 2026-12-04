@@ -27,7 +27,7 @@ REPO=${REPO:-/repo}            # mounted read-write by in_old_image.sh
 SFML_VER=${SFML_VER:-3.1.0}
 SFML_SHA=${SFML_SHA:-91209a112c2bd0bc6f4ce0d5f3e413cfb48b57c0de59f5507dc81f71b1ad7a5c}
 WORK=${WORK:-/tmp/build-release}
-JOBS=$(nproc 2>/dev/null || echo 2)
+JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
 
 echo "== build_release: base image =="
 . /etc/os-release
@@ -118,6 +118,14 @@ set -- --bin "$WORK/game-build/Apocalypse" --out "$OUT"
 if [ -n "${PKG_NAME:-}" ]; then
     set -- "$@" --name "$PKG_NAME"
 fi
+# make_portable.py calls git describe for the version it prints in
+# README.txt (and for the package name when PKG_NAME is unset). git refuses
+# a checkout owned by another uid — which is exactly what this container
+# sees, root over the runner's files under docker — and the probe then
+# silently falls back to "dev", putting a fake version on a tagged release.
+# The exemption is scoped to this one repo, inside a container that is
+# discarded when this command exits.
+git config --global --add safe.directory "$REPO" >/dev/null 2>&1 || true
 python3 "$REPO/tools/make_portable.py" "$@"
 
 echo "== build_release: done =="

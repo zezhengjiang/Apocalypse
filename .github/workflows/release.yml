@@ -49,6 +49,25 @@ jobs:
           PKG_NAME: Apocalypse-${{ github.ref_name }}-linux-x86_64
         run: ./tools/in_old_image.sh ubuntu:22.04 tools/build_release.sh dist
 
+      # The pin above must survive the container boundary: neither docker nor
+      # podman inherits this job's environment, so in_old_image.sh has to
+      # forward PKG_NAME explicitly. When it did not, the name silently fell
+      # back to git describe — which under docker's root-over-checkout uid
+      # mismatch fails with "dubious ownership" and yields "dev" — so a v*
+      # tag would have shipped Apocalypse-dev-linux-x86_64. Exact match, so
+      # a break in either half turns THIS red instead of publishing a
+      # mislabelled asset players cannot match to a release.
+      - name: Assert the tarball carries the ref name
+        run: |
+          set -eu
+          want="Apocalypse-${{ github.ref_name }}-linux-x86_64.tar.gz"
+          ls -l dist/
+          test -f "dist/$want" || {
+            echo "expected dist/$want — the PKG_NAME pin did not reach the packager"
+            exit 1
+          }
+          echo "ok: package name carries the ref"
+
       # The real test: extract the tarball into a container that has no SFML,
       # no compiler and no repo, and run it exactly as a player would.
       #
@@ -81,6 +100,19 @@ jobs:
             echo "  (none — the bundle must supply every SFML symbol)"
             mkdir /game && tar xzf /dist/*.tar.gz -C /game --strip-components=1
             cd /game
+
+            # The version on the first line of README.txt must be a real one:
+            # git_version() falls back to "dev" when git cannot describe the
+            # checkout (docker runs this build as root over the runner's
+            # files, which git rejects as dubious ownership), and "dev" is a
+            # lie the player reads before anything else runs. The tarball
+            # name is asserted on the host; this is its twin inside the
+            # package, where the value comes from a second git probe.
+            if grep -q "^Apocalypse dev " README.txt; then
+              echo "README.txt says dev — git describe failed in the build container"
+              exit 1
+            fi
+            echo "version line: $(head -1 README.txt)"
 
             headless_check() {
               local label=$1; shift
