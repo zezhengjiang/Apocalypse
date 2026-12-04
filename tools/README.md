@@ -24,6 +24,7 @@
 | `check.sh` | 一条命令:configure + build + 全部 12 个门禁 + `cmake-lint`,并**点名列出哪些 SKIP 了**(跳过的检查不算通过) | 无 | bash、cmake |
 | `make_portable.py` | 打**免安装发布包**:按 `ldd` 收集非系统运行库到 `lib/`、拷素材、把 UI 字体子集化(复用 `check_font_coverage.py` 的扫描器,裁完逐字形复验)、生成 `run.sh` + `README.txt`,最后打 tar.gz | `dist/<name>/` + `dist/<name>.tar.gz` | fontTools(可自动经 uv 拉取) |
 | `build_release.sh` | 在**老 glibc 基础镜像里**编 SFML + 游戏 + 调 `make_portable.py`(本机编会绑死本机 glibc,见「给别人玩」) | `dist/` | 容器内的 build-essential/cmake/git |
+| `verify_portable.sh` | 在**没装 SFML 的干净容器**里按玩家的方式验 tarball:结构 → 裸二进制 exit 77 → `run.sh` → Xvfb 起游戏(字体/物品贴图/shader/存档)+ `README.txt` 版本行与包内引用不许悬空(release.yml 的 verify 步骤就是调它;**故意是独立文件**:它曾内联在 workflow 的单引号字符串里,注释里一个 `runner's` 撇号把字符串提前闭合,容器跑前半、宿主跑后半) | 无(断言失败 → exit 1) | podman 或 docker(`APOC_RUNTIME=` 可钉死) |
 | `in_old_image.sh` | 上面那个脚本的容器入口:自动选 podman/docker(`APOC_RUNTIME=` 可钉死),挂载仓库到 `/repo`,并**显式转发** `build_release.sh` 的 env 开关(`PKG_NAME` 等——容器默认不继承宿主环境,不转发的话 release.yml 钉的包名会死在边界上) | 无 | podman 或 docker |
 
 ## 运行方式
@@ -219,20 +220,25 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 
 验证是重点:打包脚本若按 `Path.resolve()` 后的文件名(而非 SONAME)拷库,
 包在构建机上一切正常(系统库顶上),在玩家机器上全盘失效——**只有干净机器
-能识破**,所以就在干净机器上跑。断言各抓一类故障:
+能识破**,所以就在干净机器上跑。断言在 `tools/verify_portable.sh` 里(独立
+文件,见表),各抓一类故障:
 
-0. 宿主上先验**名字**:tarball 必须叫
-   `Apocalypse-<ref>-linux-x86_64.tar.gz`,`README.txt` 首行不许是
-   `Apocalypse dev`。容器不继承宿主环境,`PKG_NAME` 靠
-   `in_old_image.sh` 显式转发;而 git 在 docker 里以 root 看 runner
-   的文件会报 `dubious ownership`,`git_version()` 就静默降级成 `dev`
-   ——两个坑叠加,曾让 `v*` tag 打出 `Apocalypse-dev-…` 的包。名字
-   错了玩家对不上 release,这两条就是钉子;
-1. 无显示器 → 必须 `exit 77` + `Cannot open a window`:能走到这行说明每个
+0. 宿主上先验**名字**(release.yml 的 assert 步骤):tarball 必须叫
+   `Apocalypse-<ref>-linux-x86_64.tar.gz`,且**恰好一个**、首条目是顶层
+   目录(`tar xzf *.tar.gz` 匹配到两个文件时把第二个当成员过滤器,一个
+   字节都不解;顶层目录缺失 + `--strip-components=1` 同样什么都不解——
+   两种情况都只在很晚以后表现为一句光秃秃的 `No such file`);
+1. 容器里 `README.txt` 首行不许是 `Apocalypse dev`,且它点名的
+   `fonts/README.md`(许可、来源、为什么只有 0.3 MB)必须真在包里:
+   收件人读到的文档不许撒谎、不许悬空;
+2. 无显示器 → 必须 `exit 77` + `Cannot open a window`:能走到这行说明每个
    `.so` 都从 `lib/` 解析成功(否则 `error while loading shared libraries`
-   死在 `main()` 之前);
-2. Xvfb → 必须 `uiFontOk=1` + `[font] NotoSansCJKsc-Regular ok`:证明子集
-   字体、物品贴图、shader 真的从包里加载了。
+   死在 `main()` 之前);**裸二进制先于 `run.sh`**——`DT_RUNPATH` 不覆盖
+   间接依赖(`libharfbuzz` 是 `libfreetype` 的依赖),这正是构建要
+   `DT_RPATH` 的原因,而 `run.sh` 的 `LD_LIBRARY_PATH` 会把这个缺陷盖住;
+3. Xvfb → 必须 `uiFontOk=1` + `[font] … ok` + `[itemtex] n/n` +
+   `[shader] available=1` + `[autosave] ok`:证明子集字体、物品贴图、
+   shader 真的从包里加载了,且存档能写在可执行文件旁边。
 
 ## 约定
 

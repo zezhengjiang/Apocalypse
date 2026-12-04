@@ -67,114 +67,22 @@ jobs:
             exit 1
           }
           echo "ok: package name carries the ref"
-          # Structure, because --strip-components=1 silently extracts NOTHING
-          # if the archive has no top directory: an empty /game then fails
-          # much later as "No such file" with no hint why. One look at the
-          # first entries makes that class of failure obvious.
-          echo "--- first entries ---"
-          tar tzf "dist/$want" | head -12
-          echo "--- total entries: $(tar tzf "dist/$want" | wc -l) ---"
 
       # The real test: extract the tarball into a container that has no SFML,
-      # no compiler and no repo, and run it exactly as a player would.
-      #
-      # Three assertions, because they fail for different reasons:
-      #   1. BARE binary, headless → exit 77 + "Cannot open a window". This is
-      #      the strict one: DT_RUNPATH would not satisfy it (it does not
-      #      apply to indirect deps, so libharfbuzz — a dep of libfreetype —
-      #      would be missing), which is why the build asks for DT_RPATH. Only
-      #      a launcher script set LD_LIBRARY_PATH would mask that, so the
-      #      bare executable is checked first, on purpose;
-      #   2. same, through ./run.sh — the documented entry point;
-      #   3. under Xvfb → "uiFontOk=1" and "[font] ... ok", which only happens
-      #      after the subsetted font, the item art and the shaders load. This
-      #      is what catches a subset that dropped a glyph-bearing table.
+      # no compiler and no repo, and run it exactly as a player would — the
+      # four assertion classes and WHY each failure looks the way it does
+      # live in the script's header. It is a file and not an inline string
+      # here on purpose: this block used to sit in a single-quoted `bash -ec
+      # '...'`, and one apostrophe in a comment ("runner's") closed the
+      # string early, so the container ran half the script and the host ran
+      # the other half — a healthy package then failed with "No such file"
+      # while the extracted tree sat right there in the log.
       - name: Verify the tarball on a machine without SFML
-        run: |
-          set -eu
-          TARBALL=$(ls dist/*.tar.gz)
-          echo "testing $TARBALL"
-          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:22.04 bash -ec '
-            apt-get update -qq
-            apt-get install -y -qq --no-install-recommends \
-              xvfb xauth libgl1-mesa-dri libgl1 libx11-6 libxrandr2 libxcursor1 \
-              libxi6 libxext6 libxfixes3 libxrender1 libudev1 ca-certificates
-            echo "--- SFML present? (must be nothing) ---"
-            if ls /usr/lib/libsfml-* >/dev/null 2>&1; then
-              echo "SFML leaked into the verification image — this test would prove nothing"
-              exit 1
-            fi
-            echo "  (none — the bundle must supply every SFML symbol)"
-            # What the container actually sees, before and after extracting:
-            # a silent empty /game (wrong mount, strip eating everything)
-            # otherwise surfaces much later as a bare "No such file".
-            echo "--- /dist as mounted ---"
-            ls -la /dist
-            mkdir /game && tar xzf /dist/*.tar.gz -C /game --strip-components=1
-            echo "--- /game after extraction ---"
-            ls -la /game
-            cd /game
-
-            # The version on the first line of README.txt must be a real one:
-            # git_version() falls back to "dev" when git cannot describe the
-            # checkout (docker runs this build as root over the runner's
-            # files, which git rejects as dubious ownership), and "dev" is a
-            # lie the player reads before anything else runs. The tarball
-            # name is asserted on the host; this is its twin inside the
-            # package, where the value comes from a second git probe.
-            if grep -q "^Apocalypse dev " README.txt; then
-              echo "README.txt says dev — git describe failed in the build container"
-              exit 1
-            fi
-            echo "version line: $(head -1 README.txt)"
-            # README.txt points readers at fonts/README.md (license, source,
-            # why the shipped face is 0.3 MB) — the reference must resolve
-            # inside the package, not only in the repo.
-            test -f fonts/README.md || {
-              echo "README.txt points at fonts/README.md but the package does not carry it"
-              exit 1
-            }
-
-            headless_check() {
-              local label=$1; shift
-              echo "--- $label ---"
-              set +e
-              local out rc
-              out=$("$@" 2>&1); rc=$?
-              set -e
-              printf "%s\n" "$out"
-              [ "$rc" -eq 77 ] || { echo "expected exit 77, got $rc"; exit 1; }
-              printf "%s" "$out" | grep -q "Cannot open a window" || {
-                echo "never reached main() — a library failed to load"; exit 1; }
-            }
-
-            headless_check "1. bare binary (no run.sh, no LD_LIBRARY_PATH)" ./Apocalypse
-            headless_check "2. documented entry point (./run.sh)" ./run.sh
-
-            echo "--- 3. Xvfb: assets and subsetted font must load ---"
-            out=$(APOC_AUTOSTART=1 APOC_TOD=0.5 \
-                  xvfb-run -a -s "-screen 0 1024x768x24 +extension GLX" \
-                  timeout 60 ./run.sh 2>&1) || true
-            printf "%s\n" "$out" | head -30
-            printf "%s" "$out" | grep -q "uiFontOk=1" || {
-              echo "font did not load from the package"; exit 1; }
-            printf "%s" "$out" | grep -q "\[font\] NotoSansCJKsc-Regular ok" || {
-              echo "subsetted font rejected"; exit 1; }
-            # The subset is only half the risk: the item art and the shader
-            # must also resolve from inside the tarball, or a package that
-            # ships a perfect font still renders an empty world. The count is
-            # matched as "n/n" (BRE backreference) rather than "23/23": the
-            # assertion is that EVERY icon loaded, and pinning the number
-            # here would turn every new item into a red workflow nobody
-            # associates with the icon table.
-            printf "%s" "$out" | grep -q "\[itemtex\] \([0-9][0-9]*\)/\1 loaded" || {
-              echo "item artwork did not load"; exit 1; }
-            printf "%s" "$out" | grep -q "\[shader\] available=1" || {
-              echo "shader did not load"; exit 1; }
-            printf "%s" "$out" | grep -q "\[autosave\] ok" || {
-              echo "could not write a save beside the executable"; exit 1; }
-            echo "--- package verified ---"
-          '
+        env:
+          APOC_RUNTIME: docker   # same runtime as the build step; do not
+          # let the script's podman-first auto-detect depend on what the
+          # runner happens to have installed
+        run: ./tools/verify_portable.sh dist
 
       - name: Upload portable build
         uses: actions/upload-artifact@v4
