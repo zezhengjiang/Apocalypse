@@ -293,6 +293,14 @@ def main() -> int:
     (dest / "fonts").mkdir()
     charset = ui_charset(ROOT / "fonts" / SKIP_FONT)
     subset_font(ROOT / "fonts" / SKIP_FONT, dest / "fonts" / SKIP_FONT, charset)
+    # Ship the font's own README beside the font: README.txt points at
+    # "fonts/README.md has the details", and it carries what a recipient of
+    # a subsetted OFL face should have — license, upstream source, and why
+    # the shipped face is 0.3 MB while the repo keeps the full 15.7 MB. A
+    # reference to a file the package does not contain is a dead link to the
+    # first person who follows it (found by auditing README.txt against the
+    # extracted tree).
+    shutil.copy2(ROOT / "fonts" / "README.md", dest / "fonts" / "README.md")
 
     # 4. launcher + notes
     _launcher(dest)

@@ -127,6 +127,13 @@ jobs:
               exit 1
             fi
             echo "version line: $(head -1 README.txt)"
+            # README.txt points readers at fonts/README.md (license, source,
+            # why the shipped face is 0.3 MB) — the reference must resolve
+            # inside the package, not only in the repo.
+            test -f fonts/README.md || {
+              echo "README.txt points at fonts/README.md but the package does not carry it"
+              exit 1
+            }
 
             headless_check() {
               local label=$1; shift
