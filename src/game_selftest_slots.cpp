@@ -158,7 +158,8 @@ int Game::slotsSelfTest() {
     check(writeNewSlot(), "round-trip slot written");
     const std::vector<SaveMeta> rt = listSaves();
     check(!rt.empty(), "round-trip slot listed");
-    const std::string rtPath = rt.empty() ? std::string{} : rt.front().slotPath;
+    const std::filesystem::path rtPath =
+        rt.empty() ? std::filesystem::path{} : rt.front().slotPath;
 
     player_.x = -1.f; // scramble: only the file can restore these
     survival_.health = 1.f;

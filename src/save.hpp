@@ -265,13 +265,18 @@ bool saveRead(const std::filesystem::path& path, SaveState& out);
 // the future load-browser UI via Game::listSaves()/loadSlot() — the
 // documented UI-facing wrappers in game.hpp.
 struct SaveMeta {
-    // Slot id: full path of the .apoc payload ("" impossible — list() only
-    // returns slots that parsed). Newest-first ordering already applied.
-    std::string slotPath;
-    // Companion world screenshot (.png with the same stem), or "" when the
-    // slot has none (screenshot capture failed / not written yet) — the UI
-    // shows a placeholder for those. Never dereferenced by the store.
-    std::string pngPath;
+    // Slot id: full path of the .apoc payload (empty impossible — list()
+    // only returns slots that parsed). Newest-first ordering already
+    // applied. std::filesystem::path rather than std::string on purpose:
+    // a narrow string round-trips through the OS code page on Windows, so
+    // a save beside an exe in a non-ANSI directory (CJK, emoji) would
+    // mangle at the first loadFromFile — the path travels whole instead.
+    std::filesystem::path slotPath;
+    // Companion world screenshot (.png with the same stem), or empty when
+    // the slot has none (screenshot capture failed / not written yet) —
+    // the UI shows a placeholder for those. Never dereferenced by the
+    // store.
+    std::filesystem::path pngPath;
     long long   epoch = 0;     // wall-clock seconds from the slot key
     int         day = 1;       // raw SaveState.days
     float       timeOfDay = 0.f; // raw SaveState.timeOfDay, [0,1)

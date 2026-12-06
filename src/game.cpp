@@ -121,7 +121,7 @@ Game::Game(const char* argv0)
     const auto fontT0 = std::chrono::steady_clock::now();
     std::filesystem::path fontPath;
     for (const auto& p : fontCandidates)
-        if (uiFont_.openFromFile(p.string())) { uiFontOk_ = true; fontPath = p; break; }
+        if (uiFont_.openFromFile(p)) { uiFontOk_ = true; fontPath = p; break; }
     if (uiFontOk_) {
         // Atlas filter: smooth ON.
         //
@@ -887,7 +887,7 @@ int Game::run() {
                 const std::filesystem::path file = dir /
                     ("frame_" + std::to_string(frameIdx) + tag + ".png");
                 std::cout << "[shots] "
-                          << (cap.copyToImage().saveToFile(file.string())
+                          << (cap.copyToImage().saveToFile(file)
                                   ? file.generic_string()
                                   : "FAILED " + file.generic_string())
                           << std::endl;

@@ -8,6 +8,7 @@
 #include <SFML/Graphics.hpp>
 
 #include <cstdio> // snprintf (compact number formatting)
+#include <filesystem> // BrowserSlot::slotPath — a path, not a narrow string
 #include <string>
 #include <vector>
 
@@ -79,7 +80,7 @@ enum class UiModal { None, Browser, Confirm, Craft, Debug, Story, Dialogue,
 struct BrowserSlot {
     sf::Texture  thumb;
     bool         thumbOk  = false;
-    std::string  slotPath;  // the .apoc payload loadSlot() takes
+    std::filesystem::path slotPath; // the .apoc payload loadSlot() takes
     std::string  district;  // localized district NAME ("" ⇒ tag label only)
     DistrictTag  tag       = DistrictTag::Normal;
     int          day       = 1;

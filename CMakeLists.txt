@@ -13,14 +13,19 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(SFML 3 REQUIRED COMPONENTS Graphics Audio)
 
-# Strict-but-quiet baseline for this project's sources.
-add_compile_options(-Wall -Wextra -Wpedantic)
+# Strict-but-quiet baseline for this project's sources. The compiler guard
+# keeps a future non-GNU toolchain (MSVC, and only there) from being handed
+# flags it does not know — configure() would otherwise fail on /Wall alone,
+# before a single line of game code compiled.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    add_compile_options(-Wall -Wextra -Wpedantic)
 
-# FIX: g++ without -pipe writes its intermediate assembly to /tmp/<pid>.s —
-# when /tmp is full the build dies with "fatal error: error writing to
-# /tmp/xxx.s: Disk quota exceeded". -pipe feeds cc1's output straight to the
-# assembler through a pipe, so compilation touches no /tmp files at all.
-add_compile_options(-pipe)
+    # FIX: g++ without -pipe writes its intermediate assembly to /tmp/<pid>.s —
+    # when /tmp is full the build dies with "fatal error: error writing to
+    # /tmp/xxx.s: Disk quota exceeded". -pipe feeds cc1's output straight to
+    # the assembler through a pipe, so compilation touches no /tmp files at all.
+    add_compile_options(-pipe)
+endif()
 
 add_executable(Apocalypse
     src/main.cpp
@@ -83,7 +88,12 @@ target_link_libraries(Apocalypse PRIVATE SFML::Graphics SFML::Audio ${CMAKE_DL_L
 # packager turns it on when it builds.
 option(APOC_PORTABLE_RPATH
        "Embed $ORIGIN/lib in the executable's RPATH (for make_portable.py)" OFF)
-if(APOC_PORTABLE_RPATH)
+# ELF-only: $ORIGIN is the dynamic loader's own token on Linux/BSD, and
+# --disable-new-dtags is a GNU-ld flag. macOS uses @executable_path and picks
+# rpath up from the dylib install names instead (see make_portable.py), so
+# guarding this with UNIX AND NOT APPLE keeps `cmake` green there without
+# changing a single line of the Linux packaging behaviour above.
+if(APOC_PORTABLE_RPATH AND UNIX AND NOT APPLE)
     # Two properties, one purpose — the loader's rules differ in a way that
     # decides whether the game starts at all:
     #

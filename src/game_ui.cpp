@@ -256,12 +256,12 @@ void Game::loadBrowserSlot() {
         return;
     const int i = std::clamp(browserSel_, 0,
                              static_cast<int>(browser_.size()) - 1);
-    const std::string path = browser_[i].slotPath; // copy: closed below
+    const std::filesystem::path path = browser_[i].slotPath; // copy: used below
     if (loadSlot(path)) {
         audio_.play(Sfx::Confirm, 1.f);
         closeBrowser(); // applySaveState already put us in GameState::Game
         std::cout << "[ui] load-browser loaded: "
-                  << std::filesystem::path(path).filename().string()
+                  << path.filename().string()
                   << " -> Game" << std::endl;
         toast_      = lang_ == Lang::ZH ? "已读取" : "Loaded";
         toastTimer_ = 1.6f;

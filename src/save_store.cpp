@@ -154,10 +154,10 @@ std::vector<SaveMeta> list(const std::filesystem::path& dir) {
             continue;
         }
         SaveMeta m;
-        m.slotPath = f.apoc.string();
+        m.slotPath = f.apoc; // whole path: never narrowed to the OS code page
         std::error_code ec;
         if (std::filesystem::exists(f.png(), ec))
-            m.pngPath = f.png().string(); // else: "" → UI shows a placeholder
+            m.pngPath = f.png(); // else: empty → UI shows a placeholder
         m.epoch     = f.epoch;
         m.day       = st.days;
         m.timeOfDay = st.timeOfDay;
@@ -215,7 +215,9 @@ std::filesystem::path migrateLegacy(const std::filesystem::path& legacyFile,
             return {};
         }
     }
-    std::filesystem::remove(legacyFile.string() + ".tmp", ec); // stale half-write
+    std::filesystem::path stale = legacyFile;
+    stale += ".tmp"; // append on the path, not on a narrowed string
+    std::filesystem::remove(stale, ec); // stale half-write
     pruneSlots(dir);
     return dest;
 }

@@ -635,7 +635,7 @@ int Game::itemsSelfTest() {
             // this block's first run exposed). Faithful downgrade = stamp
             // the header + zero the torch's dur token; every other row's
             // dur is already 0 (non-lifetime items wrote 0 under v6 too).
-            const std::string slot0 = listSaves().front().slotPath;
+            const std::filesystem::path slot0 = listSaves().front().slotPath;
             {
                 std::ifstream in(slot0, std::ios::binary);
                 std::string text((std::istreambuf_iterator<char>(in)),
@@ -720,7 +720,7 @@ int Game::itemsSelfTest() {
                   "v6→v7 apply-fill: fuel-less torch arrives FULL (upgrade, no format change)");
             // Fresh v7 write → byte-stable re-read of the same fuel.
             if (writeNewSlot()) {
-                const std::string p = listSaves().front().slotPath;
+                const std::filesystem::path p = listSaves().front().slotPath;
                 SaveState a, b;
                 check(saveRead(p, a) && saveRead(p, b) &&
                           a.inv.slots[8].durability == TORCH_START_DUR &&
@@ -854,7 +854,7 @@ int Game::itemsSelfTest() {
 
         // The placed trap round-trips through the ordinary gitem row (v17).
         if (writeNewSlot()) {
-            const std::string p = listSaves().front().slotPath;
+            const std::filesystem::path p = listSaves().front().slotPath;
             SaveState s;
             check(saveRead(p, s) && s.groundItems.size() == 1 &&
                       s.groundItems[0].type == ItemType::BearTrap,
@@ -1019,7 +1019,7 @@ int Game::itemsSelfTest() {
 
         // The lit fire round-trips through the ordinary v14+ gitem row (v18).
         if (writeNewSlot()) {
-            const std::string p = listSaves().front().slotPath;
+            const std::filesystem::path p = listSaves().front().slotPath;
             SaveState s;
             check(saveRead(p, s) && s.groundItems.size() == 1 &&
                       s.groundItems[0].type == ItemType::Campfire &&
@@ -1160,7 +1160,7 @@ int Game::itemsSelfTest() {
         // The burning patch round-trips through the ordinary v14+ gitem
         // row: type 20 with its fuel in `dur`, nothing new on the wire.
         if (writeNewSlot()) {
-            const std::string p = listSaves().front().slotPath;
+            const std::filesystem::path p = listSaves().front().slotPath;
             SaveState s;
             check(saveRead(p, s) && s.groundItems.size() == 1 &&
                       s.groundItems[0].type == ItemType::Molotov &&

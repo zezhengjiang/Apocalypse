@@ -123,7 +123,7 @@ SaveState Game::makeSaveState() const {
 bool Game::captureSlotShot(const std::filesystem::path& png) {
     std::error_code ec;
     if (sceneRendered_ && sceneRTSize_.x > 0 &&
-        sceneRT_.getTexture().copyToImage().saveToFile(png.string()))
+        sceneRT_.getTexture().copyToImage().saveToFile(png))
         return true;
 
     try {
@@ -145,7 +145,7 @@ bool Game::captureSlotShot(const std::filesystem::path& png) {
         const float psy = (player_.y - camera_.cy) + WIN_H * 0.5f;
         drawEntities(tmp, psx, psy);
         tmp.display();
-        return tmp.getTexture().copyToImage().saveToFile(png.string());
+        return tmp.getTexture().copyToImage().saveToFile(png);
     } catch (const std::exception&) {
         return false;
     }
@@ -163,7 +163,7 @@ bool Game::writeNewSlot() {
     return true; // screenshot is best-effort — see captureSlotShot
 }
 
-bool Game::loadSlot(const std::string& slotPath) {
+bool Game::loadSlot(const std::filesystem::path& slotPath) {
     SaveState s;
     // Parse-only first: saveRead validates everything with ZERO game
     // mutation, so a corrupt/hand-edited slot bails out right here with

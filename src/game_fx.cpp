@@ -240,7 +240,7 @@ void Game::loadFxTextures() {
     const auto loadFx = [&](sf::Texture& tex, bool& ok,
                             const std::filesystem::path& p,
                             const char* what) {
-        if (tex.loadFromFile(p.string())) {
+        if (tex.loadFromFile(p)) {
             tex.setSmooth(true); // minified 0.5× — same call as the sprites
             // nodiscard: a failed mip chain is not fatal (linear alone is
             // still fine), but say so instead of dropping the return.

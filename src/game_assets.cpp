@@ -213,7 +213,7 @@ void Game::loadItemArt() {
             // If either fails, treat it as a load failure (colour-square
             // fallback) rather than ship a half-stripped icon.
             sf::Image img;
-            if (img.loadFromFile(p.string())) {
+            if (img.loadFromFile(p)) {
                 const std::size_t stripped = stripBackgroundFlood(img);
                 const bool cornerOk = cornersTransparent(img);
                 const bool objectOk = objectPresent(img);
@@ -240,7 +240,7 @@ void Game::loadItemArt() {
                           << kItemTexNames[i] << std::endl;
             }
         } else {
-            ok = itemTex_[i].loadFromFile(p.string());
+            ok = itemTex_[i].loadFromFile(p);
             if (!ok)
                 sf::err() << "[itemtex] missing " << p.generic_string()
                           << " — colour-square fallback for "
@@ -285,7 +285,7 @@ void Game::loadWorldArt() {
     int chestsLoaded = 0;
     for (int i = 0; i < kChestFrames; ++i) {
         const auto p = chestDir / (std::string(kChestNames[i]) + ".png");
-        if (chestTex_[i].loadFromFile(p.string())) {
+        if (chestTex_[i].loadFromFile(p)) {
             chestTex_[i].setSmooth(true);
             // 128 -> 26 is a 4.9x minification: without a mip chain the
             // planks crawl as the camera moves (same reason item textures
@@ -309,7 +309,7 @@ void Game::loadWorldArt() {
     int npcsLoaded = 0;
     for (int i = 0; i < kNpcTypes; ++i) {
         const auto p = npcDir / (std::string(kNpcNames[i]) + ".png");
-        if (npcTex_[i].loadFromFile(p.string())) {
+        if (npcTex_[i].loadFromFile(p)) {
             npcTex_[i].setSmooth(true);
             if (!npcTex_[i].generateMipmap())
                 sf::err() << "[worldart] mipmap failed: " << p.generic_string()

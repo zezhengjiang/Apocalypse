@@ -57,7 +57,7 @@ public:
     std::vector<SaveMeta> listSaves() const;
     // Parse-only + apply. false = missing/corrupt file, Game untouched.
     // Loading NEVER rewrites/reorders the slot; the next save appends.
-    bool loadSlot(const std::string& slotPath);
+    bool loadSlot(const std::filesystem::path& slotPath);
     // Continue / PAUSE_LOAD convenience: listSaves().front() (the newest
     // slot — what the old single-slot loadRun always resumed).
     bool loadRun();

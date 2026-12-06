@@ -171,8 +171,7 @@ int Game::saveSelfTest() {
         fail("manual save did not append a second slot");
     // The NEWEST slot is what loadRun()/PAUSE_LOAD resume — read its header.
     const std::filesystem::path path =
-        afterSave.empty() ? std::filesystem::path{}
-                          : std::filesystem::path(afterSave.front().slotPath);
+        afterSave.empty() ? std::filesystem::path{} : afterSave.front().slotPath;
     if (!path.empty()) {
         std::ifstream in(path, std::ios::binary);
         std::string header;
