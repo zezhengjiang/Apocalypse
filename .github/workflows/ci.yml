@@ -246,8 +246,20 @@ jobs:
       # The gates are Python too (font coverage, ruff, art anchors) and they
       # must NOT be allowed to skip: a Windows run where 3 of 12 gates went
       # dark would be a green job that proved less than it claims.
+      #
+      # MSYS2 packages rather than pip: mingw's Python reports SOABI
+      # `cp314-mingw_x86_64_ucrt_gnu`, which has no prebuilt ruff wheel, so
+      # pip fell back to building ruff from source with maturin — and died
+      # on "Unsupported platform" after hunting for Rust. These are the same
+      # three distributions pip would have fetched, built for this ABI.
+      # ruff ships as a standalone executable here, which is exactly what
+      # lint_python.py looks for on PATH first.
       - name: Install Python gate tooling
-        run: python -m pip install --no-warn-script-location fonttools ruff pillow
+        run: >-
+          pacman -S --noconfirm --needed
+          mingw-w64-ucrt-x86_64-python-fonttools
+          mingw-w64-ucrt-x86_64-python-pillow
+          mingw-w64-ucrt-x86_64-ruff
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
