@@ -252,7 +252,7 @@ def _deps_linux(binary: Path) -> tuple[list[tuple[str, Path]], int]:
 
 
 def _deps_windows(binary: Path) -> tuple[list[tuple[str, Path]], int]:
-    """The PE import closure, as `ntldd -R` resolves it on this machine.
+    """The PE import closure of OUR binaries, one ntldd call per level.
 
     ntldd searches where the loader would — application directory, the
     Windows directories, then PATH — so its right-hand side is where THIS
@@ -264,66 +264,85 @@ def _deps_windows(binary: Path) -> tuple[list[tuple[str, Path]], int]:
     about, because there the OS already ships a copy that other libraries
     must agree with.
 
+    The walk is a BFS that STOPS at the Windows directories instead of
+    using ntldd's own -R recursion: a system DLL's sub-dependencies are
+    the OS's business and differ between Windows SKUs, so recursing into
+    them made this step answer for components no player build ships —
+    CI once reported wtdccm.dll, HvsiFileTrust.dll, AzureAttestManager.dll
+    and four more security/performance DLLs, reachable only through
+    system imports. Stopping at the boundary also keeps the failure
+    report honest: an unresolvable name below is reachable from our own
+    binaries alone and the importer is named, so the next surprise
+    arrives with its chain instead of as a bare leaf.
+
     A name ntldd cannot place is fatal unless System32 holds it: an import
     that resolves nowhere would leave a package that starts on the build
     machine (its MSYS2 prefix is on PATH) and dies on the player's.
     """
-    p = subprocess.run(["ntldd", "-R", str(binary)],
-                       capture_output=True, text=True)
-    out = p.stdout if "=>" in p.stdout else p.stderr
-    if "=>" not in out:
-        raise SystemExit(f"ntldd produced no dependency lines "
-                         f"(exit {p.returncode}): {p.stderr.strip()}")
     system_dir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
     deps: dict[str, Path] = {}
     excluded = 0
     unresolved: list[str] = []
-    for line in out.splitlines():
-        if "=>" not in line:
-            continue
-        name, _, rest = line.partition("=>")
-        # The left side is what the import table holds; some builds print a
-        # full path there, so keep only the leaf — that is what the loader
-        # asks for, and what the package must contain it as.
-        leaf = name.strip().replace("\\", "/").rsplit("/", 1)[-1]
-        if not leaf or leaf.lower() == binary.name.lower():
-            continue                                   # the program itself
-        if leaf.lower() in _WIN_TEST_ONLY:
-            excluded += 1
-            continue
-        # API-set forwarders are resolved by the loader's api-set schema
-        # and never exist as files — ntldd reports "not found" for them and
-        # no path check can confirm one. Every Windows 10+ resolves them by
-        # contract name, so they are OS runtime, exactly like the test-only
-        # pair above. The reserved namespace is the WHOLE api-ms- / ext-ms-
-        # prefix (contract sets and extension sets), not the win- segment:
-        # matching only "ext-ms-win-" still died on
-        # "ext-ms-onecore-appmodel-staterepository-cache-l1-1-0.dll =>
-        # not found" in the next CI run. (First found by CI: packaging died
-        # on "ext-ms-win-advapi32-registry-l1-1-0.dll => not found".)
-        if leaf.lower().startswith(("api-ms-", "ext-ms-")):
-            excluded += 1
-            continue
-        # ntldd appends the load address — "…\foo.dll (0x7ffb…)" — so cut it
-        # off before treating the remainder as a path, exactly as the ldd
-        # parser above does; otherwise is_file() is false for every DLL.
-        real = Path(rest.split("(")[0].strip())
-        if real.is_file():
-            # Normalize separators before the prefix test: ntldd prints
-            # backslashes, but a forward-slash form is still Windows'.
-            if str(real).replace("/", "\\").lower().startswith("c:\\windows\\"):
+    seen: set[str] = {binary.name.lower()}
+    queue: list[Path] = [binary]
+    while queue:
+        node = queue.pop()
+        p = subprocess.run(["ntldd", str(node)],
+                           capture_output=True, text=True)
+        out = p.stdout if "=>" in p.stdout else p.stderr
+        if "=>" not in out:
+            raise SystemExit(f"ntldd produced no dependency lines for "
+                             f"{node.name} (exit {p.returncode}): "
+                             f"{p.stderr.strip()}")
+        for line in out.splitlines():
+            if "=>" not in line:
+                continue
+            name, _, rest = line.partition("=>")
+            # The left side is what the import table holds; some builds print a
+            # full path there, so keep only the leaf — that is what the loader
+            # asks for, and what the package must contain it as.
+            leaf = name.strip().replace("\\", "/").rsplit("/", 1)[-1]
+            key = leaf.lower()
+            if not leaf or key in seen:
+                continue                # the program itself, or already walked
+            seen.add(key)
+            if key in _WIN_TEST_ONLY:
                 excluded += 1
                 continue
-        elif not (system_dir / leaf).is_file():
-            # Collect instead of raising here: one CI round-trip per
-            # unknown name is how the first run of this step took three
-            # runs to get through — every offender is reported at once.
-            unresolved.append(line.strip())
-            continue
-        else:
-            excluded += 1
-            continue
-        deps.setdefault(leaf, real)
+            # API-set forwarders are resolved by the loader's api-set schema
+            # and never exist as files — ntldd reports "not found" for them and
+            # no path check can confirm one. Every Windows 10+ resolves them by
+            # contract name, so they are OS runtime, exactly like the test-only
+            # pair above. The reserved namespace is the WHOLE api-ms- / ext-ms-
+            # prefix (contract sets and extension sets), not the win- segment:
+            # matching only "ext-ms-win-" still died on
+            # "ext-ms-onecore-appmodel-staterepository-cache-l1-1-0.dll =>
+            # not found" in the next CI run. (First found by CI: packaging died
+            # on "ext-ms-win-advapi32-registry-l1-1-0.dll => not found".)
+            if key.startswith(("api-ms-", "ext-ms-")):
+                excluded += 1
+                continue
+            # ntldd appends the load address — "…\foo.dll (0x7ffb…)" — so cut it
+            # off before treating the remainder as a path, exactly as the ldd
+            # parser above does; otherwise is_file() is false for every DLL.
+            real = Path(rest.split("(")[0].strip())
+            if real.is_file():
+                # Normalize separators before the prefix test: ntldd prints
+                # backslashes, but a forward-slash form is still Windows'.
+                if str(real).replace("/", "\\").lower().startswith("c:\\windows\\"):
+                    excluded += 1
+                    continue        # the OS's DLL: its own imports are not ours
+                deps[leaf] = real
+                queue.append(real)
+            elif (system_dir / leaf).is_file():
+                excluded += 1
+                continue
+            else:
+                # Collect instead of raising here: one CI round-trip per
+                # unknown name is how early runs of this step burned a full
+                # five-job run apiece — every offender is reported at once,
+                # with the DLL that pulled it in.
+                unresolved.append(f"{leaf} <= {node.name}")
     if unresolved:
         raise SystemExit("unresolved dependencies:\n  "
                          + "\n  ".join(unresolved))
