@@ -10,20 +10,39 @@
 
 ## 只想玩?下载就行
 
-不想编译的话,直接拿免安装包(约 7 MB,自带全部依赖,不需要 SFML、
-不需要包管理器):
+不想编译的话,直接拿免安装包(自带全部依赖,不需要 SFML、不需要包管理器)。
+打开 **[Releases](https://github.com/zezhengjiang/Apocalypse/releases/latest)**
+按系统下对应的资产:
 
-1. 打开 **[Releases](https://github.com/zezhengjiang/Apocalypse/releases/latest)**
-   ,下载最新的 `Apocalypse-<版本>-linux-x86_64.tar.gz`;
-2. 解压并运行:
+| 系统 | 资产 |
+|---|---|
+| Linux x86_64 | `Apocalypse-linux-x86_64.tar.gz` |
+| Windows x86_64 | `Apocalypse-windows-x86_64.zip` |
+| macOS(Apple 芯片)| `Apocalypse-macos-arm64.zip` |
+| macOS(Intel)| `Apocalypse-macos-x86_64.zip` |
+
+**Linux**:
 
 ```bash
-tar xzf Apocalypse-*.tar.gz && cd Apocalypse-*/ && ./run.sh
+tar xzf Apocalypse-linux-x86_64.tar.gz && cd Apocalypse-linux-x86_64/ && ./run.sh
 ```
 
-要求:64 位 Linux + 图形会话(Debian 12 / Ubuntu 22.04 / Fedora 36 /
-Arch 及更新都能跑,包在 glibc 2.35 上构建)。存档写在解压目录的
-`saves/` 里。包内 `README.txt` 有中英双语说明。
+**Windows**:解压 zip(资源管理器即可),双击 `Apocalypse.exe`
+(或 `run.bat`)。
+
+**macOS**(未签名的下载会被 Gatekeeper 拦,先去掉隔离属性):
+
+```bash
+unzip Apocalypse-macos-arm64.zip     # Intel 换成 -x86_64
+cd Apocalypse-macos-arm64/
+xattr -dr com.apple.quarantine .
+./Apocalypse
+```
+
+要求:Linux 需 64 位 + 图形会话(Debian 12 / Ubuntu 22.04 / Fedora 36 /
+Arch 及更新都能跑,包在 glibc 2.35 上构建);Windows 10/11;
+macOS 13 及以上。存档写在解压目录的 `saves/` 里。
+包内 `README.txt` 有中英双语说明。
 
 ## 快速开始
 
@@ -69,24 +88,37 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/.sfml"
 ## 给别人玩(免安装包)
 
 自己编译要装 SFML 3 + 一堆图形/音频库,**玩家不该装这些**。发布包把依赖
-全打进 tarball,解压即玩——**GitHub Release 上的包由 CI 自动打出**
-(打 `v*` tag 即触发 `release.yml`:12 个闸门 → ubuntu:22.04 容器里编
-→ 干净容器里按玩家的方式验包 → 挂到 Release),要本地复现:
+全打进归档,解压即玩——**GitHub Release 上的包由 CI 自动打出**
+(打 `v*` tag 即触发 `release.yml`:12 个闸门 → Linux 在 ubuntu:22.04
+容器里编、Windows/macOS 在各自 runner 上编,三边都打包并**就地实跑**
+验包 → 四个资产挂到 Release → 最后从 `releases/latest/download/`
+把它们拉回来复验),要本地复现 Linux 包:
 
 ```bash
 tools/in_old_image.sh ubuntu:22.04 tools/build_release.sh dist
 # → dist/Apocalypse-<version>-linux-x86_64.tar.gz  (~7 MB)
 ```
 
-对方拿到后:
+Release 上传的是**稳定名** `Apocalypse-linux-x86_64.tar.gz`(不带版本号):
+README 的下载链接是 `releases/latest/download/<资产名>`,名字里带版本
+会让链接在下一个 tag 发布的瞬间变成谎话;版本仍然写在包内
+`README.txt` 的第一行。
+
+对方拿到后(Linux):
 
 ```bash
 tar xzf Apocalypse-*.tar.gz && cd Apocalypse-*/ && ./run.sh
 ```
 
-包内结构:`Apocalypse`(可执行)、`lib/`(自带运行库,SFML×4 + freetype +
-harfbuzz + ogg/vorbis/FLAC + libpng + libstdc++ 等)、`fonts/`、
-`models/`、`sounds/`、`shaders/`、`run.sh`、`README.txt`。
+包内结构随平台不同:
+
+- **Linux**:`Apocalypse`(可执行)、`lib/`(自带运行库,SFML×4 +
+  freetype + harfbuzz + ogg/vorbis/FLAC + libpng + libstdc++ 等)、
+  `fonts/`、`models/`、`sounds/`、`shaders/`、`run.sh`、`README.txt`;
+- **Windows**:DLL **平铺**在 `Apocalypse.exe` 旁(加载器先找应用目录,
+  免设 PATH,双击即玩)、`run.bat`、素材目录、`README.txt`;
+- **macOS**:dylib 收进 `lib/`,可执行文件的 `LC_RPATH` 改写成
+  `@executable_path/lib` 后重新签名(Ad-hoc),`./Apocalypse` 即玩。
 
 **为什么要在容器里编,而不是本机编?** 链接器会按**本机** libc 的默认符号
 版本记录依赖:在 Arch(glibc 2.44)上编出来的二进制要求 `GLIBC_2.43`,
@@ -456,10 +488,14 @@ run-clang-tidy -p build -quiet src      # 读仓库根的 .clang-tidy
 
 ## CI
 
-`.github/workflows/ci.yml`,两个 job:
+`.github/workflows/ci.yml`,五个 job:
 
-- `gates`(秒级):font + lint + art,不需要 SFML / CMake / 显示器;
-- `test`:源码构建 SFML 3 → 构建游戏 → `xvfb-run` 下跑全部 12 个门禁。
+- `font + lint + art`(秒级):不需要 SFML / CMake / 显示器;
+- `build + ctest (Xvfb)`:源码构建 SFML 3 → 构建游戏 → `xvfb-run` 下跑
+  全部 12 个门禁;
+- `build + ctest (macOS arm64)` / `(macOS x86_64)` / `(Windows UCRT64)`:
+  同一套闸门,外加把各自的免安装包**打出来并就地实跑**——macOS 审计每个
+  Mach-O 的加载命令不指向构建树,Windows 在干净 PATH 下跑包内 exe。
 
 **CI 里"跳过"判为失败**:没有任何东西是故意缺的,所以绿得毫无内容的 run
 就是假通过。
@@ -469,4 +505,7 @@ run-clang-tidy -p build -quiet src      # 读仓库根的 .clang-tidy
 - `test`:`uses:` 复用上面的 ci.yml(不复制一份,避免两处漂移);
 - `package`:在 ubuntu:22.04 容器里跑 `tools/build_release.sh`,再在
   **没装 SFML 的容器**里验证 tarball(见「给别人玩」一节);
-- `release`:把 tarball 挂到 GitHub Release。
+- `release`:三平台四个资产挂到 GitHub Release;
+- `verify`:按 README 的 `releases/latest/download/` 链接把四个资产拉
+  回来——Linux 走完整验包,Windows/macOS 校验包内布局。
+  **README 的下载命令由这个 job 背书**。
