@@ -22,7 +22,7 @@
 | `shoot.sh` | 确定性截一帧游戏截图(APOC_* 环境变量驱动),并留档出生存档 | `<outdir>/frame_*.png` + `<outdir>.slot.apoc` | 可用显示器 |
 | `png_diff.py` | 逐像素比对两张截图:字节一致 / 差异像素数 / 最大、平均通道差 | 无(打印报告) | Pillow |
 | `check.sh` | 一条命令:configure + build + 全部 12 个门禁 + `cmake-lint`,并**点名列出哪些 SKIP 了**(跳过的检查不算通过) | 无 | bash、cmake |
-| `make_portable.py` | 打**免安装发布包**:按 `ldd` 收集非系统运行库到 `lib/`、拷素材、把 UI 字体子集化(复用 `check_font_coverage.py` 的扫描器,裁完逐字形复验)、生成 `run.sh` + `README.txt`,最后打 tar.gz | `dist/<name>/` + `dist/<name>.tar.gz` | fontTools(可自动经 uv 拉取) |
+| `make_portable.py` | 打**免安装发布包**(三平台):Linux 按 `ldd` 收集非系统运行库到 `lib/` + `run.sh`;Windows 按 `ntldd -R` 把 DLL 平铺在 exe 旁(应用目录优先加载,双击即玩)+ `run.bat`;macOS 按 `otool -L` 走 dyld 闭包、`install_name_tool` 改写到 `@executable_path/lib` + ad-hoc 签名;三平台都拷素材、把 UI 字体子集化(复用 `check_font_coverage.py` 的扫描器,裁完逐字形复验)、生成 `README.txt`,最后打 tar.gz(Linux)/ zip(Win/mac) | `dist/<name>/` + 压缩包 | fontTools(可自动经 uv 拉取)、ntldd(Windows)、otool/install_name_tool/codesign(macOS) |
 | `build_release.sh` | 在**老 glibc 基础镜像里**编 SFML + 游戏 + 调 `make_portable.py`(本机编会绑死本机 glibc,见「给别人玩」) | `dist/` | 容器内的 build-essential/cmake/git |
 | `verify_portable.sh` | 在**没装 SFML 的干净容器**里按玩家的方式验 tarball:结构 → 裸二进制 exit 77 → `run.sh` → Xvfb 起游戏(字体/物品贴图/shader/存档)+ `README.txt` 版本行与包内引用不许悬空(release.yml 的 verify 步骤就是调它;**故意是独立文件**:它曾内联在 workflow 的单引号字符串里,注释里一个 `runner's` 撇号把字符串提前闭合,容器跑前半、宿主跑后半) | 无(断言失败 → exit 1) | podman 或 docker(`APOC_RUNTIME=` 可钉死) |
 | `in_old_image.sh` | 上面那个脚本的容器入口:自动选 podman/docker(`APOC_RUNTIME=` 可钉死),挂载仓库到 `/repo`,并**显式转发** `build_release.sh` 的 env 开关(`PKG_NAME` 等——容器默认不继承宿主环境,不转发的话 release.yml 钉的包名会死在边界上) | 无 | podman 或 docker |
