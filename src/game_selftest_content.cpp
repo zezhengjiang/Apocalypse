@@ -34,6 +34,31 @@ int Game::contentSelfTest() {
         return n;
     };
 
+    // ── THE pixel bridge: logical view coordinate → captured-frame pixel ──
+    // Every pixel probe in this file goes through here, and none of them
+    // indexes the image directly. The capture is the window's framebuffer,
+    // whose size is NOT the 800×800 logical view whenever the window is a
+    // different size: APOC_WIN_SCALE asks for one, and a HiDPI display
+    // hands over two device pixels per logical pixel whatever you ask for
+    // — the arm64 macOS runner does exactly that, so its frame is 1600×1600
+    // under the same 800² view. Reading such a frame with raw logical
+    // coordinates samples the wrong region and finds nothing there.
+    //
+    // This used to be a per-block local lambda, copied by (g) and (h);
+    // block (i) was written against a bare getPixel instead and passed on
+    // every 1× machine (where logical == pixel by luck) while failing all
+    // four of its checks on arm64. One bridge, defined once, is what makes
+    // that class of miss impossible rather than merely absent today.
+    const auto pxAt = [&](const sf::Image& im, float lx, float ly) {
+        const sf::Vector2i p = window_.mapCoordsToPixel({lx, ly}, baseView_);
+        const auto cl = [](int v, unsigned hi) {
+            return static_cast<unsigned>(
+                std::clamp(v, 0, static_cast<int>(hi) - 1));
+        };
+        return im.getPixel(
+            {cl(p.x, im.getSize().x), cl(p.y, im.getSize().y)});
+    };
+
     // ── 1. Herb world-law: herbs may ONLY come from Wild/Shelter tables
     //    (the other three are byte-frozen). The world is regenerated here —
     //    generateGroundItems is deterministic, so `world` is field-identical
@@ -2621,20 +2646,9 @@ int Game::contentSelfTest() {
                     cap.update(window_);
                     return cap.copyToImage();
                 };
-                // Logical coordinate → window pixel through the letterbox
-                // view the HUD and modals draw under (identity on the
-                // 800×800 window, still correct on a bigger one).
-                const auto pxAt = [&](const sf::Image& im, float lx,
-                                      float ly) {
-                    const sf::Vector2i p =
-                        window_.mapCoordsToPixel({lx, ly}, baseView_);
-                    const auto cl = [](int v, unsigned hi) {
-                        return static_cast<unsigned>(
-                            std::clamp(v, 0, static_cast<int>(hi) - 1));
-                    };
-                    return im.getPixel({cl(p.x, im.getSize().x),
-                                        cl(p.y, im.getSize().y)});
-                };
+                // Logical coordinate → window pixel: the shared pxAt bridge
+                // at the top of this function (see it there for why a bare
+                // getPixel is wrong on any HiDPI frame).
                 // The watch's red: red must dominate AND stay dark-green.
                 // No district floor (≤104 red), grid seam, amber crate
                 // (green 170) or yellow crosshair satisfies both, so a hit
@@ -2846,18 +2860,8 @@ int Game::contentSelfTest() {
             cap.update(window_);
             return cap.copyToImage();
         };
-        // Logical coordinate → window pixel through the base view (identity
-        // on the 800×800 window), the same bridge (g) samples with.
-        const auto pxAt = [&](const sf::Image& im, float lx, float ly2) {
-            const sf::Vector2i p =
-                window_.mapCoordsToPixel({lx, ly2}, baseView_);
-            const auto cl = [](int v, unsigned hi) {
-                return static_cast<unsigned>(
-                    std::clamp(v, 0, static_cast<int>(hi) - 1));
-            };
-            return im.getPixel({cl(p.x, im.getSize().x),
-                                cl(p.y, im.getSize().y)});
-        };
+        // Logical coordinate → window pixel: the shared pxAt bridge at the
+        // top of this function.
         // The dot's two colours as the renderer writes them: bright is the
         // 235-alpha white blended over ANY district floor (the blend lands
         // ≥ 209/208/205 — sampled, worst floor dirt (104,76,40)); spent is
@@ -3023,20 +3027,24 @@ int Game::contentSelfTest() {
                 cap.update(window_);
                 return cap.copyToImage();
             };
-            // "Any pixel in this band matches" probes, same shape as (h)'s:
+            // "Any pixel in this band matches" probes, same shape as (h)'s —
+            // and now the same BRIDGE: this band used to call getPixel with
+            // the logical coordinates directly, which is identical to
+            // mapCoordsToPixel only while the frame is exactly 800×800. On
+            // the arm64 macOS runner the frame is 1600×1600 under the same
+            // view, so all four of these sampled empty ground and failed
+            // while every other pixel check in the file passed. pxAt makes
+            // the coordinate space explicit.
             // gold = the offer row's ink (255,214,110) at y 610..630 (the
             // box's line text ends ~600, the footer starts at 640 — the
             // bands cannot collide), white = the toast's ink at y 676..700
             // (below the box's 670, where modalDim leaves only dark).
-            const auto band = [](const sf::Image& im, float x0, float y0,
-                                 float x1, float y1,
-                                 bool (*match)(const sf::Color&)) {
-                const sf::Vector2u sz = im.getSize();
-                for (unsigned y = static_cast<unsigned>(y0);
-                     y < static_cast<unsigned>(y1) && y < sz.y; ++y)
-                    for (unsigned x = static_cast<unsigned>(x0);
-                         x < static_cast<unsigned>(x1) && x < sz.x; ++x)
-                        if (match(im.getPixel({x, y})))
+            const auto band = [&](const sf::Image& im, float x0, float y0,
+                                  float x1, float y1,
+                                  bool (*match)(const sf::Color&)) {
+                for (float y = y0; y < y1; y += 1.f)
+                    for (float x = x0; x < x1; x += 1.f)
+                        if (match(pxAt(im, x, y)))
                             return true;
                 return false;
             };
