@@ -38,17 +38,20 @@ int Game::contentSelfTest() {
     // Every pixel probe in this file goes through here, and none of them
     // indexes the image directly. The capture is the window's framebuffer,
     // whose size is NOT the 800×800 logical view whenever the window is a
-    // different size: APOC_WIN_SCALE asks for one, and a HiDPI display
-    // hands over two device pixels per logical pixel whatever you ask for
-    // — the arm64 macOS runner does exactly that, so its frame is 1600×1600
-    // under the same 800² view. Reading such a frame with raw logical
-    // coordinates samples the wrong region and finds nothing there.
+    // different size: APOC_WIN_SCALE asks for one, a HiDPI display can
+    // hand over two device pixels per logical pixel, and a window manager
+    // is free to give us less than we asked for — the arm64 macOS runner
+    // hands back 800×656 rather than the 800×800 we requested, so fitView
+    // letterboxes horizontally and scales the view to 0.82. Reading such a
+    // frame with raw logical coordinates samples the wrong region and
+    // finds nothing there.
     //
     // This used to be a per-block local lambda, copied by (g) and (h);
     // block (i) was written against a bare getPixel instead and passed on
-    // every 1× machine (where logical == pixel by luck) while failing all
-    // four of its checks on arm64. One bridge, defined once, is what makes
-    // that class of miss impossible rather than merely absent today.
+    // every window that happened to be exactly 800×800 (where logical ==
+    // pixel by luck) while failing all four of its checks on arm64. One
+    // bridge, defined once, is what makes that class of miss impossible
+    // rather than merely absent today.
     const auto pxAt = [&](const sf::Image& im, float lx, float ly) {
         const sf::Vector2i p = window_.mapCoordsToPixel({lx, ly}, baseView_);
         const auto cl = [](int v, unsigned hi) {
@@ -3030,11 +3033,12 @@ int Game::contentSelfTest() {
             // "Any pixel in this band matches" probes, same shape as (h)'s —
             // and now the same BRIDGE: this band used to call getPixel with
             // the logical coordinates directly, which is identical to
-            // mapCoordsToPixel only while the frame is exactly 800×800. On
-            // the arm64 macOS runner the frame is 1600×1600 under the same
-            // view, so all four of these sampled empty ground and failed
-            // while every other pixel check in the file passed. pxAt makes
-            // the coordinate space explicit.
+            // mapCoordsToPixel only while the frame is exactly 800×800. The
+            // arm64 macOS runner hands back 800×656 (the WM shrinks the
+            // window), so fitView letterboxes and scales the view to 0.82:
+            // all four of these sampled offset ground and failed while every
+            // other pixel check in the file passed. pxAt makes the
+            // coordinate space explicit.
             // gold = the offer row's ink (255,214,110) at y 610..630 (the
             // box's line text ends ~600, the footer starts at 640 — the
             // bands cannot collide), white = the toast's ink at y 676..700
@@ -3049,11 +3053,35 @@ int Game::contentSelfTest() {
                 return false;
             };
             const auto gold = [](const sf::Color& c) {
-                // Text pixels are the exact fill; only antialiasing can
-                // drift them, so the window is tight. White line text
-                // (232,236,240) and the amber footer (240,210,120) both
-                // fail r >= 250 — and sit outside the band besides.
-                return c.r >= 250 && c.g >= 195 && c.g <= 233 && c.b >= 85 &&
+                // Gold ink (255,214,110) over the box fill (18,22,30), so a
+                // glyph pixel is a BLEND of the two at whatever coverage the
+                // frame gave it: at coverage k it is (18+237k, 22+192k,
+                // 30+80k). The old window demanded r >= 250, i.e. k >= 0.979
+                // — which only holds while the frame is exactly 800×800. It
+                // is not everywhere: the arm64 runner's window comes back
+                // 800×656, fitView scales the view to 0.82, and density
+                // clamps at 1 so the glyphs rasterize for 1:1 and are then
+                // drawn through that 0.82 view. The row still paints — the
+                // failure diagnostic below read (247,208,107), k = 0.966, and
+                // the barter string came back correct — but 1.3 points under
+                // a floor written for an exact-fill frame.
+                //
+                // So the floor is k >= 0.69 (g >= 155 binds first), which
+                // still clears every other colour in this box by a wide
+                // margin (fill r 18, outline r 120, counter r 130, name
+                // r 140) while letting a thinned stroke through. White line
+                // text (232,236,240) cannot slip in either: reaching
+                // r >= 180 needs k >= 0.76 of white, which puts b at 189,
+                // past the b <= 135 ceiling.
+                //
+                // The amber footer (240,210,120) is the one colour that does
+                // match — gold and amber are only 15 points of red apart, so
+                // no colour window holds them apart at partial coverage. The
+                // BAND is what separates them, and it does so geometrically:
+                // footer ink is top-anchored at y 640, this band stops at
+                // 630, and both are logical coordinates, so that 10 px gap
+                // survives any window size the WM picks.
+                return c.r >= 180 && c.g >= 155 && c.g <= 233 && c.b >= 85 &&
                        c.b <= 135;
             };
             const auto nearWhite = [](const sf::Color& c) {
