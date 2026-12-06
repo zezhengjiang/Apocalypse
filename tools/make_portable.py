@@ -277,6 +277,7 @@ def _deps_windows(binary: Path) -> tuple[list[tuple[str, Path]], int]:
     system_dir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
     deps: dict[str, Path] = {}
     excluded = 0
+    unresolved: list[str] = []
     for line in out.splitlines():
         if "=>" not in line:
             continue
@@ -290,13 +291,17 @@ def _deps_windows(binary: Path) -> tuple[list[tuple[str, Path]], int]:
         if leaf.lower() in _WIN_TEST_ONLY:
             excluded += 1
             continue
-        # API-set forwarders (api-ms-win-*/ext-ms-win-*) are resolved by the
-        # loader's api-set schema and never exist as files — ntldd reports
-        # "not found" for them and no path check can confirm one. Every
-        # Windows 10+ resolves them, so they are OS runtime by name, exactly
-        # like the test-only pair above. (First found by CI: packaging died
+        # API-set forwarders are resolved by the loader's api-set schema
+        # and never exist as files — ntldd reports "not found" for them and
+        # no path check can confirm one. Every Windows 10+ resolves them by
+        # contract name, so they are OS runtime, exactly like the test-only
+        # pair above. The reserved namespace is the WHOLE api-ms- / ext-ms-
+        # prefix (contract sets and extension sets), not the win- segment:
+        # matching only "ext-ms-win-" still died on
+        # "ext-ms-onecore-appmodel-staterepository-cache-l1-1-0.dll =>
+        # not found" in the next CI run. (First found by CI: packaging died
         # on "ext-ms-win-advapi32-registry-l1-1-0.dll => not found".)
-        if leaf.lower().startswith(("api-ms-win-", "ext-ms-win-")):
+        if leaf.lower().startswith(("api-ms-", "ext-ms-")):
             excluded += 1
             continue
         # ntldd appends the load address — "…\foo.dll (0x7ffb…)" — so cut it
@@ -310,11 +315,18 @@ def _deps_windows(binary: Path) -> tuple[list[tuple[str, Path]], int]:
                 excluded += 1
                 continue
         elif not (system_dir / leaf).is_file():
-            raise SystemExit(f"unresolved dependency: {line.strip()}")
+            # Collect instead of raising here: one CI round-trip per
+            # unknown name is how the first run of this step took three
+            # runs to get through — every offender is reported at once.
+            unresolved.append(line.strip())
+            continue
         else:
             excluded += 1
             continue
         deps.setdefault(leaf, real)
+    if unresolved:
+        raise SystemExit("unresolved dependencies:\n  "
+                         + "\n  ".join(unresolved))
     return sorted(deps.items()), excluded
 
 
