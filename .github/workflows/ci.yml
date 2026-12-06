@@ -261,8 +261,33 @@ jobs:
           mingw-w64-ucrt-x86_64-python-pillow
           mingw-w64-ucrt-x86_64-ruff
 
+      # Fail HERE, with the reason, rather than two minutes later as a
+      # ctest "Skipped". A gate that cannot import its library reports 77,
+      # and 77 in CI means "did not run" — this assertion turns that into
+      # a named error at the step that owns the cause.
+      - name: Assert the gate tooling is importable
+        run: |
+          set -eu
+          python -c "import fontTools, PIL; print('fontTools + Pillow OK')"
+          ruff --version
+          echo "using Python: $(command -v python)"
+
+      # Point CMake at THIS shell's Python, not the one it finds first.
+      # The runner ships its own interpreter under hostedtoolcache and
+      # find_package(Python3) prefers it, while fonttools and pillow were
+      # installed into msys2's — so the font and art gates imported nothing
+      # and exited 77. Two of twelve gates silently not running is exactly
+      # what the skip check exists to catch, and it did.
+      # cygpath because msys2 reports a POSIX path (/ucrt64/bin/python)
+      # that the native Windows cmake cannot resolve.
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: |
+          set -eu
+          PYWIN=$(cygpath -w "$(command -v python)")
+          echo "using Python: $PYWIN"
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE="$PYWIN"
 
       - name: Build
         run: cmake --build build -j"$(nproc)"
