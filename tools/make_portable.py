@@ -10,11 +10,16 @@ linked against THIS machine's toolchain will not necessarily run on an older
 distro either. So the package carries its own libraries beside the executable
 plus a launcher that points the loader at them: extract, run, done.
 
-Two deliberate exclusions from the bundle:
+Three deliberate exclusions from the bundle:
 
   * the C runtime (libc, libm, ld-linux, libpthread, libdl, librt) — bundling
     glibc breaks more machines than it fixes, because symbol versions are
     matched against the running kernel's ABI, not against a directory;
+  * the compiler runtime (libstdc++, libgcc_s) — same rule one level up:
+    system libraries loaded AT RUN TIME (mesa's GLX stack above all) resolve
+    their own dependencies through this bundle's transitive DT_RPATH, so a
+    bundled older C++ runtime silently poisons them on any distro newer than
+    the build image. The measured failure and fix live at _OS_PREFIXES;
   * the X11 client stack (libX*, libxcb*, libxkbcommon) — it must agree with
     the X server actually running. The game also dlopens libX11 by name for
     its display probe (src/display_check.cpp), and a bundled copy there while
@@ -44,9 +49,22 @@ ROOT = Path(__file__).resolve().parent.parent      # repo root, whatever the CWD
 SKIP_FONT = "NotoSansCJKsc-Regular.otf"            # the face the game loads
 BOLD_FONT = "NotoSansCJKsc-Bold.otf"               # never loaded — not shipped
 
-# The C runtime and the display server stack: see the module docstring.
+# The C runtime, the compiler runtime, and the display server stack: see the
+# module docstring. The C++ entries are load-bearing, not hygiene — measured
+# on Arch (2026-12): a bundle shipping the build image's libstdc++.so.6
+# (gcc12, GLIBCXX_3.4.30) dies at startup with `X_CreateColormap BadMatch`,
+# because our DT_RPATH is TRANSITIVE: the dlopened GL stack (mesa →
+# libgallium → libSPIRV-Tools, built with gcc13 → needs GLIBCXX_3.4.32)
+# resolves libstdc++.so.6 through $ORIGIN/lib first, the version lookup
+# fails, glvnd ends up with no vendor, every glXGetConfig errors without
+# writing its output, SFML's selectBestVisual silently rejects all 340
+# visuals and hands XCreateColormap a NULL visual. The clean ubuntu:22.04
+# verify container has a same-generation mesa, so CI never sees it — only a
+# modern host does. System libraries' own dependencies must resolve against
+# the RUNNING system's runtime, exactly like glibc.
 _OS_PREFIXES = (
     "libc.", "libm.", "ld-linux", "libpthread.", "libdl.", "librt.",
+    "libstdc++", "libgcc_s",
     "libX", "libxcb", "libxkbcommon",
 )
 
