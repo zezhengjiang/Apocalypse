@@ -3094,7 +3094,41 @@ int Game::contentSelfTest() {
             if (lib >= 0) {
                 talkNpcIdx_ = lib;
                 const sf::Image librarian = frame();
-                check(band(librarian, GX0, GY0, GX1, GY1, gold),
+                const bool libGold =
+                    band(librarian, GX0, GY0, GX1, GY1, gold);
+                if (!libGold) {
+                    // Same band, same predicate, same bridge as the trader's
+                    // row two frames up — which passes on the very same
+                    // runner. So when THIS one fails the useful question is
+                    // not "is the coordinate space wrong" (it is not: the
+                    // row above just proved it) but "was a row painted at
+                    // all, and if so what colour actually landed there".
+                    // Print both halves so a red CI log answers it instead
+                    // of starting a guess; the assertion itself is
+                    // untouched.
+                    const NPC& ln = npcs_[static_cast<std::size_t>(lib)];
+                    const std::string barter = dialogueBarterText(lang_, ln);
+                    sf::Color best(0, 0, 0);
+                    int bx = -1, by = -1;
+                    for (float y = GY0; y < GY1; y += 1.f)
+                        for (float x = GX0; x < GX1; x += 1.f) {
+                            const sf::Color c = pxAt(librarian, x, y);
+                            if (c.r > best.r) {
+                                best = c;
+                                bx   = static_cast<int>(x);
+                                by   = static_cast<int>(y);
+                            }
+                        }
+                    std::printf(
+                        "[content] diag librarian: talk=%d/%zu id=%d "
+                        "img=%ux%u maxR=(%d,%d,%d) at logical(%d,%d) "
+                        "barter=\"%s\"\n",
+                        talkNpcIdx_, npcs_.size(), ln.id,
+                        librarian.getSize().x, librarian.getSize().y,
+                        static_cast<int>(best.r), static_cast<int>(best.g),
+                        static_cast<int>(best.b), bx, by, barter.c_str());
+                }
+                check(libGold,
                       "the librarian's dialogue paints the gold book row");
             }
 
