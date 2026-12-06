@@ -679,6 +679,15 @@ def main() -> int:
     args = ap.parse_args()
 
     binary = Path(args.bin).resolve()
+    if not binary.is_file() and sys.platform.startswith("win") \
+            and not binary.name.lower().endswith(".exe"):
+        # CMake names the Windows target Apocalypse.exe, while the default
+        # above is spelled for POSIX. Without this, a Windows player who DID
+        # build gets "no binary at …\Apocalypse — build it first" against a
+        # tree that is built, and the README's own command would be wrong.
+        with_exe = binary.with_name(binary.name + ".exe")
+        if with_exe.is_file():
+            binary = with_exe
     if not binary.is_file():
         raise SystemExit(f"no binary at {binary} — build it first "
                          "(cmake --build build)")

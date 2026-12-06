@@ -277,11 +277,18 @@ jobs:
           cmake --build "$RUNNER_TEMP/sfml-build" -j"$(sysctl -n hw.ncpu)"
           cmake --install "$RUNNER_TEMP/sfml-build"
 
+      # The deployment target is pinned to 13.0 to match SFML's own default:
+      # without it the binary inherits the runner SDK's minimum (whatever
+      # generation this image ships), and README.txt — which promises
+      # "macOS 13 or newer" — would be promising something the package
+      # cannot keep on the next SDK bump. This is also what the packaged
+      # dylibs must agree on, so the package's floor is one number.
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="${SFML_PREFIX}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
             -DPython3_EXECUTABLE="$RUNNER_TEMP/gates/bin/python"
 
       - name: Build
@@ -323,6 +330,114 @@ jobs:
           name: ctest-junit-macos-${{ matrix.arch }}
           path: build/junit.xml
           if-no-files-found: warn
+
+      # ── the portable package ──────────────────────────────────────────────
+      # Package on every push, not only when a tag ships: the twelve gates
+      # all run the BUILD tree, where dyld still finds everything through
+      # the cached SFML prefix and Homebrew — so a packaging regression is
+      # invisible to all of them and would otherwise be discovered by the
+      # first player to download a release.
+      #
+      # The venv Python on purpose: the default interpreter has no fonttools
+      # (PEP 668 blocks installing it there), and letting _ensure_fonttools
+      # re-exec under uv would mean a second, unproven toolchain deciding
+      # what the shipped font looks like.
+      - name: Package the portable build
+        run: |
+          set -eu
+          "$RUNNER_TEMP/gates/bin/python" tools/make_portable.py \
+            --name "Apocalypse-macos-${{ matrix.arch }}" \
+            --out "$RUNNER_TEMP/portable"
+
+      # Verify the package as a player would: extract it to a directory that
+      # is NOT the build tree, prove nothing points back at this machine,
+      # and run the thing. Every assertion here is a failure class that
+      # runs PERFECTLY on the build machine — that is the whole reason they
+      # are checked against the extracted copy instead of the package dir.
+      - name: Verify the package
+        run: |
+          set -eu
+          name="Apocalypse-macos-${{ matrix.arch }}"
+          rm -rf "$RUNNER_TEMP/verify"
+          mkdir -p "$RUNNER_TEMP/verify"
+          unzip -q "$RUNNER_TEMP/portable/$name.zip" -d "$RUNNER_TEMP/verify"
+          pkg="$RUNNER_TEMP/verify/$name"
+
+          # The exec bit must survive the zip: README.txt tells the player
+          # to type ./Apocalypse, and a bit lost in the archive would fail
+          # on the very first line of instruction.
+          test -x "$pkg/Apocalypse" || {
+            echo "::error::Apocalypse lost its exec bit in the zip"; exit 1; }
+          test -f "$pkg/README.txt"
+          test -d "$pkg/fonts"
+          test -d "$pkg/lib"
+          test -n "$(ls "$pkg/lib")" || {
+            echo "::error::lib/ is empty — no dylibs were collected"; exit 1; }
+
+          # The executable resolves every @rpath reference through exactly
+          # this run path — one LC_RPATH, pointing into the bundle. A second
+          # entry pointing outside the package would be a fallback that
+          # works here and on nobody else's machine.
+          rpaths=$(otool -l "$pkg/Apocalypse" | awk '$1 == "path" { print $2 }')
+          if [ "$rpaths" != "@executable_path/lib" ]; then
+            echo "::error::exe LC_RPATH is '$rpaths', expected '@executable_path/lib'"
+            exit 1
+          fi
+
+          # Every reference dyld follows must land inside the package or in
+          # the OS. An absolute reference to .ci-sfml or /opt/homebrew
+          # resolves on THIS runner (both prefixes are mounted here) and
+          # dies only on a player's machine — the load-command audit is the
+          # only thing that can see it, since the run below would pass.
+          # LC_ID_DYLIB is skipped: dyld never follows a dylib's own ID to
+          # find it, and a Homebrew dylib's ID is absolute by construction.
+          # LC_RPATHs are audited too, for the same leak class.
+          leaks=$(
+            for f in $(find "$pkg" -type f); do
+              file "$f" | grep -q "Mach-O" || continue
+              rel=${f#"$pkg"/}
+              id=$(otool -D "$f" | sed -n '2p' | awk '{print $1}')
+              otool -L "$f" | sed '1d' | while read -r ref _; do
+                [ -n "$ref" ] || continue
+                [ "$ref" = "$id" ] && continue
+                case "$ref" in
+                  @*|/usr/lib/*|/System/Library/*|/Library/Apple/*|/System/Cryptexes/*) ;;
+                  *) echo "$rel: load $ref" ;;
+                esac
+              done
+              otool -l "$f" | awk '$1 == "path" { print $2 }' | while read -r rp; do
+                case "$rp" in
+                  @*) ;;
+                  *) echo "$rel: rpath $rp" ;;
+                esac
+              done
+            done
+          )
+          if [ -n "$leaks" ]; then
+            echo "::error::references that will not resolve on a player's machine:"
+            printf '%s\n' "$leaks"
+            exit 1
+          fi
+
+          # The packaged binary, with the packaged libraries, doing the
+          # job the gates already did in the build tree. rc 77 would mean
+          # the display gate fired — "did not run", never "passed".
+          set +e
+          (cd "$pkg" && APOC_ITEMS_TEST=1 ./Apocalypse)
+          rc=$?
+          set -e
+          if [ "$rc" -eq 77 ]; then
+            echo "::error::the packaged game took the no-display skip — it did not run"
+            exit 1
+          fi
+          exit "$rc"
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/portable/*.zip
+          if-no-files-found: error
 
   # ── Windows ───────────────────────────────────────────────────────────────
   # Same twelve gates, different toolchain. MSYS2's UCRT64 SFML is 3.1.0 —
@@ -469,3 +584,87 @@ jobs:
           name: ctest-junit-windows
           path: build/junit.xml
           if-no-files-found: warn
+
+      # ── the portable package ──────────────────────────────────────────────
+      # Package on every push, not only when a tag ships: the gates run the
+      # BUILD tree with /ucrt64/bin on PATH, which answers for any DLL the
+      # package forgot — a packaging regression is invisible to every gate
+      # and would surface only on a player's machine.
+      #
+      # No --bin on purpose: the default (with the .exe suffix the target
+      # actually has) is the same command the README will document, so this
+      # step exercises the path a player-following reader will type.
+      # cygpath -w because python here is a NATIVE Windows program: an MSYS
+      # path (/d/a/_temp) would be read as \d\a\_temp off the current drive
+      # and the package would land where upload-artifact never looks.
+      - name: Package the portable build
+        run: |
+          set -eu
+          python tools/make_portable.py \
+            --name Apocalypse-windows-x86_64 \
+            --out "$(cygpath -w "$RUNNER_TEMP")/portable"
+
+      # Verify the package as a player would: extract it elsewhere, prove
+      # the layout matches how the Windows loader actually searches, then
+      # RUN it with a PATH that contains nothing but the OS — /ucrt64/bin
+      # must not be able to answer for a DLL the package lost, or this
+      # check would pass for exactly the wrong reason.
+      - name: Verify the package
+        env:
+          GALLIUM_DRIVER: llvmpipe   # same pin the gates use
+        run: |
+          set -eu
+          name=Apocalypse-windows-x86_64
+          vp=$(cygpath -u "$RUNNER_TEMP")   # POSIX, for bash itself
+          rm -rf "$vp/verify"
+          mkdir -p "$vp/verify"
+          # 7z is native Windows: feed it Windows paths (see Package step).
+          7z x -y -o"$(cygpath -w "$vp/verify")" \
+            "$(cygpath -w "$vp/portable/$name.zip")" >/dev/null
+          pkg="$vp/verify/$name"
+
+          # Flat layout, because the loader searches the APPLICATION
+          # DIRECTORY first: DLLs in a lib/ folder would be invisible to
+          # it, and double-clicking would fail with no PATH edit to save it.
+          test -f "$pkg/Apocalypse.exe"
+          test -f "$pkg/run.bat"
+          test -f "$pkg/README.txt"
+          test ! -e "$pkg/lib" || {
+            echo "::error::lib/ exists but Windows loads DLLs from the app dir"; exit 1; }
+          # MinGW's runtime ships on purpose: a Windows player has no MSYS2.
+          test -f "$pkg/libstdc++-6.dll"
+          test -f "$pkg/libwinpthread-1.dll"
+          # …while the two mesa DLLs are TEST scaffolding for the gates.
+          # Shipping them would shadow the player's GPU driver with
+          # llvmpipe; the package declares a GPU requirement instead.
+          test ! -e "$pkg/opengl32.dll"
+          test ! -e "$pkg/libgallium_wgl.dll"
+
+          # The runner's own opengl32.dll stops at OpenGL 1.1 and SFML 3
+          # needs 3.3 — the same dead end the gates hit — so stage the
+          # mesa pair BESIDE the extracted exe (application directory, the
+          # only place the loader looks before System32). This is test
+          # scaffolding for the run below, not a package change: the zip
+          # itself was asserted mesa-free two lines above.
+          cp mesa/opengl32.dll mesa/libgallium_wgl.dll "$pkg/"
+
+          set +e
+          (cd "$pkg" && \
+            timeout 300 env \
+              PATH="/c/Windows/System32:/c/Windows" \
+              GALLIUM_DRIVER=llvmpipe APOC_ITEMS_TEST=1 \
+              ./Apocalypse.exe)
+          rc=$?
+          set -e
+          if [ "$rc" -eq 77 ]; then
+            echo "::error::the packaged game took the no-display skip — it did not run"
+            exit 1
+          fi
+          exit "$rc"
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-windows-x86_64
+          path: ${{ runner.temp }}/portable/*.zip
+          if-no-files-found: error

@@ -14,6 +14,12 @@ name: Release
 # produces a tarball that works perfectly on the build machine, because there
 # the system libraries answer anyway. Only a clean machine can tell, so that
 # is exactly where this workflow runs it.
+#
+# Three platforms, two sources: this file builds and verifies the Linux
+# tarball, while ci.yml (reused below through workflow_call) packages and
+# runs the Windows and macOS builds as part of the same gate suite. The
+# release attaches all four assets, and a final job fetches them back
+# through the releases/latest/download URLs the README links to.
 
 on:
   push:
@@ -43,10 +49,18 @@ jobs:
 
       # Same script, same image, same command a developer runs locally —
       # not a second implementation that could drift from the tested one.
+      #
+      # PKG_NAME pins the STABLE name (no ref, no git describe): release
+      # assets are linked from README.md as
+      # releases/latest/download/<name>, and that URL must keep resolving
+      # to the newest asset forever — a version inside the name would turn
+      # every README link into a lie the moment the next tag ships. The
+      # version still travels inside the package (README.txt's first line,
+      # from git describe), so nothing player-facing goes unlabelled.
       - name: Build SFML + game + package in ubuntu:22.04
         env:
           APOC_RUNTIME: docker
-          PKG_NAME: Apocalypse-${{ github.ref_name }}-linux-x86_64
+          PKG_NAME: Apocalypse-linux-x86_64
         run: ./tools/in_old_image.sh ubuntu:22.04 tools/build_release.sh dist
 
       # The pin above must survive the container boundary: neither docker nor
@@ -57,16 +71,16 @@ jobs:
       # tag would have shipped Apocalypse-dev-linux-x86_64. Exact match, so
       # a break in either half turns THIS red instead of publishing a
       # mislabelled asset players cannot match to a release.
-      - name: Assert the tarball carries the ref name
+      - name: Assert the tarball carries the pinned name
         run: |
           set -eu
-          want="Apocalypse-${{ github.ref_name }}-linux-x86_64.tar.gz"
+          want="Apocalypse-linux-x86_64.tar.gz"
           ls -l dist/
           test -f "dist/$want" || {
             echo "expected dist/$want — the PKG_NAME pin did not reach the packager"
             exit 1
           }
-          echo "ok: package name carries the ref"
+          echo "ok: package name matches the stable name"
 
       # The real test: extract the tarball into a container that has no SFML,
       # no compiler and no repo, and run it exactly as a player would — the
@@ -102,13 +116,19 @@ jobs:
       - name: Upload portable build
         uses: actions/upload-artifact@v4
         with:
-          name: Apocalypse-portable-linux-x86_64
+          name: portable-linux-x86_64
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  # Everything the Release attaches: the Linux tarball built here plus the
+  # Windows and macOS zips ci.yml produced while running the same twelve
+  # gates on those platforms (artifacts belong to the whole run, including
+  # the ones a called workflow uploaded). One download, one `gh release
+  # create`, four assets — and a missing platform fails the glob below
+  # instead of quietly shipping a three-legged release.
   release:
     name: GitHub Release
-    needs: package
+    needs: [test, package]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -116,20 +136,119 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Apocalypse-portable-linux-x86_64
+          pattern: portable-*
           path: dist
+          merge-multiple: true
 
       # gh rather than a third-party release action: fewer moving parts, and
       # the runner already has an authenticated gh.
-      - name: Create release and attach the tarball
+      - name: Create release and attach the packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           ls -lh dist/
-          gh release create "${{ github.ref_name }}" dist/*.tar.gz \
+          # dist/*.zip must expand to something: with no zip on disk the
+          # literal glob is passed to gh, which fails — correct, since a
+          # release missing a platform asset is a broken release.
+          gh release create "${{ github.ref_name }}" dist/*.tar.gz dist/*.zip \
             --repo "${{ github.repository }}" \
             --title "Apocalypse ${{ github.ref_name }}" \
             --generate-notes || \
-          gh release upload "${{ github.ref_name }}" dist/*.tar.gz \
+          gh release upload "${{ github.ref_name }}" dist/*.tar.gz dist/*.zip \
             --repo "${{ github.repository }}" --clobber
+
+  # The last mile, from the outside: fetch the assets through the exact
+  # releases/latest/download/<name> URLs README.md tells players to use,
+  # and check what comes back. The packages were already RUN in ci.yml at
+  # this same commit; what this job adds is proof that the PUBLISHED bytes
+  # are complete and reachable — an upload that truncated a zip, a name
+  # that drifted from the README, or a latest-release pointer aimed at an
+  # older tag would all pass every job above and fail only here.
+  verify:
+    name: verify published assets
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The retry loop exists because `releases/latest` is a redirect that
+      # can lag the release create by a few seconds; a single curl would
+      # race it and report a healthy release as missing.
+      - name: Download the assets through the README's URLs
+        run: |
+          set -eu
+          mkdir -p dist
+          base="https://github.com/${{ github.repository }}/releases/latest/download"
+          for name in \
+            Apocalypse-linux-x86_64.tar.gz \
+            Apocalypse-windows-x86_64.zip \
+            Apocalypse-macos-arm64.zip \
+            Apocalypse-macos-x86_64.zip
+          do
+            ok=
+            for try in 1 2 3 4 5 6; do
+              if curl -fsSL -o "dist/$name" "$base/$name"; then
+                ok=1
+                break
+              fi
+              echo "not yet: $name (attempt $try)"
+              sleep 10
+            done
+            if [ -z "$ok" ]; then
+              echo "::error::cannot fetch $name from $base"
+              exit 1
+            fi
+          done
+          ls -lh dist/
+
+      # The Linux asset goes through the full player-shaped verification —
+      # container without SFML, then the host phase — exactly as the build
+      # job did, but against the bytes a player's download link serves.
+      # The win/mac zips get structural checks here: their RUN was already
+      # proven by ci.yml at this commit, and a Linux runner cannot execute
+      # them either way.
+      - name: Install host-phase display stack
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth libgl1 libgl1-mesa-dri libx11-6
+
+      - name: Verify the published Linux tarball
+        env:
+          APOC_RUNTIME: docker
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: ./tools/verify_portable.sh dist
+
+      - name: Check the published Windows and macOS layouts
+        run: |
+          set -eu
+          # 7z-less because the runner has unzip natively; the zip stores
+          # each file's st_mode, so Info-ZIP restores the exec bit the
+          # macOS package depends on (README.txt says `./Apocalypse`).
+          unzip -q dist/Apocalypse-windows-x86_64.zip -d check-win
+          w=check-win/Apocalypse-windows-x86_64
+          test -f "$w/Apocalypse.exe"
+          test -f "$w/run.bat"
+          test -f "$w/README.txt"
+          test -f "$w/libstdc++-6.dll"
+          test -f "$w/libwinpthread-1.dll"
+          test ! -e "$w/lib"
+          test ! -e "$w/opengl32.dll"
+          test ! -e "$w/libgallium_wgl.dll"
+          test -f "$w/fonts/NotoSansCJKsc-Regular.otf"
+          test -f "$w/fonts/README.md"
+          for arch in arm64 x86_64; do
+            unzip -q "dist/Apocalypse-macos-$arch.zip" -d "check-mac-$arch"
+            m="check-mac-$arch/Apocalypse-macos-$arch"
+            test -x "$m/Apocalypse"
+            test -f "$m/README.txt"
+            test -d "$m/lib"
+            test -n "$(ls "$m/lib")"
+            test -f "$m/fonts/NotoSansCJKsc-Regular.otf"
+            test -f "$m/fonts/README.md"
+          done
+          echo "all four published assets match the layouts they must have"

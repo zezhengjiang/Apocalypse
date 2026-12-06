@@ -180,12 +180,18 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 
 ## CI(`.github/workflows/ci.yml`)
 
-两个 job,都在 `ubuntu-24.04`:
+五个 job:`gates`、`test`(Linux)、`macos`×2(arm64 + Intel)、`windows`:
 
 | job | 跑什么 | 需要 |
 |---|---|---|
 | `gates` | 直接跑 `check_font_coverage.py` + `lint_python.py`(不经 ctest,所以不需要 SFML/CMake) | 只有 Python |
 | `test` | 从**源码**构建 SFML 3.1.0(带缓存)→ 构建游戏 → `xvfb-run` 下跑全部 12 个 ctest | SFML + Xvfb + Mesa llvmpipe |
+| `macos` ×2 | 12 门(macOS 原生 GL)→ **打 zip → 解包审计 load commands(不许指回 `.ci-sfml`/Homebrew)→ 实跑包内二进制** | SFML 源码构建、`CMAKE_OSX_DEPLOYMENT_TARGET=13.0`、venv 里的 fonttools |
+| `windows` | 12 门(UCRT64 + mesa)→ **打 zip → 断言平铺布局(无 `lib/`、无 mesa、有 `libstdc++-6.dll`)→ 只剩 System32 的干净 PATH 下实跑** | MSYS2 toolchain + ntldd + 7z |
+
+打包在**每个 push**都做,不等 tag:12 门跑的都是**构建树**,构建机上
+加载器什么都找得到(dyld 有 `.ci-sfml`、Windows 有 `/ucrt64/bin`),
+打包回归对它们全盲——只有解包到别处的副本能识破。
 
 三个刻意的设计:
 
@@ -210,13 +216,14 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 
 ## 发布(`.github/workflows/release.yml`)
 
-打 `v*` tag 或手动 `workflow_dispatch` 触发,三个 job:
+打 `v*` tag 或手动 `workflow_dispatch` 触发,四个 job:
 
 | job | 跑什么 | 关键点 |
 |---|---|---|
-| `test` | `uses:` **复用** ci.yml | 不复制一份,避免两处闸门漂移 |
+| `test` | `uses:` **复用** ci.yml | 不复制一份,避免两处闸门漂移;顺带产出 Windows/macOS 包 |
 | `package` | `in_old_image.sh ubuntu:22.04 build_release.sh` → 在**没装 SFML 的容器**里跑 tarball | 包名断言 + 两段运行断言,见下 |
-| `release` | `gh release create` 挂 tarball | 只在 tag 上跑 |
+| `release` | `gh release create` 挂 **tar.gz + 三个 zip**(三平台) | `pattern: portable-*` 汇总 ci.yml 和本文件的产物;只在 tag 上跑 |
+| `verify` | 用 README 里的 `releases/latest/download/<name>` **把刚发布的资产拉回来**再验一遍 | Linux 走完整 `verify_portable.sh`,Win/mac 走布局断言;README 的下载命令由它兜底 |
 
 验证是重点:打包脚本若按 `Path.resolve()` 后的文件名(而非 SONAME)拷库,
 包在构建机上一切正常(系统库顶上),在玩家机器上全盘失效——**只有干净机器
@@ -224,7 +231,10 @@ cmp /tmp/old.slot.apoc /tmp/new.slot.apoc && echo BYTE-IDENTICAL
 文件,见表),各抓一类故障:
 
 0. 宿主上先验**名字**(release.yml 的 assert 步骤):tarball 必须叫
-   `Apocalypse-<ref>-linux-x86_64.tar.gz`,且**恰好一个**、首条目是顶层
+   `Apocalypse-linux-x86_64.tar.gz`(**稳定名**——`releases/latest/download/`
+   要永远解析到最新资产,名字里带版本/`<ref>` 会让 README 的链接在下个
+   tag 发出的瞬间过期;版本仍在包内 README.txt 首行),且**恰好一个**、
+   首条目是顶层
    目录(`tar xzf *.tar.gz` 匹配到两个文件时把第二个当成员过滤器,一个
    字节都不解;顶层目录缺失 + `--strip-components=1` 同样什么都不解——
    两种情况都只在很晚以后表现为一句光秃秃的 `No such file`);

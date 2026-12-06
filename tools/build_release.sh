@@ -112,8 +112,9 @@ python3 -m pip install --quiet $PIP_FLAGS fonttools
 # The name is NOT defaulted here: with --name absent, make_portable.py derives
 # Apocalypse-<git describe>-linux-x86_64, which is what the README documents.
 # Forwarding PKG_NAME only when the caller pinned it (release.yml pins the
-# tag) keeps a locally built package carrying its version instead of
-# collapsing to the unversioned Apocalypse-linux-x86_64.
+# stable, versionless name so releases/latest/download/<name> never rots)
+# keeps a locally built package carrying its version instead of collapsing
+# to the unversioned Apocalypse-linux-x86_64.
 set -- --bin "$WORK/game-build/Apocalypse" --out "$OUT"
 if [ -n "${PKG_NAME:-}" ]; then
     set -- "$@" --name "$PKG_NAME"
