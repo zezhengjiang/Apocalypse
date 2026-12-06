@@ -201,3 +201,108 @@ jobs:
           name: ctest-junit
           path: ${{ runner.temp }}/junit.xml
           if-no-files-found: warn
+
+  # ── Windows ───────────────────────────────────────────────────────────────
+  # Same twelve gates, different toolchain. MSYS2's UCRT64 SFML is 3.1.0 —
+  # exactly the version this workflow pins for the Linux build — so a gate
+  # here and a gate there are testing the same SFML, not two different ones.
+  #
+  # The runner has no GPU and Windows' own opengl32.dll stops at OpenGL 1.1,
+  # while SFML 3 needs a 3.3 context. mesa-dist-win's per-app deployment
+  # solves exactly this: opengl32.dll is NOT a KnownDLL, so the loader takes
+  # it from the application directory first — dropping it beside the built
+  # exe gives the gates a real GL 3.3 stack (llvmpipe, GALLIUM_DRIVER pins
+  # the software path so nothing goes looking for a D3D12 compiler).
+  # Those two DLLs are TEST-ONLY: the shipped package declares a GPU
+  # requirement instead, because every real Windows machine has one.
+  windows:
+    name: build + ctest (Windows UCRT64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false   # the mirrors move every few hours; a failed
+          # pacman -Syu is the single most common cause of a red Windows job
+          # and this job installs everything it needs fresh anyway
+          install: >-
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-sfml
+            mingw-w64-ucrt-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-pip
+            mingw-w64-ucrt-x86_64-7zip
+
+      # The gates are Python too (font coverage, ruff, art anchors) and they
+      # must NOT be allowed to skip: a Windows run where 3 of 12 gates went
+      # dark would be a green job that proved less than it claims.
+      - name: Install Python gate tooling
+        run: python -m pip install --no-warn-script-location fonttools ruff pillow
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      # Per-app mesa: only the two DLLs the WGL driver actually needs.
+      - name: Provide OpenGL 3.3 for the gates
+        env:
+          MESA_ZIP: mesa3d-26.3.1-release-mingw.7z
+        run: |
+          set -eu
+          gh release download 26.3.1 --repo pal1000/mesa-dist-win \
+            --pattern "mesa3d-*-release-mingw.7z" --clobber
+          7z e -y "$MESA_ZIP" -omesa x64/opengl32.dll x64/libgallium_wgl.dll
+          ls -l mesa/
+          cp mesa/opengl32.dll mesa/libgallium_wgl.dll build/
+
+      - name: Test
+        env:
+          GALLIUM_DRIVER: llvmpipe   # software GL; no D3D12 compiler needed
+        run: |
+          cd build
+          # A RELATIVE junit path on purpose: $RUNNER_TEMP is a Windows path
+          # (D:\a\_temp) and msys2's POSIX layer would rewrite it into
+          # something ctest on this side cannot open. Same for the report
+          # upload below, which reads it from build/.
+          ctest --output-on-failure --output-junit junit.xml
+
+      - name: Fail if any gate was skipped
+        if: always()
+        run: |
+          python - build/junit.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          path = sys.argv[1]
+          try:
+              tree = ET.parse(path)
+          except FileNotFoundError:
+              sys.exit(f"no junit report at {path} — ctest did not run")
+          skipped = [tc.get("name")
+                     for tc in tree.getroot().iter("testcase")
+                     if tc.find("skipped") is not None]
+          if skipped:
+              print(f"{len(skipped)} gate(s) SKIPPED — in CI that means it did not run:")
+              for name in skipped:
+                  print(f"  - {name}")
+              sys.exit(1)
+          print("no gates skipped: every gate actually executed")
+          PY
+
+      - name: Upload junit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-junit-windows
+          path: build/junit.xml
+          if-no-files-found: warn
