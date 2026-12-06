@@ -202,6 +202,128 @@ jobs:
           path: ${{ runner.temp }}/junit.xml
           if-no-files-found: warn
 
+  # ── macOS ──────────────────────────────────────────────────────────────────
+  # Both architectures, because they are different ABIs: an arm64 build
+  # passing says nothing about the Intel one, and a player on either should
+  # not be the first person to find out.
+  #
+  # SFML comes from source, not from brew: brew ships 3.0.2 while this
+  # project pins 3.1.0, so `brew install sfml` would quietly test a
+  # different library than Linux and Windows do. Same tarball, same flags,
+  # cached per architecture.
+  #
+  # The gates get their own venv rather than a system pip install: Homebrew's
+  # Python carries PEP 668's EXTERNALLY-MANAGED marker, so `pip install`
+  # refuses outright, and CMake's find_package(Python3) would otherwise pick
+  # whichever interpreter is first on PATH — the same mismatch that made the
+  # Windows font and art gates exit 77. One venv, named explicitly to CMake,
+  # and its bin/ on PATH so the ruff gate finds its executable there.
+  macos:
+    name: build + ctest (macOS ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false   # one architecture failing must not cancel the other:
+      # a green arm64 run hiding a red Intel run is the exact partial
+      # verification this matrix exists to prevent
+      matrix:
+        include:
+          - os: macos-15        # arm64 (M1) — note: `macos-15` changed
+            arch: arm64         # architecture when GitHub moved Intel to
+                                # the `-intel` suffix; do not assume the
+                                # label tells you the CPU
+          - os: macos-15-intel
+            arch: x86_64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew install ninja freetype flac libogg libvorbis
+
+      - name: Create gate-tooling venv
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/gates"
+          "$RUNNER_TEMP/gates/bin/pip" install --quiet fonttools ruff pillow
+          "$RUNNER_TEMP/gates/bin/python" -c "import fontTools, PIL; print('fontTools + Pillow OK')"
+          "$RUNNER_TEMP/gates/bin/ruff" --version
+          echo "$RUNNER_TEMP/gates/bin" >> "$GITHUB_PATH"
+
+      - name: Restore cached SFML build
+        id: sfml-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SFML_PREFIX }}
+          key: sfml-${{ env.SFML_TAG }}-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('.github/workflows/ci.yml') }}
+
+      - name: Build SFML ${{ env.SFML_TAG }}
+        if: steps.sfml-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sfml.tar.gz" \
+            "https://github.com/SFML/SFML/archive/refs/tags/${SFML_TAG}.tar.gz"
+          tar xzf "$RUNNER_TEMP/sfml.tar.gz" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/SFML-${SFML_TAG}" -B "$RUNNER_TEMP/sfml-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${SFML_PREFIX}" \
+            -DBUILD_SHARED_LIBS=ON \
+            -DSFML_BUILD_NETWORK=OFF \
+            -DSFML_BUILD_EXAMPLES=OFF \
+            -DSFML_BUILD_TEST_SUITE=OFF \
+            -DSFML_BUILD_DOC=OFF
+          cmake --build "$RUNNER_TEMP/sfml-build" -j"$(sysctl -n hw.ncpu)"
+          cmake --install "$RUNNER_TEMP/sfml-build"
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${SFML_PREFIX}" \
+            -DPython3_EXECUTABLE="$RUNNER_TEMP/gates/bin/python"
+
+      - name: Build
+        run: cmake --build build -j"$(sysctl -n hw.ncpu)"
+
+      # macOS runners have a GUI session, so the APOC_* harnesses open real
+      # windows against the system OpenGL stack (deprecated by Apple but
+      # still a working 4.1 core profile, above the 3.3 SFML asks for).
+      - name: Test
+        run: |
+          cd build
+          ctest --output-on-failure --output-junit junit.xml
+
+      - name: Fail if any gate was skipped
+        if: always()
+        run: |
+          python3 - build/junit.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          path = sys.argv[1]
+          try:
+              tree = ET.parse(path)
+          except FileNotFoundError:
+              sys.exit(f"no junit report at {path} — ctest did not run")
+          skipped = [tc.get("name")
+                     for tc in tree.getroot().iter("testcase")
+                     if tc.find("skipped") is not None]
+          if skipped:
+              print(f"{len(skipped)} gate(s) SKIPPED — in CI that means it did not run:")
+              for name in skipped:
+                  print(f"  - {name}")
+              sys.exit(1)
+          print("no gates skipped: every gate actually executed")
+          PY
+
+      - name: Upload junit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-junit-macos-${{ matrix.arch }}
+          path: build/junit.xml
+          if-no-files-found: warn
+
   # ── Windows ───────────────────────────────────────────────────────────────
   # Same twelve gates, different toolchain. MSYS2's UCRT64 SFML is 3.1.0 —
   # exactly the version this workflow pins for the Linux build — so a gate
