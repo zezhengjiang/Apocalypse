@@ -77,11 +77,26 @@ jobs:
       # string early, so the container ran half the script and the host ran
       # the other half — a healthy package then failed with "No such file"
       # while the extracted tree sat right there in the log.
+      #
+      # The script also re-runs the package on THIS runner (its "host
+      # phase"): a modern mesa resolving its dependencies through the
+      # bundle's transitive RPATH is the only place the stale-compiler-
+      # runtime failure class can show up — the clean container is the
+      # build's own generation and is blind to it. The runner has no
+      # display, so xvfb + software GL provide the window that phase needs;
+      # LIBGL_ALWAYS_SOFTWARE pins llvmpipe exactly as ci.yml does.
+      - name: Install host-phase display stack
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth libgl1 libgl1-mesa-dri libx11-6
+
       - name: Verify the tarball on a machine without SFML
         env:
           APOC_RUNTIME: docker   # same runtime as the build step; do not
           # let the script's podman-first auto-detect depend on what the
           # runner happens to have installed
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: ./tools/verify_portable.sh dist
 
       - name: Upload portable build

@@ -39,6 +39,22 @@
 #      fallback git_version() produces when it cannot describe the
 #      checkout) and the fonts/README.md it points at is inside the
 #      package — the document a recipient reads must not lie or dangle.
+#   5. NO compiler runtime in lib/ (libstdc++/libgcc_s). A bundled copy
+#      poisons every system library dlopened at run time, because the
+#      bundle's DT_RPATH is transitive: on a modern host mesa's GLX stack
+#      (libgallium → libSPIRV-Tools, gcc13+, GLIBCXX_3.4.32) resolves
+#      libstdc++.so.6 through $ORIGIN/lib first, the version lookup
+#      fails, and the game dies as `X_CreateColormap BadMatch` — while
+#      this script's clean ubuntu:22.04 container, whose mesa is the same
+#      generation as the build image, stays green. The full measured
+#      chain lives in make_portable.py's _OS_PREFIXES.
+#   6. HOST phase: the very same tarball runs again on THIS machine with
+#      THIS machine's GL stack — headless (DISPLAY unset) must exit 77,
+#      and a real window must pass the debug gate with font and shader
+#      loaded. This is the only step that can see failure class 5.
+#      Needs DISPLAY or xvfb-run; fails loudly when neither exists —
+#      a skipped host phase would be exactly the fake pass this project
+#      refuses to ship.
 set -eu
 
 DIST=${1:-dist}
@@ -131,6 +147,19 @@ test -f fonts/README.md || {
   exit 1
 }
 
+# Assertion 5: the compiler runtime belongs to the running system, never to
+# the bundle. This container would HIDE the bug (its mesa is the build's
+# generation), so the check is structural: the files must not be here at
+# all. The failure they cause on a modern host is documented in the header
+# and in make_portable.py.
+for f in lib/libstdc++.so.6 lib/libgcc_s.so.1; do
+  if [ -e "$f" ]; then
+    echo "bundle ships $f — it poisons dlopened system libs on modern hosts"
+    exit 1
+  fi
+done
+echo "no compiler runtime in lib/ (system provides libstdc++/libgcc_s)"
+
 headless_check() {
   local label=$1; shift
   echo "--- $label ---"
@@ -170,5 +199,62 @@ printf "%s" "$out" | grep -q "\[autosave\] ok" || {
   echo "could not write a save beside the executable"; exit 1; }
 echo "--- package verified ---"
 VERIFY_EOF
+
+# ── 6. host phase: the same tarball on THIS machine, with THIS GL ────────
+# The container above proves the bundle is complete on a clean old machine;
+# it structurally cannot see class-5 failures (its mesa is the build's
+# generation). This phase runs the package where the bug actually lived:
+# a modern host whose dlopened GL stack must resolve its dependencies
+# through our transitive RPATH without picking up a stale runtime.
+echo "--- host phase: $TARBALL on this machine ---"
+HOST_TMP=$(mktemp -d)
+trap 'rm -rf "$HOST_TMP"' EXIT
+tar xzf "$TARBALL" -C "$HOST_TMP" --strip-components=1
+cd "$HOST_TMP"
+
+# Headless first: DISPLAY must be the ONLY reason a window fails. Unsetting
+# it (rather than needing a headless machine) makes this assertion run
+# anywhere — even on the workstation that is about to run phase 3 windowed.
+host_headless() {
+  label=$1; shift
+  echo "--- host: $label ---"
+  set +e
+  out=$(env -u DISPLAY "$@" 2>&1); rc=$?
+  set -e
+  printf "%s\n" "$out"
+  [ "$rc" -eq 77 ] || { echo "expected exit 77, got $rc"; exit 1; }
+  printf "%s" "$out" | grep -q "Cannot open a window" || {
+    echo "never reached main() — a library failed to load"; exit 1; }
+}
+host_headless "bare binary, no DISPLAY" ./Apocalypse
+host_headless "run.sh, no DISPLAY" ./run.sh
+
+# Windowed run: real display when there is one, Xvfb otherwise. Refusing to
+# continue when neither exists keeps the no-skip promise of the header.
+if [ -z "${DISPLAY:-}" ] && ! command -v xvfb-run >/dev/null 2>&1; then
+  echo "verify_portable: host phase needs DISPLAY or xvfb-run on PATH" >&2
+  exit 1
+fi
+run_windowed() {
+  if [ -n "${DISPLAY:-}" ]; then
+    "$@"
+  else
+    xvfb-run -a -s "-screen 0 1024x768x24 +extension GLX" "$@"
+  fi
+}
+
+echo "--- host: windowed debug gate (font, art, shader, saves, this GL) ---"
+set +e
+out=$(run_windowed env APOC_DEBUG_TEST=1 timeout 120 ./run.sh 2>&1); rc=$?
+set -e
+printf "%s\n" "$out" | tail -25
+[ "$rc" -eq 0 ] || { echo "host windowed run failed (rc=$rc)"; exit 1; }
+printf "%s" "$out" | grep -q "\[debug\] PASS" || {
+  echo "debug gate did not pass on the host"; exit 1; }
+printf "%s" "$out" | grep -q "uiFontOk=1" || {
+  echo "font did not load from the package on the host"; exit 1; }
+printf "%s" "$out" | grep -q "\[shader\] available=1" || {
+  echo "shader unavailable against the host GL stack"; exit 1; }
+echo "--- host phase verified ---"
 
 echo "verify_portable: OK ($TARBALL)"
