@@ -290,6 +290,15 @@ def _deps_windows(binary: Path) -> tuple[list[tuple[str, Path]], int]:
         if leaf.lower() in _WIN_TEST_ONLY:
             excluded += 1
             continue
+        # API-set forwarders (api-ms-win-*/ext-ms-win-*) are resolved by the
+        # loader's api-set schema and never exist as files — ntldd reports
+        # "not found" for them and no path check can confirm one. Every
+        # Windows 10+ resolves them, so they are OS runtime by name, exactly
+        # like the test-only pair above. (First found by CI: packaging died
+        # on "ext-ms-win-advapi32-registry-l1-1-0.dll => not found".)
+        if leaf.lower().startswith(("api-ms-win-", "ext-ms-win-")):
+            excluded += 1
+            continue
         # ntldd appends the load address — "…\foo.dll (0x7ffb…)" — so cut it
         # off before treating the remainder as a path, exactly as the ldd
         # parser above does; otherwise is_file() is false for every DLL.

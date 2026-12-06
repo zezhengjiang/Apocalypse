@@ -392,30 +392,38 @@ jobs:
           # LC_ID_DYLIB is skipped: dyld never follows a dylib's own ID to
           # find it, and a Homebrew dylib's ID is absolute by construction.
           # LC_RPATHs are audited too, for the same leak class.
-          leaks=$(
-            for f in $(find "$pkg" -type f); do
-              file "$f" | grep -q "Mach-O" || continue
-              rel=${f#"$pkg"/}
-              id=$(otool -D "$f" | sed -n '2p' | awk '{print $1}')
-              otool -L "$f" | sed '1d' | while read -r ref _; do
-                [ -n "$ref" ] || continue
-                [ "$ref" = "$id" ] && continue
-                case "$ref" in
-                  @*|/usr/lib/*|/System/Library/*|/Library/Apple/*|/System/Cryptexes/*) ;;
-                  *) echo "$rel: load $ref" ;;
-                esac
-              done
-              otool -l "$f" | awk '$1 == "path" { print $2 }' | while read -r rp; do
-                case "$rp" in
-                  @*) ;;
-                  *) echo "$rel: rpath $rp" ;;
-                esac
-              done
-            done
-          )
-          if [ -n "$leaks" ]; then
+          #
+          # Violations go to a FILE, and the loops run in this shell rather
+          # than inside a $( ) capture: macOS ships bash 3.2, whose
+          # command-substitution scanner cannot see past the ')' of a case
+          # pattern — it closed the substitution right there and CI died
+          # with "syntax error near unexpected token `;;'" at that line
+          # (reproduced on bash 3.2.0; bash 5 parses it fine, which is why
+          # this never failed locally).
+          leaks_file="$RUNNER_TEMP/package-leaks.txt"
+          : > "$leaks_file"
+          for f in $(find "$pkg" -type f); do
+            file "$f" | grep -q "Mach-O" || continue
+            rel=${f#"$pkg"/}
+            id=$(otool -D "$f" | sed -n '2p' | awk '{print $1}')
+            otool -L "$f" | sed '1d' | while read -r ref _; do
+              [ -n "$ref" ] || continue
+              [ "$ref" = "$id" ] && continue
+              case "$ref" in
+                @*|/usr/lib/*|/System/Library/*|/Library/Apple/*|/System/Cryptexes/*) ;;
+                *) echo "$rel: load $ref" ;;
+              esac
+            done >> "$leaks_file"
+            otool -l "$f" | awk '$1 == "path" { print $2 }' | while read -r rp; do
+              case "$rp" in
+                @*) ;;
+                *) echo "$rel: rpath $rp" ;;
+              esac
+            done >> "$leaks_file"
+          done
+          if [ -s "$leaks_file" ]; then
             echo "::error::references that will not resolve on a player's machine:"
-            printf '%s\n' "$leaks"
+            cat "$leaks_file"
             exit 1
           fi
 
