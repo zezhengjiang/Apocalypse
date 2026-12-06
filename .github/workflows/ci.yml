@@ -268,14 +268,18 @@ jobs:
         run: cmake --build build -j"$(nproc)"
 
       # Per-app mesa: only the two DLLs the WGL driver actually needs.
+      #
+      # curl and not `gh release download`: this step runs inside the msys2
+      # shell, whose PATH is POSIX-only, so the runner's Windows gh.exe is
+      # invisible here — the first attempt died with "gh: command not found"
+      # (exit 127) after the build had already gone green.
       - name: Provide OpenGL 3.3 for the gates
         env:
-          MESA_ZIP: mesa3d-26.3.1-release-mingw.7z
+          MESA_URL: https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-mingw.7z
         run: |
           set -eu
-          gh release download 26.3.1 --repo pal1000/mesa-dist-win \
-            --pattern "mesa3d-*-release-mingw.7z" --clobber
-          7z e -y "$MESA_ZIP" -omesa x64/opengl32.dll x64/libgallium_wgl.dll
+          curl -fsSL -o mesa.7z "$MESA_URL"
+          7z e -y mesa.7z -omesa x64/opengl32.dll x64/libgallium_wgl.dll
           ls -l mesa/
           cp mesa/opengl32.dll mesa/libgallium_wgl.dll build/
 
