@@ -51,12 +51,20 @@ std::string savedAt(long long epoch, Lang lang) {
     if (epoch <= 0)
         return zh ? "时间未知" : "time unknown";
     const std::time_t tv = static_cast<std::time_t>(epoch);
+    // std::localtime rather than localtime_r: the latter is POSIX and does
+    // not exist on Windows (its CRT spells it localtime_s, with the two
+    // arguments in the other order), so one call was enough to stop the
+    // whole build there. The pointer is copied out immediately, before the
+    // second call reuses the same static buffer — this function is the only
+    // caller and runs on the UI thread, so there is no concurrent writer.
     std::tm lt{};
-    localtime_r(&tv, &lt); // POSIX target (linux); the game never ships this
+    if (const std::tm* p = std::localtime(&tv))
+        lt = *p;
     char buf[24] = {};
     const std::time_t now = std::time(nullptr);
     std::tm ln{};
-    localtime_r(&now, &ln);
+    if (const std::tm* p = std::localtime(&now))
+        ln = *p;
     const int delta = dayStamp(lt) - dayStamp(ln);
     if (delta == 0 || delta == -1) {
         std::strftime(buf, sizeof buf, "%H:%M", &lt);
