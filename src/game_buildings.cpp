@@ -638,18 +638,18 @@ void Game::enterBuilding(int idx) {
     const std::string name = lang_ == Lang::ZH
                                  ? buildingNameZh(bd.kind)
                                  : buildingNameEn(bd.kind);
-    const std::string cond = lang_ == Lang::ZH
-                                 ? buildingConditionNameZh(bd.condition)
-                                 : buildingConditionNameEn(bd.condition);
-    toast_ = (lang_ == Lang::ZH ? "进入：" : "Inside: ") + name +
-             (lang_ == Lang::ZH ? "（" : " (") + cond +
-             (lang_ == Lang::ZH ? "）" : ")");
+    // Both sides of the door name the building ("进入 X" / "Entered X"), so a
+    // toast read a beat later still says which building the action was
+    // about. The condition is dropped from the line: the map and the
+    // facade already show stocked/ransacked/burnt in colour and shape.
+    toast_ = (lang_ == Lang::ZH ? "进入 " : "Entered ") + name;
     toastTimer_ = 1.2f;
 }
 
 void Game::exitBuilding() {
     if (inBuilding_ < 0)
         return;
+    const Building& bd = buildings_[static_cast<std::size_t>(inBuilding_)];
     inBuilding_ = -1;
     interiorWalls_.clear();
 
@@ -672,7 +672,12 @@ void Game::exitBuilding() {
     vigilNear_ = false;
     triageNear_ = false;
     audio_.play(Sfx::MenuMove, 1.f);
-    toast_ = lang_ == Lang::ZH ? "出来了" : "Back outside";
+    // The mirror of enterBuilding's line: the toast names the building
+    // being left, not just the fact of being outside again.
+    const std::string name = lang_ == Lang::ZH
+                                 ? buildingNameZh(bd.kind)
+                                 : buildingNameEn(bd.kind);
+    toast_ = (lang_ == Lang::ZH ? "离开 " : "Exited ") + name;
     toastTimer_ = 1.2f;
 }
 

@@ -585,8 +585,9 @@ int Game::run() {
                         st = ItemStack{};
                 refreshBuildingCleared();
                 exitBuilding();
-                toastTimer_ = 0.f; // "Back outside" would paint over the map
-                                   // (toasts draw ABOVE open modals)
+                toastTimer_ = 0.f; // the building-exit toast would paint
+                                   // over the map (toasts draw ABOVE open
+                                   // modals)
                 std::cout << "[map] clear hook: building " << pick
                           << " stripped, cleared=" << (b.cleared ? 1 : 0)
                           << std::endl;
