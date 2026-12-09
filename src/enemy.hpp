@@ -129,8 +129,8 @@ struct Enemy {
 void generateEnemies(std::vector<Enemy>& out);
 
 // ── Midnight horde ──────────────────────────────────────────────────
-// A horde night is the midnight INTO days 10/20/30/40 — day 50 is the
-// victory instead, so a winning run meets exactly four. Pure, so the
+// A horde night is the midnight INTO days 10/20/… — day WIN_DAYS (30) is
+// the victory instead, so a winning run meets exactly two. Pure, so the
 // night harness pins the schedule without a window.
 inline bool isHordeNight(int day) {
     return day > 0 && day < WIN_DAYS && day % HORDE_EVERY_DAYS == 0;

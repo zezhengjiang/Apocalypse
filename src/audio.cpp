@@ -128,9 +128,41 @@ void Audio::play(Sfx s, float pitch) {
     Voice& v = voices_[i];
     if (!v.snd)
         return;
-    v.snd->setVolume(kVolumes[i]);
+    // Authored level × the two faders that own this bus (see setVolumes).
+    v.snd->setVolume(kVolumes[i] * volSfx_ * volMaster_);
     v.snd->setPitch(pitch);
     v.snd->play(); // restarts from 0 if already playing = one-shot semantics
+}
+
+void Audio::setVolumes(float master, float sfx, float amb) {
+    const auto norm = [](float v) {
+        if (!(v >= 0.f)) // NaN falls to the floor, same as a bad file line
+            return 0.f;
+        return v > 100.f ? 1.f : v * 0.01f;
+    };
+    volMaster_ = norm(master);
+    volSfx_    = norm(sfx);
+    volAmb_    = norm(amb);
+
+    // Re-volume the bed that is playing RIGHT NOW: ambience() only applies
+    // a volume when it starts a bed (same-bed calls are no-ops), so without
+    // this the ambience fader would not be heard until the next dusk/dawn.
+    if (ambNow_ && ok_) {
+        Voice& cur = amb_[static_cast<std::size_t>(*ambNow_)];
+        if (cur.snd)
+            cur.snd->setVolume(
+                kAmbVolumes[static_cast<int>(*ambNow_)] * volAmb_ * volMaster_);
+    }
+}
+
+float Audio::voiceVolume(Sfx s) const {
+    const Voice& v = voices_[static_cast<std::size_t>(s)];
+    return v.snd ? v.snd->getVolume() : -1.f;
+}
+
+float Audio::bedVolume(Amb a) const {
+    const Voice& v = amb_[static_cast<std::size_t>(a)];
+    return v.snd ? v.snd->getVolume() : -1.f;
 }
 
 void Audio::ambience(Amb a) {
@@ -156,7 +188,7 @@ void Audio::ambience(Amb a) {
     stopAll();
     ambNow_ = a;
     ++ambStarts_; // a REAL phase change: restart counted (see ambStarts_)
-    v.snd->setVolume(kAmbVolumes[static_cast<int>(a)]);
+    v.snd->setVolume(kAmbVolumes[static_cast<int>(a)] * volAmb_ * volMaster_);
     v.snd->play();
 }
 

@@ -57,6 +57,7 @@ add_executable(Apocalypse
     src/enemy.cpp
     src/save.cpp         # payload codec: saveWrite/saveRead + value gates
     src/save_store.cpp   # slot store: filename keys, scans, prune, migrate
+    src/options.cpp      # player options file (settings persistence)
     src/resources.cpp
     src/display_check.cpp
     src/ui.cpp           # menus/browser/confirm + shared UI helpers

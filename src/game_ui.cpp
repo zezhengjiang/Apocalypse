@@ -61,6 +61,9 @@ void Game::renderMenu(float dt) {
         drawStoryPage(window_, uiFont_, uiFontOk_, lang_, storyPage_);
     if (uiMode_ == UiModal::Help)
         drawHelpPanel(window_, uiFont_, uiFontOk_, lang_, debugMode_);
+    if (uiMode_ == UiModal::Settings)
+        drawSettings(window_, uiFont_, uiFontOk_, lang_, opts_, modalHover(),
+                     setRow_);
     if (uiMode_ == UiModal::Browser)
         drawLoadBrowser(window_, uiFont_, uiFontOk_, lang_, browser_,
                         browserSel_, modalHover());
@@ -246,6 +249,8 @@ int Game::modalHover() const {
         const int abs = panelRowFirst(debugSel_, DEBUG_UI_COUNT) + r;
         return abs < DEBUG_UI_COUNT ? abs : -1;
     }
+    if (uiMode_ == UiModal::Settings)
+        return settingsRowAt(p.y); // 0..SET_ROWS-1 or -1 (outside the rows)
     if (uiMode_ == UiModal::Help)
         return -1; // no rows: the page has nothing to highlight or click
     return confirmButtonAt(p.x, p.y);
@@ -311,6 +316,8 @@ void Game::activateMainMenuEntry(int id) {
         uiMode_    = UiModal::Story;
     } else if (id == MENU_LANGUAGE) {
         lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
+        opts_.lang = lang_; // the language row persists like every setting
+        commitOptions();
     } else if (id == MENU_DEBUG) {
         // Starts a run WITH the panel already up (the session flag arms F1).
         debugMode_ = true;
@@ -320,6 +327,11 @@ void Game::activateMainMenuEntry(int id) {
         // Reference page OVER the menu: nothing to initialize and nothing to
         // tear down, so the menu behind it keeps its hover state untouched.
         uiMode_ = UiModal::Help;
+    } else if (id == MENU_SETTINGS) {
+        // Same layering as Help — a modal over the menu, no state change —
+        // but a selection surface, so it takes a keyboard cursor with it.
+        setRow_ = 0;
+        uiMode_ = UiModal::Settings;
     } else {
         window_.close();
     }
@@ -327,9 +339,11 @@ void Game::activateMainMenuEntry(int id) {
 
 void Game::activatePauseEntry(int id) {
     audio_.play(Sfx::Confirm, 1.f); // every pause entry is an activation
-    if (id == PAUSE_LANGUAGE)
+    if (id == PAUSE_LANGUAGE) {
         lang_ = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
-    else if (id == PAUSE_CONTINUE)
+        opts_.lang = lang_; // same persistence contract as the menu row
+        commitOptions();
+    } else if (id == PAUSE_CONTINUE)
         state_ = GameState::Game;
     else if (id == PAUSE_SAVE) {
         // Save ONLY — STAY in Pause (exiting is Main Menu's job and that
@@ -344,11 +358,47 @@ void Game::activatePauseEntry(int id) {
     } else if (id == PAUSE_HELP) {
         // The same page the main menu opens; state_ stays Pause underneath.
         uiMode_ = UiModal::Help;
+    } else if (id == PAUSE_SETTINGS) {
+        // Same contract as Help: a modal over the frozen run, Esc/click-away
+        // returns to THIS list. state_ stays Pause, so nothing resumes.
+        setRow_ = 0;
+        uiMode_ = UiModal::Settings;
     } else { // Main Menu → return-to-title confirm (no save here)
         inputLock_ = true; // see Game::handleEvents' double-click guard
         uiMode_      = UiModal::Confirm;
         uiFromPause_ = true;
     }
+}
+
+// ── Settings: one row, one action ─────────────────────────────────────────
+// The ONLY place a setting changes. Both input paths land here (Left/Right/
+// Enter from the keyboard, a click from the pointer side), every branch ends
+// in commitOptions() — the faders reach Audio::setVolumes immediately (which
+// re-volumes the bed already playing, so the move is heard at once) and the
+// file is rewritten, so there is no OK button to forget and a crash between
+// two clicks loses nothing.
+void Game::settingsAdjust(int row, int dir) {
+    if (row == 0 || row == 1 || row == 2) {
+        int& f = (row == 0) ? opts_.master : (row == 1) ? opts_.sfx : opts_.amb;
+        f = std::clamp(f + (dir < 0 ? -5 : 5), 0, 100);
+    } else if (row == 3) {
+        lang_     = (lang_ == Lang::ZH ? Lang::EN : Lang::ZH);
+        opts_.lang = lang_; // the menu's own language row persists identically
+    } else if (row == 4) {
+        opts_.shake = !opts_.shake;
+    } else if (row == 5) {
+        opts_.autoPickup = !opts_.autoPickup;
+    } else if (row == 6) {
+        // Two states, so `dir` only picks the direction of the wrap — a
+        // toggle either way, but the same function serves both keys.
+        opts_.chestMode =
+            (opts_.chestMode == CHEST_MODE_AUTO) ? CHEST_MODE_PANEL
+                                                 : CHEST_MODE_AUTO;
+    } else {
+        return; // stale cursor (SET_ROWS shrank): do nothing, never crash
+    }
+    commitOptions();
+    audio_.play(Sfx::Confirm, 1.f);
 }
 
 // ── Modal keys: ONLY the ways out ─────────────────────────────────────
@@ -388,6 +438,30 @@ void Game::handleModalKey(sf::Keyboard::Key key) {
         state_  = GameState::Game;
         audio_.play(Sfx::MenuMove, 1.f);
         return;
+    }
+
+    // ── Settings: a real selection surface, so keys NAVIGATE it instead of
+    //    closing it — the opposite of Help's any-key contract (Help is a
+    //    page you read, this is a list you operate). Esc is the way out;
+    //    Up/Down move the fallback cursor (the pointer still wins when it is
+    //    on a row), Left/Right and Enter change that row. M was consumed
+    //    above, so muting still works from here. ──
+    if (uiMode_ == UiModal::Settings) {
+        if (key == K::Escape) {
+            uiMode_ = UiModal::None;
+            audio_.play(Sfx::MenuMove, 1.f);
+        } else if (key == K::Up) {
+            setRow_ = (setRow_ + SET_ROWS - 1) % SET_ROWS;
+            audio_.play(Sfx::MenuMove, 1.f);
+        } else if (key == K::Down) {
+            setRow_ = (setRow_ + 1) % SET_ROWS;
+            audio_.play(Sfx::MenuMove, 1.f);
+        } else if (key == K::Left) {
+            settingsAdjust(setRow_, -1);
+        } else if (key == K::Right || key == K::Enter || key == K::Space) {
+            settingsAdjust(setRow_, 1);
+        }
+        return; // every other key is inert while the screen is up
     }
 
     // ── Help: ANY key closes it (the same any-key contract as the narration
@@ -597,6 +671,44 @@ void Game::onModalClick(sf::Mouse::Button button, sf::Vector2i pos) {
         uiMode_ = UiModal::None;
         state_  = GameState::Game;
         audio_.play(Sfx::MenuMove, 1.f);
+        return;
+    }
+
+    // ── Settings: the clicked row IS the action, and it also becomes the
+    //    keyboard cursor (so a keypress continues from where the mouse is).
+    //    A click on NO row = back — the click-away exit every reference
+    //    surface here has, minus the rows themselves. ──
+    if (uiMode_ == UiModal::Settings) {
+        const int r = settingsRowAt(p.y);
+        if (r < 0) {
+            uiMode_ = UiModal::None;
+            audio_.play(Sfx::MenuMove, 1.f);
+            return;
+        }
+        setRow_ = r;
+        if (r <= 2) { // a fader: the track sets, the rest of the row nudges
+            int& f =
+                (r == 0) ? opts_.master : (r == 1) ? opts_.sfx : opts_.amb;
+            if (p.x >= SET_TRACK_X0 && p.x <= SET_TRACK_X1) {
+                const float t =
+                    (p.x - SET_TRACK_X0) / (SET_TRACK_X1 - SET_TRACK_X0);
+                f = std::clamp(static_cast<int>(std::lround(t * 100.f)), 0,
+                               100);
+            } else {
+                // Off the track but inside the row (the label side): nudge
+                // toward the click instead of doing nothing, so the whole
+                // row is live — the same ±5 the Left/Right keys step.
+                const float kx =
+                    SET_TRACK_X0 +
+                    (SET_TRACK_X1 - SET_TRACK_X0) *
+                        (static_cast<float>(f) / 100.f);
+                f = std::clamp(f + (p.x < kx ? -5 : 5), 0, 100);
+            }
+            commitOptions(); // applied to Audio and written out, right here
+            audio_.play(Sfx::Confirm, 1.f);
+            return;
+        }
+        settingsAdjust(r, 1); // the four toggles: one click, one flip
         return;
     }
 

@@ -2332,8 +2332,8 @@ int Game::contentSelfTest() {
             }
             check(havenRule,
                   "guards are refused exactly where the world holds no bodies");
-            check(havenDays == 7,
-                  "7 of the run's 50 crates land in a haven (the free ones)");
+            check(havenDays == 3,
+                  "3 of the run's 30 crates land in a haven (the free ones)");
             check(!airdropGuarded(13) && airdropGuarded(1),
                   "day 13 drops into a haven, day 1 does not");
 
@@ -2382,7 +2382,7 @@ int Game::contentSelfTest() {
             // keeps every post off the rim and clear of the crate, and day 1
             // alone cannot prove it — day 1's raw hash already lands inside
             // the band, so a dropped clamp would pass a single-day check
-            // while most of the other 49 days stand in a wall.
+            // while most of the other days stand in a wall.
             bool stanceOk = true, apart = true;
             for (int d = 1; d <= WIN_DAYS; ++d) {
                 std::vector<Enemy> v;

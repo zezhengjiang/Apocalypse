@@ -320,6 +320,28 @@ int Game::run() {
     // with the sound system in its real state (spec order).
     audio_.init(modelsRoot_.parent_path() / "sounds");
 
+    // ── Player options: read BEFORE every env pin and every harness, so a
+    //    stored preference is the boot state and APOC_LANG / APOC_TOD (and
+    //    any validation run) still override it — a test must never be
+    //    steered by whatever a previous interactive session left in the
+    //    file. Missing/corrupt file ⇒ defaults, never a failed boot. ──
+    opts_ = loadOptions(optionsPath());
+    lang_ = opts_.lang; // the persisted menu language wins over the ZH default
+    applyOptions();     // volume faders reach Audio before the first sound
+    // Validation runs never inherit an interactive session's preferences: an
+    // APOC_SHOTS capture must frame the SHIPPED behaviour (a leftover
+    // options.txt could otherwise flip the menu to English, silence the
+    // shake the frame is there to photograph or stop the player walking over
+    // loot), and APOC_AUTOSTART/APOC_PERF measure it. Defaults only — the
+    // file is NOT rewritten here, a player's settings survive the run.
+    // harnessDispatch() applies the same rule to every APOC_*_TEST gate.
+    if (std::getenv("APOC_SHOTS") || std::getenv("APOC_AUTOSTART") ||
+        std::getenv("APOC_PERF")) {
+        opts_ = Options{};
+        lang_ = opts_.lang;
+        applyOptions();
+    }
+
     // ── Legacy single-slot migration: a pre-slots save.dat (same payload
     //    format, no version bump) MOVES into saves/ as the first slot and
     //    the old file is removed — before every harness dispatch and
@@ -442,14 +464,14 @@ int Game::run() {
     const bool     swingKill = swingEnv && swingEnv[0] == 'k';
     const unsigned swingN    = (shotDir && shotN >= 3) ? shotN - 3 : 60u;
 
-    // APOC_UI=browser|confirm|load: drive the save-system UI a few frames
-    // before the dump (same shotN-3 timing as APOC_SWING, or frame 60 with
-    // no dump) so the screenshot catches it in a REAL state instead of a
-    // faked one — `browser` opens the slot list from wherever we are,
-    // `confirm` parks on the pause list with the return-to-title dialog up,
-    // and `load` additionally takes the Enter path 30 frames later (open →
-    // loadSlot → Game). Validation only: without the env var no line of
-    // this runs.
+    // APOC_UI=browser|confirm|load|craft|debug|bag|help|settings|map|dialogue:
+    // drive that surface a few frames before the dump (same shotN-3 timing
+    // as APOC_SWING, or frame 60 with no dump) so the screenshot catches it
+    // in a REAL state instead of a faked one — `browser` opens the slot list
+    // from wherever we are, `confirm` parks on the pause list with the
+    // return-to-title dialog up, and `load` additionally takes the Enter
+    // path 30 frames later (open → loadSlot → Game). Validation only:
+    // without the env var no line of this runs.
     const char* uiEnv = std::getenv("APOC_UI");
     const unsigned uiN = (shotDir && shotN >= 3) ? shotN - 3 : 60u;
 
@@ -775,6 +797,31 @@ int Game::run() {
                 std::cout << "[ui] bag armed (cells: "
                           << (inv_.slots[0].count > 0 ? 1 : 0) + (inv_.slots[1].count > 0 ? 1 : 0)
                           << ")" << std::endl;
+            } else if (std::strcmp(uiEnv, "pause") == 0) {
+                // The pause list BARE (nothing on top of it): the surface
+                // the Controls and Settings rows live in, photographed
+                // without a modal covering it. Needs a run to pause, so it
+                // starts one the way the craft/debug/map arms do.
+                if (state_ != GameState::Game)
+                    startRun();
+                state_ = GameState::Pause;
+                std::cout << "[ui] pause list armed" << std::endl;
+            } else if (std::strcmp(uiEnv, "settings") == 0) {
+                // Settings through the SAME row a click takes (main menu
+                // over the title, the pause row once a run exists), so the
+                // shot can only ever show a state a player reaches: the
+                // modal, its seven rows and the pointer/keyboard highlight
+                // rule all come from that path. Screenshot runs read no
+                // pointer, so the frame shows the keyboard cursor's row —
+                // exactly what a mouse-off-rows player sees.
+                if (state_ == GameState::Menu) {
+                    activateMainMenuEntry(MENU_SETTINGS);
+                } else {
+                    state_ = GameState::Pause;
+                    activatePauseEntry(PAUSE_SETTINGS);
+                }
+                std::cout << "[ui] settings armed (rows: " << SET_ROWS
+                          << ", cursor " << setRow_ << ")" << std::endl;
             } else if (std::strcmp(uiEnv, "confirm") == 0) {
                 state_      = GameState::Pause;
                 uiMode_     = UiModal::Confirm;

@@ -39,6 +39,26 @@ std::filesystem::path Game::legacySavePath() const {
     return modelsRoot_.parent_path() / "save.dat";
 }
 
+std::filesystem::path Game::optionsPath() const {
+    // Beside the executable, next to saves/ — a preference file is not an
+    // asset (stays out of modelsRoot_) and not a run (stays out of the slot
+    // store, so death/new game/load never touch it).
+    return modelsRoot_.parent_path() / "options.txt";
+}
+
+void Game::applyOptions() {
+    audio_.setVolumes(static_cast<float>(opts_.master),
+                      static_cast<float>(opts_.sfx),
+                      static_cast<float>(opts_.amb));
+}
+
+void Game::persistOptions() {
+    if (!saveOptions(optionsPath(), opts_))
+        std::cout << "[options] could not write " << optionsPath().generic_string()
+                  << " (read-only install?) — settings stay in memory"
+                  << std::endl;
+}
+
 bool Game::anySaves() const {
     return slots::any(savesDir()); // run() migrated any legacy save.dat already
 }

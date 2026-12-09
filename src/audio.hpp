@@ -78,6 +78,22 @@ public:
     void setMuted(bool m) { muted_ = m; }
     bool muted() const { return muted_; }
 
+    // ── Volume faders (settings screen) ──────────────────────────────
+    // Three buses on SFML's 0..100 scale: `master` multiplies everything,
+    // `sfx` the one-shots, `amb` the looping beds. Applied as a multiplier
+    // over the authored per-sound levels in audio.cpp (kVolumes /
+    // kAmbVolumes), so the mix balance between sounds never changes — the
+    // faders only scale buses. A bed ALREADY playing is re-volumed in
+    // place; ambience() only sets volume when it starts a bed, so without
+    // this the ambience fader would wait for the next phase change.
+    void setVolumes(float master, float sfx, float amb);
+
+    // Harness probes: the LIVE volume of a voice/bed (sf::Sound::getVolume
+    // reports what was last set, which is exactly the contract under test:
+    // fader × authored level, updated in place).
+    float voiceVolume(Sfx s) const;
+    float bedVolume(Amb a) const;
+
 private:
     struct Voice {
         sf::SoundBuffer buf;                   // must outlive the sound
@@ -89,4 +105,5 @@ private:
     int  loaded_ = 0;
     std::optional<Amb> ambNow_;   // which bed is playing (nullopt = none)
     int  ambStarts_ = 0;          // real bed starts (same-bed no-ops excluded)
+    float volMaster_ = 1.f, volSfx_ = 1.f, volAmb_ = 1.f; // 0..1 faders
 };

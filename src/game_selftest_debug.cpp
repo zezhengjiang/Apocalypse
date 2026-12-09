@@ -10,6 +10,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 
 int Game::debugSelfTest() {
     int fails = 0;
@@ -62,16 +64,19 @@ int Game::debugSelfTest() {
     check(uiMode_ == UiModal::None && state_ == GameState::Game,
           "Esc closes back to Game");
 
-    // ── The ENTRY is unconditional on the NAV side (draw side pinned by the
-    //    menu screenshot band probe: 4 rows including 调试 with the flag
-    //    OFF). One order, both save-states, both directions — the deadlock
-    //    regression pin lives in the flag-OFF cases below. ──
+    // ── The ENTRY is unconditional on the NAV side (the DRAW side is
+    //    pinned by drawMainMenu reading the SAME MENU_ROW_Y0/PITCH constants
+    //    this hit-test uses — one source, two consumers). One order, both
+    //    save-states, both directions — the deadlock regression pin lives in
+    //    the flag-OFF cases below. ──
     // Navigation is gone, so the old stepMainMenuEntry pins became the
     // HIT-TEST pins: the row under a y is the row a click would activate, and
     // the hidden Load row is skipped by construction (hasSave=false shifts
     // the ids by one).
-    // With a save: Load(0) New(1) Lang(2) Debug(3) Exit(4) → index 3.
-    // Without:   New(0)  Lang(1) Debug(2) Exit(3)        → index 2.
+    // With a save: Load(0) New(1) Lang(2) Debug(3) Help(4) Settings(5) Exit(6)
+    //              → index 3.
+    // Without:     New(0)  Lang(1) Debug(2) Help(3) Settings(4) Exit(5)
+    //              → index 2.
     check(mainMenuRowAt(256.f + 3.f * MENU_ROW_PITCH, true) == MENU_DEBUG &&
               mainMenuRowAt(256.f + 2.f * MENU_ROW_PITCH, false) == MENU_DEBUG,
           "the Debug row hit-tests at its DRAWN row with and without a save");
@@ -84,16 +89,30 @@ int Game::debugSelfTest() {
     check(mainMenuRowAt(256.f + 4.f * MENU_ROW_PITCH, true) == MENU_HELP &&
               mainMenuRowAt(256.f + 3.f * MENU_ROW_PITCH, false) == MENU_HELP,
           "the Controls row hit-tests at its DRAWN row in both save states");
-    check(mainMenuRowAt(256.f + 5.f * MENU_ROW_PITCH, true) == MENU_EXIT &&
-              mainMenuRowAt(256.f + 4.f * MENU_ROW_PITCH, false) == MENU_EXIT,
-          "Exit stays the LAST row (the appended entry did not push it off)");
-    // Pause list: Controls is the 5th of six, Main Menu the last.
+    // 设置/Settings is appended the same way (before Exit), for the same
+    // reason: Help keeps index 4 with a save and only Exit moves.
+    check(mainMenuRowAt(256.f + 5.f * MENU_ROW_PITCH, true) ==
+              MENU_SETTINGS &&
+              mainMenuRowAt(256.f + 4.f * MENU_ROW_PITCH, false) ==
+                  MENU_SETTINGS,
+          "the Settings row hit-tests at its DRAWN row in both save states");
+    check(mainMenuRowAt(256.f + 6.f * MENU_ROW_PITCH, true) == MENU_EXIT &&
+              mainMenuRowAt(256.f + 5.f * MENU_ROW_PITCH, false) == MENU_EXIT,
+          "Exit stays the LAST row (the appended entries did not push it off)");
+    check(mainMenuRowAt(256.f + 7.f * MENU_ROW_PITCH, true) == -1,
+          "one row below the seven-entry menu list hits nothing");
+    // Pause list: Controls is the 5th of seven, Settings the 6th, Main Menu
+    // the last — and the hint below them stays at 690 because the pitch
+    // (PAUSE_ROW_PITCH) packs row 6 into 642..670 (band ends 688).
     check(pauseRowAt(PAUSE_ROW_Y0 + 4.f * PAUSE_ROW_PITCH) == PAUSE_HELP &&
               pauseRowAt(PAUSE_ROW_Y0 + 5.f * PAUSE_ROW_PITCH) ==
+                  PAUSE_SETTINGS &&
+              pauseRowAt(PAUSE_ROW_Y0 + 6.f * PAUSE_ROW_PITCH) ==
                   PAUSE_MAIN_MENU,
-          "pause rows 5/6 are Controls and Main Menu (order matches the draw)");
-    check(pauseRowAt(PAUSE_ROW_Y0 + 6.f * PAUSE_ROW_PITCH) == -1,
-          "one row below the six-entry pause list hits nothing");
+          "pause rows 5/6/7 are Controls, Settings and Main Menu "
+          "(order matches the draw)");
+    check(pauseRowAt(PAUSE_ROW_Y0 + 7.f * PAUSE_ROW_PITCH) == -1,
+          "one row below the seven-entry pause list hits nothing");
 
     // ── 3. ACTIONS (the panel's whole point) — each on a known state: ──
     openDebugModal();
@@ -474,6 +493,11 @@ int Game::debugSelfTest() {
 
         uiMode_   = UiModal::None;
         state_    = GameState::Game;
+        // This block pins the TRANSFER SCREEN, so it selects the setting's
+        // panel half: 一键全取 (the default) would loot the box on this very
+        // press and never open a screen. Its own contract is pinned in the
+        // block right after this one.
+        opts_.chestMode = CHEST_MODE_PANEL;
         onKeyPressed(K::E);
         check(uiMode_ == UiModal::Chest && state_ == GameState::Pause,
               "E opens the container screen over the FROZEN run");
@@ -535,6 +559,45 @@ int Game::debugSelfTest() {
         handleModalKey(K::Escape);
         check(uiMode_ == UiModal::None && state_ == GameState::Game,
               "Esc closes the container screen");
+    }
+
+    // ── 开箱方式 = 一键全取 (the DEFAULT): E loots, no screen ────────────
+    // The very same press as the block above, with the shipped default:
+    // everything that fits lands in the bag in ONE press, the box empties,
+    // the run never freezes (no modal, no state change) and the toast says
+    // how much moved. The transfer screen is the setting's OTHER value —
+    // both are live, the setting picks between them.
+    {
+        chests_.clear();
+        Chest c;
+        c.x = 400.f;
+        c.y = 400.f;
+        chestAdd(c, ItemType::Bread, 1);
+        chestAdd(c, ItemType::Bread, 1);
+        chestAdd(c, ItemType::Water, 1);
+        chests_.push_back(c);
+        player_.x    = 400.f;
+        player_.y    = 400.f;
+        groundItems_.clear();
+        npcs_.clear();
+        inv_     = Inventory{};
+        held_    = ItemStack{};
+        updateChestTarget();
+        check(chestIdx_ == 0, "standing on a chest sets the target");
+
+        opts_.chestMode = CHEST_MODE_AUTO; // the DEFAULT value
+        uiMode_     = UiModal::None;
+        state_      = GameState::Game;
+        toastTimer_ = 0.f;
+        onKeyPressed(K::E);
+        check(uiMode_ == UiModal::None && state_ == GameState::Game,
+              "一键全取 opens no screen and never freezes the run");
+        check(chests_[0].empty(), "…and the whole box is emptied");
+        check(have(inv_, ItemType::Bread) == 2 &&
+                  have(inv_, ItemType::Water) == 1,
+              "every stack arrived intact (2 bread + 1 water)");
+        check(toastTimer_ > 0.f && toast_.find('3') != std::string::npos,
+              "the toast says HOW MUCH moved (3 items)");
     }
 
     // ── Bag screen: 0 opens it, the MOUSE does the moving (Minecraft's
@@ -821,11 +884,178 @@ int Game::debugSelfTest() {
               "Esc reaches the map's any-key close, never the pause toggle");
     }
 
+
+    // ── 11. Settings screen: both doors, both inputs, and the file ────────
+    // A modal over the menu OR the pause list (the state behind it never
+    // changes), a SELECTION surface — so keys navigate and stray keys are
+    // swallowed, the opposite of the Controls page's any-key contract — and
+    // every change is committed immediately, because there is no OK button.
+    // The options file is backed up first: a test run must never be able to
+    // rewrite a player's real settings (the harness itself runs on factory
+    // defaults, so this block is the only thing here that writes).
+    {
+        const std::filesystem::path optPath = optionsPath();
+        std::error_code             ec;
+        std::string                 saved;
+        const bool hadFile = std::filesystem::exists(optPath, ec);
+        if (hadFile) {
+            std::ifstream in(optPath);
+            std::stringstream ss;
+            ss << in.rdbuf();
+            saved = ss.str();
+        }
+        const Options before = opts_;
+        const auto clickAt = [&](float vx, float vy) {
+            onModalClick(sf::Mouse::Button::Left,
+                         window_.mapCoordsToPixel({vx, vy}, baseView_));
+        };
+        const auto rowY = [](int i) {
+            return SET_ROW_Y0 + static_cast<float>(i) * SET_ROW_PITCH + 14.f;
+        };
+
+        // Both doors, and neither one moves the state behind it.
+        state_  = GameState::Menu;
+        uiMode_ = UiModal::None;
+        activateMainMenuEntry(MENU_SETTINGS);
+        check(uiMode_ == UiModal::Settings && state_ == GameState::Menu,
+              "the menu's 设置 row opens the screen over the menu");
+        handleModalKey(K::Escape);
+        check(uiMode_ == UiModal::None && state_ == GameState::Menu,
+              "Esc closes it back to the menu it came from");
+
+        state_  = GameState::Pause;
+        uiMode_ = UiModal::None;
+        activatePauseEntry(PAUSE_SETTINGS);
+        check(uiMode_ == UiModal::Settings && state_ == GameState::Pause,
+              "the pause list's 设置 row opens the same screen over the run");
+
+        // Keys: a selection surface, not a page you read past. Up/Down move
+        // the fallback cursor (the pointer wins when it is on a row), a
+        // stray letter must NOT close it, and hotbar keys must not fall
+        // through the focus trap into the run underneath.
+        check(setRow_ == 0, "the screen opens on the first row");
+        handleModalKey(K::Down);
+        check(setRow_ == 1, "Down moves the cursor one row");
+        handleModalKey(K::Up);
+        handleModalKey(K::Up);
+        check(setRow_ == SET_ROWS - 1, "Up wraps to the LAST row");
+        handleModalKey(K::Down);
+        check(setRow_ == 0, "…and Down wraps back to the first row");
+        handleModalKey(K::A);
+        check(uiMode_ == UiModal::Settings,
+              "a stray letter does NOT close it (unlike the Help page)");
+        inv_.selected = 0;
+        onKeyPressed(K::Num3);
+        check(uiMode_ == UiModal::Settings && inv_.selected == 0,
+              "hotbar keys are swallowed by the focus trap, not the run");
+
+        // Row 0 is a fader: Left steps it, and the step reaches AUDIO —
+        // measured on the live voice, so a fader that only moved a number
+        // would fail here.
+        handleModalKey(K::Left);
+        check(opts_.master == 95, "Left steps the master fader down by 5");
+        if (audio_.available()) {
+            audio_.play(Audio::Sfx::Confirm, 1.f);
+            const float vol95 = audio_.voiceVolume(Audio::Sfx::Confirm);
+            settingsAdjust(0, +1); // 95 → 100
+            check(opts_.master == 100, "…and back up to the default");
+            audio_.play(Audio::Sfx::Confirm, 1.f);
+            const float vol100 = audio_.voiceVolume(Audio::Sfx::Confirm);
+            check(vol100 > vol95 && vol100 > 0.f,
+                  "the fader reaches the AUDIO (a louder play is louder)");
+        }
+
+        // The four toggles, through the same key path a player uses.
+        handleModalKey(K::Down);
+        handleModalKey(K::Down);
+        handleModalKey(K::Down); // → row 3, language
+        handleModalKey(K::Right);
+        check(lang_ == Lang::EN && opts_.lang == Lang::EN,
+              "the language row flips the UI AND its persisted copy");
+        handleModalKey(K::Left);
+        check(lang_ == Lang::ZH && opts_.lang == Lang::ZH, "…and back");
+
+        handleModalKey(K::Down); // → row 4, screen shake
+        handleModalKey(K::Right);
+        check(!opts_.shake, "the screen-shake toggle flips off");
+        shakeMag_ = shakeDur_ = shakeTime_ = 0.f;
+        addShake(SHAKE_HIT_MAG, SHAKE_HIT_TIME);
+        check(shakeMag_ == 0.f,
+              "…and a shake request is REFUSED while it is off");
+        handleModalKey(K::Right);
+        addShake(SHAKE_HIT_MAG, SHAKE_HIT_TIME);
+        check(shakeMag_ == SHAKE_HIT_MAG,
+              "back on: the shake runs again (one gate, not a per-shake edit)");
+        shakeMag_ = shakeDur_ = shakeTime_ = 0.f;
+
+        handleModalKey(K::Down); // → row 5, walk-over pickup
+        handleModalKey(K::Right);
+        check(!opts_.autoPickup, "the walk-over pickup toggle flips off");
+        handleModalKey(K::Right);
+        check(opts_.autoPickup, "…and back on (the shipped default)");
+
+        handleModalKey(K::Down); // → row 6, chest looting
+        handleModalKey(K::Right);
+        check(opts_.chestMode == CHEST_MODE_PANEL,
+              "chest looting flips to 打开面板 (the transfer screen)");
+        handleModalKey(K::Right);
+        check(opts_.chestMode == CHEST_MODE_AUTO,
+              "…and back to the default 一键全取");
+
+        // Clicks: the row under the pointer IS the action, and it becomes
+        // the keyboard cursor. Coordinates go through the view mapping so
+        // the test is the same in a scaled or letterboxed window.
+        clickAt(100.f, rowY(5));
+        check(!opts_.autoPickup && setRow_ == 5,
+              "a click flips the row it lands on (and takes the cursor)");
+        clickAt(100.f, rowY(5));
+        check(opts_.autoPickup, "…a second click flips it back");
+        clickAt(400.f, rowY(6));
+        check(opts_.chestMode == CHEST_MODE_PANEL,
+              "the last row is clickable too (开箱方式)");
+        clickAt(400.f, 760.f); // below every row
+        check(uiMode_ == UiModal::None && state_ == GameState::Pause,
+              "a click on NO row closes the screen (click-away exit)");
+        check(opts_.chestMode == CHEST_MODE_PANEL,
+              "…and the value it set is still there");
+
+        // Persistence: the screen has no OK button, so the file IS the
+        // proof. Leave ONE deliberate non-default first — a check that only
+        // ever compared defaults with defaults would pass even if
+        // saveOptions() wrote nothing at all.
+        state_  = GameState::Pause;
+        uiMode_ = UiModal::Settings;
+        settingsAdjust(0, -1);
+        settingsAdjust(0, -1);
+        check(opts_.master == 90, "two steps leave a known non-default");
+        const Options onDisk = loadOptions(optPath);
+        check(onDisk.master == 90 && onDisk.lang == opts_.lang &&
+                  onDisk.shake == opts_.shake &&
+                  onDisk.autoPickup == opts_.autoPickup &&
+                  onDisk.chestMode == opts_.chestMode,
+              "every changed value is already on disk (commit per change)");
+
+        // Put the player's file back EXACTLY as it was — a test run must
+        // not be able to rewrite somebody's settings.
+        opts_ = before;
+        lang_ = opts_.lang;
+        applyOptions();
+        if (hadFile) {
+            std::ofstream out(optPath, std::ios::trunc);
+            out << saved;
+        } else {
+            std::filesystem::remove(optPath, ec);
+        }
+        uiMode_ = UiModal::None;
+        state_  = GameState::Game;
+        inv_.selected = 0;
+    }
+
     if (fails == 0)
         std::printf("[debug] PASS (menu-row contract, freeze+trap, 8 actions, "
                     "session-only flag, materials x4, dbl-click gather, "
                     "controls page, world map, trader T barter, "
-                    "librarian book trade)\n");
+                    "librarian book trade, settings screen)\n");
     else
         std::printf("[debug] FAIL (%d check(s) failed)\n", fails);
     window_.close();

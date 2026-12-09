@@ -40,12 +40,14 @@ void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontO
 
     // FIX: the entries must say what they DO ("Exit Game" promised an exit
     // it never performed). Order MUST match the PAUSE_* indices in ui.hpp:
-    // Language / Continue / Save / Load / Controls / Main Menu (保存并退出
-    // was split: Save stays in Pause, Main Menu exits without saving).
+    // Language / Continue / Save / Load / Controls / Settings / Main Menu
+    // (保存并退出 was split: Save stays in Pause, Main Menu exits without
+    // saving). The hint keeps 690 because the pitch (now PAUSE_ROW_PITCH,
+    // 52) puts row 6 at 642 and its hit band at 688 — see ui.hpp.
     const char* itemsZh[] = {"语言调整", "继续游戏", "保存", "读取",
-                            "操作说明", "返回主菜单"};
+                            "操作说明", "设置", "返回主菜单"};
     const char* itemsEn[] = {"Language", "Continue", "Save", "Load",
-                            "Controls", "Main Menu"};
+                            "Controls", "Settings", "Main Menu"};
     for (int i = 0; i < PAUSE_COUNT; ++i) {
         // Pointer = selection (no default highlight).
         const bool on = (i == hover);
@@ -56,11 +58,12 @@ void drawPauseOverlay(sf::RenderWindow& window, const sf::Font& font, bool fontO
             c.a = 110; // nothing to read → dim, but stay selectable
                        // (identical to the main-menu 继续/Continue affordance)
         textRow(window, font, s, 28, c,
-                330.f + i * 62.f); // same row pattern; entry 6 ends at 668
+                PAUSE_ROW_Y0 + static_cast<float>(i) * PAUSE_ROW_PITCH);
     }
 
-    // Hint row moved 570 → 620 → 690 as the list grew: the 6th entry (i=5)
-    // occupies y 640..668, so the old 620 line would sit ON the last row.
+    // Hint row moved 570 → 620 → 690 as the list grew: the LAST entry now
+    // occupies y 642..670 (band to 688), so 690 is the first y it cannot
+    // touch — one row below, not on it.
     textRow(window, font,
             zh ? "Esc 返回   鼠标点击选择"
                : "Esc: back   click to choose",
@@ -255,7 +258,7 @@ void drawHud(sf::RenderWindow& window, const sf::Font& font,
         // (-Wformat-nonliteral) can't verify a runtime format, and splicing
         // the words around %s would silently re-space the line — each branch
         // keeps its original literal, output is byte-identical. The goal
-        // "/ 50" is appended only while the run is still going: the win
+        // "/ 30" is appended only while the run is still going: the win
         // condition lived in code and the win screen alone, so a player on
         // day 12 had no way to know there WAS a number to reach.
         //
@@ -410,8 +413,15 @@ void drawWinOverlay(sf::RenderWindow& window, const sf::Font& font,
     if (!fontOk) return;
     const bool zh = (lang == Lang::ZH);
 
-    textRow(window, font,
-            zh ? "你活了整整50天" : "You survived fifty days",
+    // Built from WIN_DAYS, not spelled out: the goal is a config constant,
+    // and a hardcoded "50" in the one line the player reads at the end is
+    // exactly how the two drifted apart in the first place.
+    char win[64];
+    if (zh)
+        std::snprintf(win, sizeof win, "你活了整整%d天", WIN_DAYS);
+    else
+        std::snprintf(win, sizeof win, "You survived %d days", WIN_DAYS);
+    textRow(window, font, win,
             56, sf::Color(100, 220, 100), 280.f);
 
     textRow(window, font,

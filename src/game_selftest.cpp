@@ -90,12 +90,14 @@ int Game::saveSelfTest() {
     // parser (or a signed intermediate) would silently demote the elite.
     enemies_.back().id |= ELITE_ID_BIT;
     enemies_.back().hp = 73.5f;
-    days_ = 42;          // day/night clock (save format v2)
+    days_ = 29;          // day/night clock (save format v2) — the LAST day
+                         // of a WIN_DAYS run, so the crate finder below
+                         // (d <= WIN_DAYS + 1) can still reach this spot
     timeOfDay_ = 0.723f;
     nightWarned_ = true; // dusk-hint latch (save format v3 — the bit a
                          // load MUST restore, or a 21:05 load re-toasts)
     // The airdrop crate must travel with the day the save CLAIMS: startRun
-    // left day 1's box on the ground, so re-seat it on day 42 (the day this
+    // left day 1's box on the ground, so re-seat it on day 29 (the day this
     // step saves) and LOOT it. Step 6 then proves both halves of the crate's
     // contract through a real file: exactly one crate after the load, still
     // empty. That is what lets the crate ride the existing v10 chest wire
@@ -103,7 +105,7 @@ int Game::saveSelfTest() {
     airdropDay_ = 0;
     syncAirdrop(false);
     {
-        const sf::Vector2f ap = airdropPos(42);
+        const sf::Vector2f ap = airdropPos(29);
         for (Chest& c : chests_) {
             if (c.x != ap.x || c.y != ap.y)
                 continue;
@@ -235,7 +237,7 @@ int Game::saveSelfTest() {
             fail("elite id bit / hp did not round-trip");
         if (groundItems_.size() != groundN)
             fail("groundItems_.size() did not round-trip");
-        if (days_ != 42)
+        if (days_ != 29)
             fail("days did not round-trip");
         if (timeOfDay_ != 0.723f)
             fail("timeOfDay did not round-trip");
@@ -243,9 +245,9 @@ int Game::saveSelfTest() {
             fail("nightWarned (v3 latch) did not round-trip");
 
         // The airdrop crate, through the same file: exactly ONE box (the
-        // load pruned nothing and invented nothing), on day 42's pure spot,
+        // load pruned nothing and invented nothing), on day 29's pure spot,
         // still EMPTY — a looted crate never refills from a save.
-        const sf::Vector2f ap = airdropPos(42);
+        const sf::Vector2f ap = airdropPos(29);
         int         crates    = 0;
         const Chest* found    = nullptr;
         for (const Chest& c : chests_) {
@@ -261,7 +263,7 @@ int Game::saveSelfTest() {
         if (crates != 1)
             fail("the airdrop crate did not round-trip as exactly one box");
         if (!found || found->x != ap.x || found->y != ap.y)
-            fail("the crate sits on the day-42 spot after the load");
+            fail("the crate sits on the day-29 spot after the load");
         if (found && !found->empty())
             fail("a LOOTED airdrop crate refilled from the save");
 
@@ -415,8 +417,41 @@ int Game::audioSelfTest() {
     if (audio_.ambienceStarts() != 2)
         fail("bed starts counted wrong (a same-bed call restarted a loop)");
 
+    // ── Volume faders (the settings screen's three sliders) ─────────────
+    // setVolumes MULTIPLIES the authored per-sound levels, so at 100/100/100
+    // a play() is the authored volume and dropping a bus scales exactly the
+    // sounds on it. The bed case is the interesting one: ambience() only
+    // sets a volume when it STARTS a bed, so a fader moved during a playing
+    // loop would be unheard without setVolumes re-voluming in place — that
+    // is the whole reason the setter exists beyond the boot call.
+    audio_.setVolumes(100.f, 100.f, 100.f);
+    audio_.ambience(Audio::Amb::Day);
+    audio_.play(Audio::Sfx::Confirm, 1.f);
+    const float sfxFull = audio_.voiceVolume(Audio::Sfx::Confirm);
+    const float bedFull = audio_.bedVolume(Audio::Amb::Day);
+    audio_.setVolumes(100.f, 50.f, 25.f);
+    audio_.play(Audio::Sfx::Confirm, 1.f);
+    const float sfxHalf = audio_.voiceVolume(Audio::Sfx::Confirm);
+    const float bedQuarter = audio_.bedVolume(Audio::Amb::Day);
+    if (!(sfxHalf > 0.f && sfxHalf < sfxFull))
+        fail("the sfx fader did not scale the next play()");
+    if (!(bedQuarter > 0.f && bedQuarter <= bedFull * 0.25f + 0.01f))
+        fail("the ambience fader did not re-volume the PLAYING bed in place");
+    audio_.setVolumes(100.f, 100.f, 100.f);
+    if (!(audio_.bedVolume(Audio::Amb::Day) >= bedFull - 0.01f))
+        fail("restoring the faders did not restore the bed volume");
+    // master scales BOTH buses: it is a multiplier over sfx and amb, not a
+    // fourth independent level.
+    audio_.setVolumes(50.f, 100.f, 100.f);
+    audio_.play(Audio::Sfx::Confirm, 1.f);
+    if (!(audio_.voiceVolume(Audio::Sfx::Confirm) <= sfxFull * 0.5f + 0.01f))
+        fail("the master fader is not a multiplier over the sfx bus");
+    audio_.setVolumes(100.f, 100.f, 100.f);
+    audio_.ambience(Audio::Amb::Count);
+
     std::printf("[audiotest] PASS %d/%d buffers, device present, playback, "
-                "mute gating and ambience bed switching OK\n",
+                "mute gating, ambience bed switching and the three volume "
+                "faders OK\n",
                 audio_.loadedCount(), want);
     audio_.setMuted(false); // leave the flag clean, whatever happened above
     return fails == 0 ? 0 : 1;
@@ -653,6 +688,17 @@ int Game::collisionSelfTest() {
 //    preserved: sprite first (renders offscreen), APOC_LOAD_TEST last
 //    (it writes a slot out). Validation-only family, established pattern.
 int Game::harnessDispatch() {
+    // FACTORY SETTINGS for every gate: run() has already read options.txt,
+    // and a file an interactive session left behind must never steer what a
+    // harness pins (walk-over pickup, screen shake, chest looting and the
+    // menu language all have default behaviour under test — an English
+    // options file would re-render every asserted string). Defaults only,
+    // nothing written back. (APOC_LANG is parsed AFTER this dispatch in
+    // run(), i.e. never for a gate — the gates assert the ZH defaults.)
+    opts_ = Options{};
+    lang_ = opts_.lang;
+    applyOptions();
+
     // Offscreen pixel assertions (APOC_SELFTEST=1): render each frame into a
     // RenderTexture with the game's own code path and check aspect/anchors.
     int exitCode = 0;

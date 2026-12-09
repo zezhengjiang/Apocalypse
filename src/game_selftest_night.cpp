@@ -973,7 +973,7 @@ int Game::nightSelfTest() {
     }
 
     // ── 8. Rest until dawn (R): the pacing valve ──────────────────────────
-    // Sleep exists so a 50-day run does not require watching every night,
+    // Sleep exists so a 30-day run does not require watching every night,
     // but it must be a TRADE, not a free skip: only a Safe district at
     // night, only while fed, and the skipped hours drain BOTH meters. It
     // heals slowly and, crossing the goal midnight, must win exactly like
@@ -1046,19 +1046,19 @@ int Game::nightSelfTest() {
 
     // ── 9. Midnight horde: schedule, spawn contract, denial, loot ─────────
     // The horde is the arc's only scheduled spike, so every part of it is a
-    // contract: WHICH nights (day 50 wins instead), HOW many (scaling), WHO
+    // contract: WHICH nights (the goal day wins instead), HOW many (scaling), WHO
     // (one elite carrying the id bit), WHERE (the player's room, clamped
     // walkable), and the two counters that must never produce it (Safe
     // district, interior). The spawn arithmetic is pure, so this section
     // needs no frame loop — only the midnight wiring does.
     {
         // (a) Schedule is a pure function of the day.
-        check(isHordeNight(10) && isHordeNight(20) && isHordeNight(30) &&
-                  isHordeNight(40),
-              "horde nights are the midnights into days 10/20/30/40");
+        check(isHordeNight(10) && isHordeNight(20),
+              "horde nights are the midnights into days 10/20");
         check(!isHordeNight(0) && !isHordeNight(9) && !isHordeNight(11) &&
-                  !isHordeNight(WIN_DAYS),
-              "…and no other day, including the victory day itself");
+                  !isHordeNight(WIN_DAYS) && !isHordeNight(40),
+              "…and no other day — the goal day itself wins instead, "
+              "and days past WIN_DAYS never happen");
         check(hordeCount(10) == HORDE_BASE_COUNT &&
                   hordeCount(20) == HORDE_BASE_COUNT + HORDE_COUNT_PER_STEP &&
                   hordeCount(40) == HORDE_BASE_COUNT + 3 * HORDE_COUNT_PER_STEP,
@@ -1170,14 +1170,15 @@ int Game::nightSelfTest() {
               "a Safe district denies the horde (toast, no spawn)");
 
         enemies_.clear();
-        days_ = 29;
+        days_ = 9;
         timeOfDay_ = 1.f - 0.001f;
         hordePending_ = false;
         lastBlockR_ = 0;
         lastBlockC_ = 0;
         inBuilding_ = 0; // anywhere indoors
         updateClock(1.f);
-        check(days_ == 30 && hordePending_, "day 30 arms indoors as well");
+        check(days_ == 10 && hordePending_,
+              "day 10 arms indoors as well (the goal day is no horde night)");
         updateHorde();
         check(enemies_.empty() && !hordePending_ && toastTimer_ > 0.f,
               "an interior denies the horde too (toast, no spawn)");

@@ -183,7 +183,8 @@ bool Game::airdropHudVisible() const {
 // you arrive — and it is why nothing here runs from updateClock: a dawn swap
 // must not touch the enemy list in a room nobody is watching (the night
 // harness clears that list and counts it exactly), and guards that existed
-// from 06:00 in all 49 crate rooms would be a fight the player never chose.
+// from 06:00 in every crate room of the run would be a fight the player
+// never chose.
 //
 // Every gate is a fact about the WORLD, so there is no latch to desync: the
 // spawn itself is idempotent (spawnAirdropGuards matches the day's exact ids,
@@ -1047,12 +1048,19 @@ void Game::updatePickup() {
     pickupIdx_ = groundPickupIndex(groundItems_, player_.x, player_.y,
                                    sprites_.halfWidth(), sprites_.drawHeight());
 
-    // ── Pickup: hold E. One swallow window per grab so a 60 fps hold
-    //    doesn't vacuum the pile in a single frame; per grab EVERY item
-    //    under the player is taken (stack merging handles the space). ──
+    // ── Pickup: hold E, OR just walk over it — 走动自动拾取 is a setting
+    //    (ON by default, the behaviour the run has always had). The swallow
+    //    window below is shared by both paths, so auto-pickup cannot vacuum
+    //    a pile in one frame any more than a held E can: one grab every
+    //    ~8 frames while something is underfoot; per grab EVERY item under
+    //    the player is taken (stack merging handles the space).
+    //    Screenshot runs stay read-only either way (inputMuted_ gates BOTH
+    //    paths — an APOC_SHOTS capture must not change the world it is
+    //    comparing). ──
     const bool useHeld =
-        !inputMuted_ && // APOC_SHOTS runs are read-only for the player
-        window_.hasFocus() && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::E);
+        (opts_.autoPickup && !inputMuted_) ||
+        (!inputMuted_ && // APOC_SHOTS runs are read-only for the player
+         window_.hasFocus() && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::E));
     if (!useHeld) {
         pickupTimer_ = 0; // released → immediately eligible again
     } else if (pickupTimer_ > 0) {
@@ -1248,9 +1256,23 @@ void Game::updateHudTimers(float dt) {
     // Game. drawAutosaveBadge() only reads it.
     if (badgeTimer_ > 0.f)
         badgeTimer_ = std::max(0.f, badgeTimer_ - dt);
+
+    // The ambience bed follows the light, every frame: darkness() is 0 only
+    // in full daylight, >0 across the dusk ramp, the night and the dawn
+    // ramp — the same "half-ramp and darker" threshold the web build uses,
+    // and the reason the world's sound and the screen's dim agree. Cheap to
+    // call every frame: Audio::ambience() is a no-op for the bed already
+    // playing (the caller may drive it per frame by contract).
+    audio_.ambience(darkness() > 0.f ? Audio::Amb::Night : Audio::Amb::Day);
 }
 
 void Game::addShake(float magnitude, float seconds) {
+    // 屏幕震动 off (settings): the camera never jolts — gated HERE, at the
+    // single entry point every shake funnels through, so a toggle cannot
+    // leave half the shakes in (the horde rumble and the hurt jolt both die
+    // with the rest). Nothing downstream reads a shake that never started.
+    if (!opts_.shake)
+        return;
     // Stronger requests win; a weaker one never cancels a big hit. The phase
     // keeps running only while a shake is live, so no shake means no offset.
     if (magnitude <= 0.f || seconds <= 0.f)

@@ -131,13 +131,14 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     // LOAD row exists ONLY while there is a slot to read (spec: never a
     // greyed-out entry — hide it). The DEBUG row is the OPPOSITE: always
     // drawn (an entry gated by the flag only it can set can never appear —
-    // reported "没看到啊"): 读取存档 / 开始游戏 / 语言 / 调试模式 / 操作说明 / 退出.
-    // Layout (task 6): SIX rows exist at max (load/new/lang/debug/help/exit),
-    // and the OLD grid (y0 320, step 62) put row 6 at 568 — straight through
-    // the 560-footer hint. New grid packs the same column ABOVE the footers
-    // untouched (256 + 5×52 = 516, +28px glyph = 544 < 560), so the two
-    // footer lines keep their pixel-exact legacy positions.
-    float y = 256.f;
+    // reported "没看到啊"): 读取存档 / 开始游戏 / 语言 / 调试模式 / 操作说明 /
+    // 设置 / 退出. SEVEN rows at max now, at the legacy 256 + i×52 grid, so
+    // row 6 (退出) lands at 568 and its HIT BAND ends at 614 — the two
+    // footer lines therefore moved 560/596 → 620/656 (the same "the list
+    // grew, the hint moved" rule the pause overlay's hint has followed
+    // 570 → 620 → 690). The rows themselves keep their legacy pitch and
+    // their legacy row-0 y, so nothing above row 6 shifted by a pixel.
+    float y = MENU_ROW_Y0;
     // The pointer IS the selection: the row under the mouse is yellow with
     // the "> " marker, everything else is plain white. There is no default
     // selection any more — with nothing hovered, nothing is highlighted.
@@ -146,7 +147,7 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
         std::string s = on ? "> " : "   ";
         s += zh ? zhS : enS;
         textRow(window, font, s, 28, on ? sf::Color::Yellow : sf::Color::White, y);
-        y += 52.f;
+        y += MENU_ROW_PITCH;
     };
     if (hasSave)
         row(MENU_LOAD, "读取存档", "Load Saves");
@@ -154,11 +155,12 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     row(MENU_LANGUAGE, "语言：中文", "Language: English");
     row(MENU_DEBUG, "调试模式", "Debug Mode"); // UNCONDITIONAL entry
     row(MENU_HELP, "操作说明", "Controls");
+    row(MENU_SETTINGS, "设置", "Settings");
     row(MENU_EXIT, "退出游戏", "Exit Game");
 
     textRow(window, font,
             zh ? "鼠标点击选择" : "Click to choose",
-            18, sf::Color(150, 150, 150), 560.f);
+            18, sf::Color(150, 150, 150), 620.f);
 
     // Controls row: the quick list (C had no in-game mention at all when the
     // craft panel shipped — task 5); F1 joins it ONLY while this session is a
@@ -169,7 +171,7 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
         : "WASD move  Ctrl sprint  E pickup/use  1-9 select  Space: hit  C craft  Tab map";
     if (debugMode)
         ctrl += zh ? "  F1 调试" : "  F1 debug";
-    textRow(window, font, ctrl, 18, sf::Color(150, 150, 150), 596.f);
+    textRow(window, font, ctrl, 18, sf::Color(150, 150, 150), 656.f);
 }
 
 // ── Help / controls reference ───────────────────────────────────────────
@@ -477,6 +479,109 @@ void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
     ui_draw::textMid(window, font,
                      zh ? "任意键 / 点击 返回" : "Any key or click: back",
                      16, sf::Color(150, 150, 150), WIN_W * 0.5f, y + 22.f);
+}
+
+// ── Settings screen ───────────────────────────────────────────────────────
+// Three volume faders over four gameplay toggles, opened from the main menu
+// and the pause list (UiModal::Settings). Every change is applied AND
+// persisted inside the click/key handler (Game::settingsAdjust →
+// commitOptions), which is why this drawer only ever RENDERS `o` — there is
+// no OK button to forget and no local copy to reconcile.
+//
+// `hover` is the row under the pointer, `keyRow` the keyboard cursor. The
+// pointer wins whenever it is on a row (the game's pointer-is-selection
+// rule, same as every other list), so exactly ONE row is ever highlighted —
+// a screenshot with the pointer parked frames the same row-free panel twice
+// (inputMuted_ already forces hover to -1 for capture runs).
+void drawSettings(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
+                  Lang lang, const Options& o, int hover, int keyRow) {
+    ui_draw::modalDim(window, 236);
+    if (!fontOk)
+        return;
+    const bool zh = (lang == Lang::ZH);
+
+    // Backing panel: the same slab the Help page uses, sized to the seven
+    // rows (last band ends 568) plus the title and the close line.
+    sf::RectangleShape panel({710.f, 540.f});
+    panel.setPosition({45.f, 90.f});
+    panel.setFillColor(sf::Color(16, 16, 24, 250));
+    panel.setOutlineColor(sf::Color(240, 200, 80, 130));
+    panel.setOutlineThickness(2.f);
+    window.draw(panel);
+
+    ui_draw::textMid(window, font, zh ? "设置" : "SETTINGS", 34,
+                     sf::Color(240, 200, 80), WIN_W * 0.5f, 118.f);
+
+    auto rect = [&](float x, float y, float w, float h, sf::Color c) {
+        sf::RectangleShape r({w, h});
+        r.setPosition({x, y});
+        r.setFillColor(c);
+        window.draw(r);
+    };
+
+    static const char* kZh[SET_ROWS] = {
+        "主音量", "音效音量", "环境音量",
+        "语言",   "屏幕震动", "走动自动拾取", "开箱方式",
+    };
+    static const char* kEn[SET_ROWS] = {
+        "Master volume", "Sound effects", "Ambience",
+        "Language",      "Screen shake",  "Walk-over pickup", "Chest looting",
+    };
+
+    for (int i = 0; i < SET_ROWS; ++i) {
+        const float top = SET_ROW_Y0 + static_cast<float>(i) * SET_ROW_PITCH -
+                          6.f; // the SAME band settingsRowAt hit-tests
+        const bool on = hover >= 0 ? i == hover : i == keyRow;
+        if (on)
+            rect(60.f, top + 2.f, 680.f, 48.f, sf::Color(255, 236, 90, 30));
+        const sf::Color ink =
+            on ? sf::Color::Yellow : sf::Color(232, 232, 238);
+        ui_draw::textLeft(window, font, zh ? kZh[i] : kEn[i], 20, ink, 78.f,
+                          top + 14.f);
+
+        // Value column: the three faders draw a TRACK with a knob at the
+        // value, the four toggles a word. Same x for both so the column
+        // reads as one, and the number sits at the far right where a fader's
+        // knob can never cover it.
+        if (i <= 2) {
+            const int v = (i == 0) ? o.master : (i == 1) ? o.sfx : o.amb;
+            const float kx =
+                SET_TRACK_X0 +
+                (SET_TRACK_X1 - SET_TRACK_X0) * (static_cast<float>(v) / 100.f);
+            rect(SET_TRACK_X0, top + 24.f, SET_TRACK_X1 - SET_TRACK_X0, 6.f,
+                 sf::Color(70, 70, 84));
+            rect(SET_TRACK_X0, top + 24.f, kx - SET_TRACK_X0, 6.f,
+                 sf::Color(240, 200, 80, on ? 255 : 170));
+            sf::CircleShape knob(8.f);
+            knob.setOrigin({8.f, 8.f});
+            knob.setPosition({kx, top + 27.f});
+            knob.setFillColor(ink);
+            window.draw(knob);
+            char num[8];
+            std::snprintf(num, sizeof num, "%d", v);
+            ui_draw::textLeft(window, font, num, 16, ink, 660.f, top + 16.f);
+            continue;
+        }
+
+        const char* val = "";
+        if (i == 3)
+            val = o.lang == Lang::ZH ? (zh ? "中文" : "Chinese")
+                                     : (zh ? "英文" : "English");
+        else if (i == 4)
+            val = o.shake ? (zh ? "开" : "On") : (zh ? "关" : "Off");
+        else if (i == 5)
+            val = o.autoPickup ? (zh ? "开" : "On") : (zh ? "关" : "Off");
+        else
+            val = o.chestMode == CHEST_MODE_AUTO
+                      ? (zh ? "一键全取" : "Take all")
+                      : (zh ? "打开面板" : "Panel");
+        ui_draw::textLeft(window, font, val, 16, ink, 660.f, top + 16.f);
+    }
+
+    ui_draw::textMid(window, font,
+                     zh ? "点击行调整 · 点击空白处或按 Esc 返回"
+                        : "Click a row to change · click blank or Esc: back",
+                     15, sf::Color(150, 150, 150), WIN_W * 0.5f, 596.f);
 }
 
 // ── Save-slot browser ───────────────────────────────────────────────────

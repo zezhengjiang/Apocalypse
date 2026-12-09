@@ -1265,11 +1265,73 @@ int Game::slotsSelfTest() {
           "no .apoc/.png left in the store");
     std::filesystem::remove(dir, ec); // restore pre-test state (dir gone)
 
+    // ── 7. The OPTIONS file: the slot store's failure-soft rules, the
+    //    OPPOSITE lifetime ────────────────────────────────────────────────
+    // A preference survives death, new game and load — which is exactly why
+    // it must NOT live in this store (a save dies with its run, a setting
+    // does not). Same contract as a slot: missing file = defaults, a
+    // garbage line keeps THAT field's default instead of poisoning the
+    // rest, out-of-range numbers clamp into range, an unknown key is
+    // ignored so a newer file cannot reset an older build's settings.
+    // Written to a scratch path beside the store, never optionsPath(): this
+    // harness must not be able to rewrite a real player's settings, and
+    // the artifact is removed like every other one above.
+    {
+        // Beside the REAL options file (same directory, different name —
+        // and NOT `dir / ".."`: the store above was just removed, so that
+        // path would not resolve on a filesystem that walks components).
+        const std::filesystem::path opt =
+            optionsPath().parent_path() / "apoc_options_probe.txt";
+        std::filesystem::remove(opt, ec);
+
+        const Options def = loadOptions(opt);
+        check(def.master == 100 && def.sfx == 100 && def.amb == 100 &&
+                  def.lang == Lang::ZH && def.shake && def.autoPickup &&
+                  def.chestMode == CHEST_MODE_AUTO,
+              "a missing options file yields every default");
+
+        Options w;
+        w.master      = 42;
+        w.sfx         = 7;
+        w.amb         = 63;
+        w.lang        = Lang::EN;
+        w.shake       = false;
+        w.autoPickup  = false;
+        w.chestMode   = CHEST_MODE_PANEL;
+        check(saveOptions(opt, w), "saveOptions() writes the file");
+        const Options r = loadOptions(opt);
+        check(r.master == 42 && r.sfx == 7 && r.amb == 63 &&
+                  r.lang == Lang::EN && !r.shake && !r.autoPickup &&
+                  r.chestMode == CHEST_MODE_PANEL,
+              "…and loadOptions() reads EVERY field back");
+        check(!std::filesystem::exists(opt.string() + ".tmp", ec),
+              "the write-through temp file is gone (rename, not a leftover)");
+
+        {
+            std::ofstream out(opt, std::ios::trunc);
+            out << "apoc-options 1\n"
+                << "master junk\n"    // unparseable → keep the default
+                << "amb -5\n"         // out of range → clamp to 0, not -5
+                << "lang abc\n"       // unparseable → keep the default
+                << "futurekey 5\n"    // unknown → ignored, not fatal
+                << "shake 0\n"
+                << "chestmode 2\n";   // out of range → clamp to 1
+        }
+        const Options g = loadOptions(opt);
+        check(g.master == 100 && g.sfx == 100 && g.amb == 0,
+              "a garbage value keeps that field's default, a range one clamps");
+        check(g.lang == Lang::ZH && !g.shake && g.autoPickup &&
+                  g.chestMode == CHEST_MODE_PANEL,
+              "in-range fields still parse beside the garbage lines");
+        std::filesystem::remove(opt, ec);
+    }
+
     if (fails == 0)
         std::printf("[slotstest] PASS (migration, rolling prune to %d, "
                     "bit-exact round-trip, corrupt skipped+deleted, "
                     "v1..v22 upgrades + item-type value gate, "
-                    "clearAll emptied the store)\n",
+                    "clearAll emptied the store, options file "
+                    "failure-soft)\n",
                     SAVE_MAX_SLOTS);
     else
         std::printf("[slotstest] FAIL (%d check(s) failed)\n", fails);

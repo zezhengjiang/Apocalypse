@@ -5,6 +5,7 @@
 #include "district.hpp"
 #include "enemy.hpp"
 #include "items.hpp"
+#include "options.hpp" // Options (settings persistence, loaded at boot)
 #include "player.hpp"
 #include "player_sprites.hpp"
 #include "postfx.hpp"
@@ -211,6 +212,28 @@ private:
     // the same base dir save.dat used):
     std::filesystem::path savesDir() const;       // <root>/saves — slot store
     std::filesystem::path legacySavePath() const; // <root>/save.dat — migrated on boot
+    // ── Options (settings persistence) ────────────────────────────────
+    // Preferences, never run state: loaded ONCE in run() right after
+    // audio_.init and BEFORE the APOC_* env pins (validation must beat a
+    // stored preference), then written back by every settings change. The
+    // file sits beside the executable next to saves/ — same base dir, but
+    // deliberately NOT inside the slot store (a preference survives death,
+    // new game and load; a save slot does not). See options.hpp.
+    std::filesystem::path optionsPath() const;
+    Options opts_{}; // the settings screen's live values
+    // Push the three volume faders into Audio. Called at boot and on every
+    // change (Audio::setVolumes re-volumes the bed already playing, so a
+    // mid-run fader move is heard immediately). lang_ is NOT synced here:
+    // the language rows toggle it directly and persist it with the rest.
+    void applyOptions();
+    // opts_ → file, best-effort (a read-only install dir only loses
+    // persistence, it never fails a settings click).
+    void persistOptions();
+    // The one call every settings change makes: apply now, save now.
+    void commitOptions() {
+        applyOptions();
+        persistOptions();
+    }
     // Run → SaveState snapshot (writeNewSlot) and back (loadSlot): the two
     // halves the public API composes. applySaveState() is the ONLY code
     // allowed to mutate the run from a parsed snapshot.
@@ -277,9 +300,21 @@ private:
     bool dblClickSecond(int cell, bool rightButton);
     bool gatherOnCursor(ItemType type);
     void dropHeld();                                    // never lose the cursor stack
+    // 开箱方式 / chest looting = 一键全取 (the DEFAULT): E moves the whole
+    // container into the bag in one press — no panel, one toast. Returns the
+    // ITEMS moved (0 = empty box or full bag, and the caller says which).
+    // The Minecraft-style transfer screen is the setting's OTHER value
+    // (打开面板), not a deleted feature — see game_craft.cpp.
+    int takeAllFromChest();
     void handleModalKey(sf::Keyboard::Key key);
     void activateMainMenuEntry(int id);
     void activatePauseEntry(int id);
+    // Settings screen: ONE action for both input paths (Left/Right/Enter on
+    // the keyboard side, a click on the row on the pointer side). Faders step
+    // ±5, the toggles cycle; every branch ends in commitOptions() — apply to
+    // Audio NOW and write the file NOW, so there is nothing to confirm and
+    // nothing to lose.
+    void settingsAdjust(int row, int dir);
     void onModalClick(sf::Mouse::Button button, sf::Vector2i pos);
     void activateConfirm(); // 确认 → title (no save, by design)
     void cancelConfirm();   // 取消 → back to the pause list, same entry
@@ -293,6 +328,11 @@ private:
     int     browserSel_  = 0;          // last clicked slot row (preview fallback)
     int     craftSel_    = 0;          // craft panel: VISIBLE-row cursor
     int     debugSel_    = 0;          // debug panel: VISIBLE-row cursor
+    // Settings screen keyboard cursor (SET_ROWS). Only a FALLBACK: the
+    // pointer is the selection everywhere in this game, so it is used solely
+    // while the mouse is off every row (drawSettings picks one or the other)
+    // and it is reset to the first row each time the screen opens.
+    int     setRow_      = 0;
     // Session flag: this run is a DEBUG one (menu row 调试模式 / Debug Mode).
     // SESSION-ONLY on purpose: never serialized (startRun doesn't clear it —
     // the flag lives for the PROCESS, so a death→respawn keeps debugging),

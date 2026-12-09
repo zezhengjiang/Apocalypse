@@ -322,7 +322,7 @@ enum BuildingKind {
 };
 
 // Authored interior plans per archetype. Three, not two: two rooms of the same
-// kind still repeated too often across a 50-day run. The plan index comes from
+// kind still repeated too often across a 30-day run. The plan index comes from
 // the room hash and is never serialized (same rule as kind and condition).
 constexpr int BK_LAYOUTS = 3;
 

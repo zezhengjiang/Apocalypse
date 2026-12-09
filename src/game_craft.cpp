@@ -55,6 +55,40 @@ void Game::openMapModal() {
 // carried lives on the cursor (held_) so it can be dropped anywhere in either
 // half. The panel does NOT close when the chest empties: the player is
 // mid-gesture and may be about to put something in.
+
+// ── The OTHER half of 开箱方式: 一键全取 (the default) ─────────────────────
+// E on a container with the setting at its default loots the box in ONE
+// press — no panel, no per-stack gesture. This is not a shortcut past the
+// transfer screen: it IS the shipped behaviour, and the screen is what
+// 打开面板 selects (both are one setting, see options.hpp). The rules are
+// the panel's own, minus the cursor: items move one at a time through
+// Inventory::add (so a partial stack merges and a weapon keeps its own
+// durability), whatever does NOT fit stays in the box — a full bag leaves
+// the container partly looted exactly like a manual transfer would — and an
+// emptied interior box marks the building cleared, the same bookkeeping the
+// panel's exit does.
+// Returns the ITEMS moved (0 = the box was empty or the bag was full).
+int Game::takeAllFromChest() {
+    std::vector<Chest>& list = activeChests();
+    if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(list.size()))
+        return 0;
+    Chest& ch = list[static_cast<std::size_t>(chestIdx_)];
+    int moved = 0;
+    for (ItemStack& st : ch.slots) {
+        while (st.count > 0) {
+            if (!inv_.add(st.type, st.durability))
+                break; // bag full: this stack (and the rest) stays put
+            --st.count;
+            ++moved;
+        }
+        if (st.count == 0)
+            st = ItemStack{}; // tidy: the slot reads empty to the world
+    }
+    if (moved > 0)
+        refreshBuildingCleared(); // the SAME mark closeChestPanel() makes
+    return moved;
+}
+
 void Game::containerSlotClick(int cell, bool rightButton) {
     std::vector<Chest>& list = activeChests();
     if (chestIdx_ < 0 || chestIdx_ >= static_cast<int>(list.size()))

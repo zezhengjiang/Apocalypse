@@ -521,6 +521,12 @@ void Game::renderGameAndPause(float dt) {
             drawToast(window_, uiFont_, uiFontOk_, toast_, toastTimer_);
     } else if (uiMode_ == UiModal::Help) {
         drawHelpPanel(window_, uiFont_, uiFontOk_, lang_, debugMode_);
+    } else if (uiMode_ == UiModal::Settings) {
+        // Options over the frozen run (opened from the pause list): the
+        // pause overlay itself is NOT drawn behind it — same rule as Help —
+        // so Esc returning to uiMode_::None brings the list back.
+        drawSettings(window_, uiFont_, uiFontOk_, lang_, opts_, modalHover(),
+                     setRow_);
     } else if (uiMode_ == UiModal::Map) {
         // Read-only reference over the frozen frame: the player's OUTSIDE
         // position (indoors the game state parks outX/outY there — that is
@@ -555,7 +561,7 @@ void Game::renderGameAndPause(float dt) {
     }
     // Won is Dead's mirror and must stay a SIBLING of it, never nested inside
     // it: the original nesting made this condition unreachable (state_ cannot
-    // be both), so surviving day 50 froze the world on a plain game frame
+    // be both), so surviving the goal day froze the world on a plain game frame
     // with no victory card at all.
     if (state_ == GameState::Won)
         drawWinOverlay(window_, uiFont_, uiFontOk_, lang_);

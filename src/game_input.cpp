@@ -219,6 +219,41 @@ void Game::onKeyPressed(sf::Keyboard::Key key) {
                 // held item (using a medkit by accident while reaching for a
                 // chest would be the worst possible verb), below loot/NPC so
                 // the fast interactions never change meaning.
+                //
+                // …unless 开箱方式 says 一键全取 (the DEFAULT): then E IS the
+                // looting — one press, everything that fits, one toast, no
+                // panel. 打开面板 keeps the Minecraft transfer screen, so the
+                // setting picks between two live behaviours, not between a
+                // feature and its absence.
+                if (opts_.chestMode == CHEST_MODE_AUTO) {
+                    const int got = takeAllFromChest();
+                    const std::vector<Chest>& l = activeChests();
+                    const bool boxLeft =
+                        chestIdx_ >= 0 &&
+                        chestIdx_ < static_cast<int>(l.size()) &&
+                        !l[static_cast<std::size_t>(chestIdx_)].empty();
+                    if (got > 0) {
+                        char buf[64];
+                        std::snprintf(buf, sizeof buf,
+                                      lang_ == Lang::ZH ? "拿走了 %d 件"
+                                                        : "Took %d items",
+                                      got);
+                        toast_      = buf;
+                        toastTimer_ = 1.6f;
+                        audio_.play(Sfx::Pickup, 1.f);
+                    } else {
+                        // Say WHICH failure: an empty box and a full bag are
+                        // opposite problems with opposite fixes.
+                        toast_ =
+                            boxLeft ? (lang_ == Lang::ZH ? "背包已满"
+                                                         : "Inventory full")
+                                    : (lang_ == Lang::ZH ? "箱子已经空了"
+                                                         : "The box is empty");
+                        toastTimer_ = 1.2f;
+                        audio_.play(Sfx::Fail, 1.f);
+                    }
+                    return;
+                }
                 uiMode_   = UiModal::Chest;
                 state_    = GameState::Pause;
                 dblClickCell_ = -1; // fresh key: pairs never cross screens

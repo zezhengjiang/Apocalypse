@@ -232,14 +232,15 @@ constexpr float DANGER_MAX          = 1.4f;   // 150×1.3×1.4 = 273 < 312
 
 // ── Victory ──────────────────────────────────────────────────────────
 // Survive WIN_DAYS days and the run ends in victory instead of death.
-// 50 nights is long enough to see every district, craft every recipe and
-// feel every step of the danger escalation. Hard-coded here (days are
-// transient run state, never serialized) so the goal cannot drift with the
-// save format.
+// 30 nights still shows every district and the whole danger escalation
+// (two hordes at day 10/20, the airdrop arc, every biome), but it is a
+// session a player actually finishes — the 50-day goal asked for 6.7 real
+// hours and nobody got there. Hard-coded here (days are transient run
+// state, never serialized) so the goal cannot drift with the save format.
 //
 // The overlay's copy lives in ui_hud.cpp's drawWinOverlay (the three lines
 // the player actually reads); this file only owns the countdown.
-constexpr int WIN_DAYS = 50;
+constexpr int WIN_DAYS = 30;
 
 // ── Lantern (the player's always-on basic light pool) ────────────────────
 // NOT an item (per the batch spec): a pool around the player that the
@@ -391,10 +392,10 @@ constexpr float ENEMY_BRUTE_KNOCKBACK_MULT   = 0.45f;
 // the cycle) tears a pack of infected into the player's room plus one
 // ELITE — a tank with a glowing red silhouette that is worth fighting
 // because its corpse is the only source of a guaranteed bundle. This is
-// the arc's pulse: four events in a winning run (days 10/20/30/40; day 50
-// wins instead), each telegraphed at dusk so the player can plan to be
-// indoors or in a Safe district (both deny the spawn). Sizes escalate so
-// the 4th is not the 1st with better gear.
+// the arc's pulse: two events in a 30-day winning run (days 10/20; day 30
+// is the victory instead), each telegraphed at dusk so the player can plan
+// to be indoors or in a Safe district (both deny the spawn). Sizes
+// escalate so the 2nd is not the 1st with better gear.
 constexpr int   HORDE_EVERY_DAYS      = 10;
 constexpr int   HORDE_BASE_COUNT      = 4;  // day 10
 constexpr int   HORDE_COUNT_PER_STEP  = 2;  // +2 per later horde

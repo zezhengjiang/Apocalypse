@@ -3,6 +3,7 @@
 #include "config.hpp"  // Lang, GameState
 #include "district.hpp" // DistrictTag (BrowserSlot's location chip)
 #include "items.hpp"   // Inventory (hotbar)
+#include "options.hpp" // Options (the settings screen's values)
 #include "survival.hpp" // Survival (HUD reads the bars from it)
 
 #include <SFML/Graphics.hpp>
@@ -32,8 +33,11 @@ enum MainMenuEntry {
                        // before Exit on purpose: MENU_DEBUG keeps index 3,
                        // so its hit-test pins and the debug entry itself do
                        // not move when a row is added)
-    MENU_EXIT     = 5,
-    MENU_COUNT    = 6,
+    MENU_SETTINGS = 5, // 设置 / Settings → the settings modal (also appended
+                       // BEFORE Exit, so Help keeps index 4 for the same
+                       // reason and only Exit moves)
+    MENU_EXIT     = 6,
+    MENU_COUNT    = 7,
 };
 
 // The debug row is UNCONDITIONAL — always drawn, always navigable (the
@@ -48,8 +52,10 @@ enum PauseMenuEntry {
     PAUSE_LOAD      = 3, // → slot browser (greyed like MENU_LOAD if none)
     PAUSE_HELP      = 4, // 操作说明 / Controls → the SAME Help modal the
                          // main menu opens (one screen, one source)
-    PAUSE_MAIN_MENU = 5, // deliberately does NOT save — ask first (confirm)
-    PAUSE_COUNT     = 6,
+    PAUSE_SETTINGS  = 5, // 设置 / Settings → the settings modal (inserted
+                         // BEFORE Main Menu so the confirm row stays last)
+    PAUSE_MAIN_MENU = 6, // deliberately does NOT save — ask first (confirm)
+    PAUSE_COUNT     = 7,
 };
 
 // ── Modal layers (main menu / pause stay mounted underneath) ────────
@@ -69,8 +75,12 @@ enum PauseMenuEntry {
 // Help: the full controls reference, opened from the main menu and the pause
 // list. NOT a selection surface — any key or click closes it (the same
 // any-key contract as the narration), so it can never trap the player.
+// Settings: the options screen (volumes, language, gameplay toggles),
+// opened from the main menu and the pause list. A modal over whichever
+// asked for it — state stays Menu/Pause underneath, so the list that
+// opened it is still there when Esc comes back.
 enum class UiModal { None, Browser, Confirm, Craft, Debug, Story, Dialogue,
-                     Chest, Inventory, Help, Map };
+                     Chest, Inventory, Help, Map, Settings };
 
 // One browser row: a SaveMeta localized ONCE when the browser opens, so
 // drawing a frame costs no parsing, no formatting and no string building
@@ -107,10 +117,18 @@ struct BrowserSlot {
 // Same rule as the panels: the 6 px gap belongs to the row ABOVE it, and the
 // label rows start where they are drawn. Draw, hover and click all take the
 // answer from here, so a clickable row is always the row drawn at that y.
+// Both lists are drawn from THESE numbers (drawMainMenu / drawPauseOverlay
+// read the constants instead of restating them), so a row can never be
+// drawn at one y and hit-tested at another. The pause pitch dropped 62 → 52
+// when the seventh entry (设置/Settings) arrived: six rows used to end at
+// 668 with the hint at 690, and a seventh at the old pitch would have run
+// straight through it (row 6 would land at 702, its hit band at 756). At 52
+// the seventh row sits at 642 and its band ends at 688 — the hint keeps its
+// pixel, the rows pack tighter instead.
 constexpr float MENU_ROW_Y0    = 256.f;
 constexpr float MENU_ROW_PITCH = 52.f;
 constexpr float PAUSE_ROW_Y0    = 330.f;
-constexpr float PAUSE_ROW_PITCH = 62.f;
+constexpr float PAUSE_ROW_PITCH = 52.f;
 
 // MENU_* id at that y, or -1. `hasSave` decides whether the Load row exists
 // (it is the only conditional entry, and it is FIRST).
@@ -119,18 +137,40 @@ inline int mainMenuRowAt(float y, bool hasSave) {
     for (int i = 0; i < rows; ++i) {
         const float top = MENU_ROW_Y0 + static_cast<float>(i) * MENU_ROW_PITCH - 6.f;
         if (y >= top && y < top + MENU_ROW_PITCH) {
-            // Without a save the drawn order is NEW_RUN..EXIT = ids 1..4.
+            // Without a save the drawn order is NEW_RUN..EXIT = ids 1..5.
             return hasSave ? i : i + 1;
         }
     }
     return -1;
 }
 
-// PAUSE_* id at that y, or -1 (all five entries are always drawn).
+// PAUSE_* id at that y, or -1 (all seven entries are always drawn).
 inline int pauseRowAt(float y) {
     for (int i = 0; i < PAUSE_COUNT; ++i) {
         const float top = PAUSE_ROW_Y0 + static_cast<float>(i) * PAUSE_ROW_PITCH - 6.f;
         if (y >= top && y < top + PAUSE_ROW_PITCH)
+            return i;
+    }
+    return -1;
+}
+
+// ── Settings screen (modal over the menu or the pause list) ────────────────
+// Seven rows: three volume faders, then four gameplay toggles. One
+// definition for the DRAW, the hover test and the click test — the same
+// rule the container grid follows, so a row can never highlight where a
+// click would do something else.
+//   0 master volume · 1 sfx · 2 ambience   (faders: click the track to set)
+//   3 language · 4 screen shake · 5 walk-over pickup · 6 chest looting
+constexpr int   SET_ROWS      = 7;
+constexpr float SET_ROW_Y0    = 196.f;
+constexpr float SET_ROW_PITCH = 54.f;
+constexpr float SET_TRACK_X0  = 420.f; // fader track: x0 = 0, x1 = 100
+constexpr float SET_TRACK_X1  = 640.f;
+
+inline int settingsRowAt(float y) {
+    for (int i = 0; i < SET_ROWS; ++i) {
+        const float top = SET_ROW_Y0 + static_cast<float>(i) * SET_ROW_PITCH - 6.f;
+        if (y >= top && y < top + SET_ROW_PITCH)
             return i;
     }
     return -1;
@@ -218,6 +258,16 @@ void drawMainMenu(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
 // have (the same promise rule as the menu footer). Closes on any key or click.
 void drawHelpPanel(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
                    Lang lang, bool debugMode);
+
+// ── Settings screen (modal over the menu or the pause list) ────────────────
+// Three volume faders + four gameplay toggles, every change applied AND
+// persisted immediately (the caller's saveOptions() runs inside the
+// click/key handlers, so there is no OK button to forget). `hover` is the
+// row under the pointer (-1 = none) and `keyRow` the keyboard cursor — the
+// pointer wins when both point at rows, so there is still exactly ONE
+// highlighted row (the game's pointer-is-selection rule).
+void drawSettings(sf::RenderWindow& window, const sf::Font& font, bool fontOk,
+                  Lang lang, const Options& o, int hover, int keyRow);
 
 // ── World map (Tab, over the frozen run) ────────────────────────────────────
 // One screen for the WHOLE 25×25-room world: every district super-block in

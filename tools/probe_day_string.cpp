@@ -3,11 +3,16 @@
 // ternary it replaced.
 //
 // Why a probe instead of a screenshot: the branch that changed is
-// `p.days >= WIN_DAYS` (day 50+), which no APOC_* env var can reach — the
-// default capture is day 1. Screenshots would therefore compare only the
-// branch that was NOT restructured. This enumerates every combination of
-// (days, hordeTonight, zh) instead, so the whole input space is covered,
-// not a sample of it.
+// `p.days >= WIN_DAYS` (the goal day), which no APOC_* env var can reach —
+// the default capture is day 1. Screenshots would therefore compare only
+// the branch that was NOT restructured. This enumerates every combination
+// of (days, hordeTonight, zh) instead, so the whole input space is
+// covered, not a sample of it.
+//
+// WIN_DAYS comes from config.hpp (relative include, no -I needed) so the
+// probe can never drift from the game's actual goal — it used to carry a
+// private copy, which is exactly how a stale "第 50 天" sanity string
+// survives a 50→30 change.
 //
 // Build & run (no display needed):
 //   g++ -std=c++20 -O2 -o /tmp/day_probe tools/probe_day_string.cpp && /tmp/day_probe
@@ -15,7 +20,7 @@
 #include <cstdio>
 #include <cstring>
 
-static constexpr int WIN_DAYS = 50;
+#include "../src/config.hpp" // WIN_DAYS — the constant under test
 
 // ── OLD: exactly the code that was in ui_hud.cpp before the fix ──────────
 static void oldFormat(char* day, std::size_t n, int days, bool hordeTonight,
@@ -79,17 +84,22 @@ int main() {
                 }
             }
 
-    // Spot-check the restructured branch actually produces the goal string:
-    // a "match" that agreed on both being empty would be worthless.
+    // Spot-check the restructured branch actually produces THE goal string
+    // for the CURRENT WIN_DAYS: a "match" that agreed on both being empty
+    // would be worthless, and a hardcoded number is how the copy and the
+    // config drift apart.
+    char wantZh[64], wantEn[64];
+    std::snprintf(wantZh, sizeof wantZh, "第 %d 天", WIN_DAYS);
+    std::snprintf(wantEn, sizeof wantEn, "Day %d", WIN_DAYS);
     newFormat(a, sizeof a, WIN_DAYS, false, true);
-    if (std::strcmp(a, "第 50 天") != 0) {
+    if (std::strcmp(a, wantZh) != 0) {
         ++mismatches;
-        std::printf("SANITY FAIL: expected \"第 50 天\", got \"%s\"\n", a);
+        std::printf("SANITY FAIL: expected \"%s\", got \"%s\"\n", wantZh, a);
     }
     newFormat(b, sizeof b, WIN_DAYS, true, false);
-    if (std::strcmp(b, "Day 50") != 0) {
+    if (std::strcmp(b, wantEn) != 0) {
         ++mismatches;
-        std::printf("SANITY FAIL: expected \"Day 50\", got \"%s\"\n", b);
+        std::printf("SANITY FAIL: expected \"%s\", got \"%s\"\n", wantEn, b);
     }
 
     std::printf("%s: %d combination(s) compared, %d mismatch(es)\n",

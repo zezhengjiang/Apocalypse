@@ -14,7 +14,7 @@
 | `verify_art.py` | 审计**全部美术资产**:物品图标(分辨率/抗锯齿/不裁切/不重样)+ 世界精灵(NPC 必须 190×307 且**脚贴底边**、箱子 128×128 且贴底、透明背景)(已注册为 CTest `art`) | 无(只读;打印报告) | Pillow |
 | `prepare_npc_sprites.py` | 把 AI 出的原始角色图(白底、1536×2304、人物不贴底)**标准化**成游戏精灵:剥白底(四角 flood fill)→ 裁到内容 → 等比缩放 → 190×307、脚贴底、水平居中 | `models/npc/*.png` | Pillow |
 | `probe_uv.cpp` | 一次性坐标约定探针(测 gl_TexCoord[0].y 的上下方向,防 postfx 翻转类 bug 回归;需显示器) | 控制台判决 | g++ 一行(文件头) |
-| `probe_day_string.cpp` | 一次性探针:证明 `ui_hud.cpp` 里 day 字符串的 snprintf 从嵌套三元拆成 if/else 后**逐字节一致**(228 个「天数×兽潮×语言」组合穷举;默认截图只到第 1 天,覆盖不到被改的第 50 天分支) | 控制台判决 | g++ 一行(文件头) |
+| `probe_day_string.cpp` | 一次性探针:证明 `ui_hud.cpp` 里 day 字符串的 snprintf 从嵌套三元拆成 if/else 后**逐字节一致**(148 个「天数×兽潮×语言」组合穷举,`WIN_DAYS` 直接 include 自 `config.hpp` 不会漂移;默认截图只到第 1 天,覆盖不到被改的达成日分支) | 控制台判决 | g++ 一行(文件头) |
 | `gen_steps.py` | 由 `models/player/face_{forward,backward,left,right}.png` 派生走路帧(step_left / step_right) | `models/player_movement/player/*.png` | 无(标准库 zlib) |
 | `check_font_coverage.py` | 审计 `src/*.cpp|hpp` 里所有字符串字面量在 UI 字体中是否有字形;缺字形退出码 1(已注册为 CTest `font`) | 无(只读;打印报告) | fontTools |
 | `lint_python.py` | 按 `tools/ruff.toml` 检查 `tools/*.py`(已注册为 CTest `lint`) | 无(只读;打印报告) | ruff |
